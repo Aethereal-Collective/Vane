@@ -1,0 +1,425 @@
+import { useState } from "react";
+import { ArrowUpRight, Check, Copy } from "lucide-react";
+import { NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "../lib/config";
+import {
+  formatApy,
+  formatCompactUsd,
+  formatUsd,
+  shortAddr,
+  type VenueRiskInput,
+} from "../lib/risk";
+import type { LiveVaultState, VaultActivityEvent } from "../lib/stellar";
+import type { VaultTabId } from "../lib/router";
+import type { DocChapterId } from "./DocsPortal";
+import { PROTOCOL_LOGOS, ProtocolLogo } from "./ProtocolLogo";
+import { VaultActionPanel, type ActionTab } from "./VaultActionPanel";
+import { VaultActivityPanel } from "./VaultActivityPanel";
+import { VaultBreakdownPanel } from "./VaultBreakdownPanel";
+import { VaultRebalancingPanel } from "./VaultRebalancingPanel";
+import { WalletPnlPanel } from "./WalletPnlPanel";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+
+interface VaultsDashboardProps {
+  network: NetworkMode;
+  vault: LiveVaultState | null;
+  venues: VenueRiskInput[];
+  blendedApyBps: number;
+  walletAddr: string;
+  userShares: number;
+  userAssetBal: number;
+  pendingRedeem: number;
+  copiedId: string;
+  onCopy: (text: string) => void;
+  tab: ActionTab;
+  setTab: (t: ActionTab) => void;
+  amountInput: string;
+  setAmountInput: (v: string) => void;
+  transferTo: string;
+  setTransferTo: (v: string) => void;
+  submitting: boolean;
+  loading: boolean;
+  errorMsg: string;
+  txHash: string;
+  explorerContractBase: string;
+  explorerTxBase: string;
+  onSync: () => void;
+  onSubmit: () => void;
+  onRequestRedeem: () => void;
+  onFulfillRedeem: () => void;
+  onCancelRedeem: () => void;
+  onTransferShares: () => void;
+  onHarvest: () => void;
+  activityEvents: VaultActivityEvent[];
+  activityLoading: boolean;
+  onRefreshActivity: () => void;
+  userCostBasisUsd?: number | null;
+  historyPoints?: { day: string; price: number; hwm: number }[] | null;
+  slippageBps: number;
+  setSlippageBps: (bps: number) => void;
+  partnerId: number;
+  onConnect: () => void;
+  onSwitchWallet: () => void;
+  onFundTestnet?: () => void;
+  hideBalances: boolean;
+  compactNumbers: boolean;
+  onOpenDocs?: (chapter: DocChapterId) => void;
+  activeTab: VaultTabId;
+  onSelectTab: (tab: VaultTabId) => void;
+}
+
+export function VaultsDashboard({
+  network,
+  vault,
+  venues,
+  blendedApyBps,
+  walletAddr,
+  userShares,
+  userAssetBal,
+  pendingRedeem,
+  copiedId,
+  onCopy,
+  tab,
+  setTab,
+  amountInput,
+  setAmountInput,
+  transferTo,
+  setTransferTo,
+  submitting,
+  loading,
+  errorMsg,
+  txHash,
+  explorerContractBase,
+  explorerTxBase,
+  onSync,
+  onSubmit,
+  onRequestRedeem,
+  onFulfillRedeem,
+  onCancelRedeem,
+  onTransferShares,
+  onHarvest,
+  activityEvents,
+  activityLoading,
+  onRefreshActivity,
+  userCostBasisUsd,
+  historyPoints,
+  slippageBps,
+  setSlippageBps,
+  partnerId,
+  onConnect,
+  onSwitchWallet,
+  onFundTestnet,
+  hideBalances,
+  compactNumbers,
+  onOpenDocs,
+  activeTab,
+  onSelectTab,
+}: VaultsDashboardProps) {
+  const leftTab = activeTab;
+  const setLeftTab = onSelectTab;
+  const sharePrice = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
+  const routerId = VANE_CONTRACTS.routerId;
+  const fmtUsd = (raw: number) =>
+    compactNumbers ? formatCompactUsd(raw / 10_000_000) : formatUsd(raw);
+
+  return (
+    <main className="animate-panel-enter mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
+      {/* Clean Top Vault Header */}
+      <div className="flex flex-wrap items-center justify-between gap-6 border-b border-[var(--border)] pb-6">
+        <div className="flex items-center gap-3.5">
+          <ProtocolLogo src={PROTOCOL_LOGOS.usdc} alt="USDC" size={36} />
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-2xl font-semibold tracking-tight text-[var(--fg)] sm:text-3xl">
+                Vane USDC Vault
+              </h1>
+              <span className="font-mono text-xs text-[var(--muted)]">vUSDC</span>
+            </div>
+            <div className="mt-0.5 text-xs text-[var(--fg-body)]">
+              {NETWORK_CONFIG[network].name}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-8 font-mono tabular-nums">
+          <div>
+            <div className="text-[11px] text-[var(--muted)]">Net APY</div>
+            <div className="mt-0.5 text-xl font-semibold text-[var(--accent)]">
+              {formatApy(blendedApyBps)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-[var(--muted)]">TVL</div>
+            <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
+              {vault ? fmtUsd(vault.totalAssets) : "$0.00"}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-[var(--muted)]">Share Price</div>
+            <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
+              ${sharePrice.toFixed(4)}
+            </div>
+          </div>
+          {walletAddr && (
+            <div title={hideBalances ? fmtUsd((userShares + pendingRedeem) * sharePrice) : undefined}>
+              <div className="text-[11px] text-[var(--muted)]">Your Position</div>
+              <div className="mt-0.5 text-xl font-semibold text-[var(--accent)]">
+                {hideBalances ? "••••••" : fmtUsd((userShares + pendingRedeem) * sharePrice)}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Clean 2-Column Workspace */}
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        {/* Left 7 Cols: 5 Sub-Tabs */}
+        <div className="space-y-4 lg:col-span-7">
+          <Tabs value={leftTab} onValueChange={(v) => setLeftTab(v as VaultTabId)}>
+            <TabsList className="flex-wrap">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="breakdown">Breakdown</TabsTrigger>
+              <TabsTrigger value="position">Position &amp; P&amp;L</TabsTrigger>
+              <TabsTrigger value="rebalancing">Rebalancing</TabsTrigger>
+              <TabsTrigger value="activity">Activity</TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          <div key={leftTab} className="animate-panel-enter">
+            {leftTab === "overview" ? (
+              <div className="space-y-4">
+                {/* 4-Cell Vault Vitals Strip */}
+                <Card>
+                  <CardContent className="p-0">
+                    <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] font-mono tabular-nums sm:grid-cols-4 sm:divide-y-0">
+                      <div className="p-4">
+                        <div className="text-[11px] text-[var(--muted)]">Active Venues</div>
+                        <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                          {venues.filter((v) => v.status === "Active").length}
+                        </div>
+                      </div>
+                      <div className="p-4">
+                        <div className="text-[11px] text-[var(--muted)]">Instant Exit Buffer</div>
+                        <div className="mt-1 text-lg font-semibold text-[var(--positive)]">
+                          {vault ? fmtUsd(vault.idleAssets) : "$0.00"}
+                        </div>
+                      </div>
+                      <div className="p-4">
+                        <div className="text-[11px] text-[var(--muted)]">Performance Fee</div>
+                        <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                          {vault ? `${(vault.performanceFeeBps / 100).toFixed(0)}% HWM` : "10% HWM"}
+                        </div>
+                      </div>
+                      <div className="p-4">
+                        <div className="text-[11px] text-[var(--muted)]">vUSDC Rate</div>
+                        <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                          ${sharePrice.toFixed(4)}
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* How Vane Works */}
+                <Card>
+                  <CardHeader className="border-b border-[var(--border)] pb-3">
+                    <CardTitle className="text-base">How Vane Works</CardTitle>
+                  </CardHeader>
+                  <CardContent className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-3">
+                    {[
+                      {
+                        step: "01",
+                        title: "Single USDC Deposit",
+                        desc: "Supply USDC once and receive composable SEP-41 vUSDC shares.",
+                      },
+                      {
+                        step: "02",
+                        title: "Risk-Capped Routing",
+                        desc: "Liquidity spreads across vetted Stellar venues inside hard on-chain limits.",
+                      },
+                      {
+                        step: "03",
+                        title: "Instant or Queued Exit",
+                        desc: "Withdraw anytime from the 10% idle buffer or queue large exits cleanly.",
+                      },
+                    ].map((item) => (
+                      <div
+                        key={item.step}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4"
+                      >
+                        <div className="font-mono text-xs font-semibold text-[var(--accent)]">
+                          {item.step}
+                        </div>
+                        <div className="mt-1.5 text-sm font-semibold text-[var(--fg)]">
+                          {item.title}
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--fg-body)]">
+                          {item.desc}
+                        </p>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+
+                {/* Contract & Token Details */}
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between border-b border-[var(--border)] pb-3">
+                    <CardTitle className="text-base">Contract &amp; Safeguard Specs</CardTitle>
+                    {onOpenDocs && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDocs("security")}
+                        className="font-mono text-xs text-[var(--accent)] hover:underline"
+                      >
+                        Security Docs
+                      </button>
+                    )}
+                  </CardHeader>
+                  <CardContent className="divide-y divide-[var(--border)] p-0">
+                    {[
+                      { label: "Share Token", value: "vUSDC (SEP-41, 7 decimals)" },
+                      {
+                        label: "Idle Buffer",
+                        value: `${vault ? (vault.idleBufferBps / 100).toFixed(0) : "10"}% (${
+                          vault ? fmtUsd(vault.idleAssets) : "$0.00"
+                        })`,
+                      },
+                      {
+                        label: "Performance Fee",
+                        value: "10% above High-Water Mark (0% entry/exit)",
+                      },
+                      { label: "Cap Timelock", value: "24h cap increases / 0s reductions" },
+                      { label: "Profit Unlocking", value: "6h linear stream" },
+                      { label: "Price Anchor", value: "+/-5% auto-pause circuit breaker" },
+                      { label: "Partner Gateway", value: "deposit_with_partner + min_shares_out" },
+                      { label: "Rebalance Slippage Guard", value: "0.50% max NAV loss" },
+                    ].map((row) => (
+                      <div
+                        key={row.label}
+                        className="flex items-center justify-between gap-4 px-5 py-3 text-xs"
+                      >
+                        <span className="text-[var(--muted)]">{row.label}</span>
+                        <span className="font-mono font-medium text-[var(--fg)] text-right">
+                          {row.value}
+                        </span>
+                      </div>
+                    ))}
+
+                    <div className="flex items-center justify-between gap-4 px-5 py-3 text-xs">
+                      <span className="text-[var(--muted)]">Router Contract</span>
+                      {routerId ? (
+                        <div className="flex items-center gap-2 font-mono">
+                          <span className="text-[var(--fg)]">{shortAddr(routerId)}</span>
+                          <button
+                            type="button"
+                            aria-label="Copy router contract address"
+                            onClick={() => onCopy(routerId)}
+                            className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)]"
+                          >
+                            {copiedId === routerId ? (
+                              <Check className="h-3.5 w-3.5 text-[var(--positive)]" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          <a
+                            href={`${explorerContractBase}${routerId}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[var(--accent)] hover:underline"
+                          >
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
+                      ) : (
+                        <span className="font-mono text-[var(--muted)]">Not set</span>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            ) : leftTab === "breakdown" ? (
+              <VaultBreakdownPanel
+                vault={vault}
+                venues={venues}
+                blendedApyBps={blendedApyBps}
+                explorerContractBase={explorerContractBase}
+                compactNumbers={compactNumbers}
+              />
+            ) : leftTab === "position" ? (
+              <WalletPnlPanel
+                walletAddr={walletAddr}
+                userShares={userShares}
+                pendingRedeem={pendingRedeem}
+                sharePrice={sharePrice}
+                highWaterMark={
+                  vault && vault.highWaterMark > 0 ? vault.highWaterMark / 10_000_000 : 1
+                }
+                blendedApyBps={blendedApyBps}
+                costBasisUsd={userCostBasisUsd}
+                historyPoints={historyPoints}
+                onConnect={onConnect}
+                onSwitchWallet={onSwitchWallet}
+                hideBalances={hideBalances}
+              />
+            ) : leftTab === "rebalancing" ? (
+              <VaultRebalancingPanel
+                vault={vault}
+                activityEvents={activityEvents}
+                explorerTxBase={explorerTxBase}
+              />
+            ) : (
+              <VaultActivityPanel
+                events={activityEvents}
+                loading={activityLoading}
+                explorerTxBase={explorerTxBase}
+                walletAddr={walletAddr}
+                onRefresh={onRefreshActivity}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Right 5 Cols: Sticky Action Panel */}
+        <div className="lg:col-span-5">
+          <div className="lg:sticky lg:top-20">
+            <VaultActionPanel
+              network={network}
+              vault={vault}
+              blendedApyBps={blendedApyBps}
+              walletAddr={walletAddr}
+              userShares={userShares}
+              userAssetBal={userAssetBal}
+              pendingRedeem={pendingRedeem}
+              tab={tab}
+              setTab={setTab}
+              amountInput={amountInput}
+              setAmountInput={setAmountInput}
+              transferTo={transferTo}
+              setTransferTo={setTransferTo}
+              submitting={submitting}
+              loading={loading}
+              errorMsg={errorMsg}
+              txHash={txHash}
+              explorerTxBase={explorerTxBase}
+              onSync={onSync}
+              onSubmit={onSubmit}
+              onRequestRedeem={onRequestRedeem}
+              onFulfillRedeem={onFulfillRedeem}
+              onCancelRedeem={onCancelRedeem}
+              onTransferShares={onTransferShares}
+              onHarvest={onHarvest}
+              slippageBps={slippageBps}
+              setSlippageBps={setSlippageBps}
+              partnerId={partnerId}
+              onConnect={onConnect}
+              onSwitchWallet={onSwitchWallet}
+              onFundTestnet={onFundTestnet}
+              hideBalances={hideBalances}
+            />
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}

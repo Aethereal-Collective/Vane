@@ -1,0 +1,133 @@
+export interface VaultStateSnapshot {
+  paused: boolean;
+  totalAssets: bigint;
+  idleAssets: bigint;
+  sharePrice: bigint;
+  highWaterMark: bigint;
+  idleBufferBps: number;
+}
+
+export interface VenueSnapshot {
+  adapter: string;
+  name: string;
+  status: "Active" | "WindDown" | "Impaired" | "Removed";
+  riskTier: number;
+  apyBps: number;
+  utilizationBps: number;
+  maxUtilBps: number;
+  maxAllocationBps: number;
+  maxAbsoluteCap: bigint;
+  realAssets: bigint;
+}
+
+export interface RebalanceMove {
+  fromAdapter: string;
+  toAdapter: string;
+  amountStroops: bigint;
+  reason: string;
+}
+
+export interface PlannerConfig {
+  minMoveStroops: bigint;
+  maxMovesPerCycle: number;
+}
+
+const SCALE_STROOPS = 10_000_000n;
+
+export function riskAdjustedScore(apyBps: number, riskTier: number): number {
+  const weight = riskTier === 1 ? 100 : riskTier === 2 ? 85 : 70;
+  return apyBps * weight;
+}
+
+export function effectiveCapStroops(v: VenueSnapshot, totalAssets: bigint): bigint {
+  if (v.status !== "Active" || v.maxAllocationBps <= 0 || v.maxAbsoluteCap <= 0n) {
+    return 0n;
+  }
+  if (v.utilizationBps > v.maxUtilBps) {
+    return 0n;
+  }
+  const relCap = (totalAssets * BigInt(v.maxAllocationBps)) / 10_000n;
+  return relCap < v.maxAbsoluteCap ? relCap : v.maxAbsoluteCap;
+}
+
+export function planWaterFillRebalances(
+  vault: VaultStateSnapshot,
+  venues: VenueSnapshot[],
+  cfg: PlannerConfig = { minMoveStroops: 25n * SCALE_STROOPS, maxMovesPerCycle: 4 }
+): RebalanceMove[] {
+  if (vault.paused || vault.totalAssets <= 0n) {
+    return [];
+  }
+
+  const working = venues.map((v) => ({
+    ...v,
+    cap: effectiveCapStroops(v, vault.totalAssets),
+    score: riskAdjustedScore(v.apyBps, v.riskTier),
+    current: v.realAssets,
+  }));
+
+  const moves: RebalanceMove[] = [];
+
+  // 1. Prioritize draining WindDown or over-utilized or over-cap venues into healthy highest-score venues
+  for (let round = 0; round < cfg.maxMovesPerCycle; round++) {
+    const sources = working
+      .filter((s) => {
+        if (s.status === "Impaired" || s.status === "Removed") return false;
+        const mustDrain = s.status === "WindDown" || s.utilizationBps > s.maxUtilBps || s.current > s.cap;
+        if (mustDrain) return s.current >= cfg.minMoveStroops;
+        return s.current >= cfg.minMoveStroops;
+      })
+      .sort((a, b) => {
+        const aMust = a.status === "WindDown" || a.utilizationBps > a.maxUtilBps || a.current > a.cap ? 1 : 0;
+        const bMust = b.status === "WindDown" || b.utilizationBps > b.maxUtilBps || b.current > b.cap ? 1 : 0;
+        if (aMust !== bMust) return bMust - aMust;
+        return a.score - b.score;
+      });
+
+    const targets = working
+      .filter((t) => t.status === "Active" && t.utilizationBps <= t.maxUtilBps && t.cap > t.current)
+      .sort((a, b) => b.score - a.score);
+
+    if (sources.length === 0 || targets.length === 0) break;
+
+    const src = sources[0];
+    const dst = targets.find((t) => t.adapter !== src.adapter);
+    if (!dst) break;
+
+    const srcMustDrain =
+      src.status === "WindDown" || src.utilizationBps > src.maxUtilBps || src.current > src.cap;
+    const scoreGain = dst.score - src.score;
+
+    // Skip yield-chasing if score gain is negligible (< 4000 weighted bps = ~0.40% Tier-1 APY)
+    if (!srcMustDrain && scoreGain < 4_000) {
+      break;
+    }
+
+    const srcAvailable =
+      src.status === "WindDown" || src.utilizationBps > src.maxUtilBps
+        ? src.current
+        : src.current > src.cap
+          ? src.current - src.cap
+          : src.current;
+
+    const dstRoom = dst.cap - dst.current;
+    const rawMove = srcAvailable < dstRoom ? srcAvailable : dstRoom;
+    if (rawMove < cfg.minMoveStroops) {
+      break;
+    }
+
+    src.current -= rawMove;
+    dst.current += rawMove;
+
+    moves.push({
+      fromAdapter: src.adapter,
+      toAdapter: dst.adapter,
+      amountStroops: rawMove,
+      reason: srcMustDrain
+        ? `Risk guardrail drain (${src.status}, util ${src.utilizationBps}bps) -> ${dst.name}`
+        : `Yield optimization (+${(scoreGain / 100).toFixed(1)} score) -> ${dst.name}`,
+    });
+  }
+
+  return moves;
+}

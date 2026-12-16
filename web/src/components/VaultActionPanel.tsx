@@ -1,0 +1,493 @@
+import { useState } from "react";
+import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
+import type { NetworkMode } from "../lib/config";
+import {
+  formatApy,
+  formatUsd,
+  shortAddr,
+} from "../lib/risk";
+import type { LiveVaultState } from "../lib/stellar";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader } from "./ui/card";
+import { Input } from "./ui/input";
+import { Separator } from "./ui/separator";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+
+export type ActionTab = "deposit" | "withdraw" | "transfer";
+
+interface VaultActionPanelProps {
+  network: NetworkMode;
+  vault: LiveVaultState | null;
+  blendedApyBps?: number;
+  walletAddr: string;
+  userShares: number;
+  userAssetBal: number;
+  pendingRedeem?: number;
+  tab: ActionTab;
+  setTab: (t: ActionTab) => void;
+  amountInput: string;
+  setAmountInput: (v: string) => void;
+  transferTo?: string;
+  setTransferTo?: (v: string) => void;
+  submitting: boolean;
+  loading: boolean;
+  errorMsg: string;
+  txHash: string;
+  explorerTxBase: string;
+  onSync: () => void;
+  onSubmit: () => void;
+  onRequestRedeem?: () => void;
+  onFulfillRedeem?: () => void;
+  onCancelRedeem?: () => void;
+  onTransferShares?: () => void;
+  onHarvest: () => void;
+  slippageBps?: number;
+  setSlippageBps?: (bps: number) => void;
+  partnerId?: number;
+  onConnect?: () => void;
+  onSwitchWallet?: () => void;
+  onFundTestnet?: () => void;
+  hideBalances?: boolean;
+}
+
+export function VaultActionPanel({
+  network,
+  vault,
+  blendedApyBps = 683,
+  walletAddr,
+  userShares,
+  userAssetBal,
+  pendingRedeem = 0,
+  tab,
+  setTab,
+  amountInput,
+  setAmountInput,
+  transferTo = "",
+  setTransferTo,
+  submitting,
+  loading,
+  errorMsg,
+  txHash,
+  explorerTxBase,
+  onSync,
+  onSubmit,
+  onRequestRedeem,
+  onFulfillRedeem,
+  onCancelRedeem,
+  onTransferShares,
+  onHarvest,
+  slippageBps = 50,
+  setSlippageBps,
+  partnerId = 0,
+  onConnect,
+  onSwitchWallet,
+  onFundTestnet,
+  hideBalances = false,
+}: VaultActionPanelProps) {
+  const [showDetails, setShowDetails] = useState(partnerId > 0);
+  function applyPercent(pct: number) {
+    const raw = tab === "deposit" ? userAssetBal : userShares;
+    const val = ((raw / 10_000_000) * pct) / 100;
+    setAmountInput(val > 0 ? val.toFixed(2) : "0");
+  }
+
+  const parsedAmount = parseFloat(amountInput);
+  const amountUsd = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
+  const sharePriceRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
+  const estSharesOut = sharePriceRatio > 0 ? amountUsd / sharePriceRatio : amountUsd;
+  const estAnnualYieldUsd = (amountUsd * blendedApyBps) / 10_000;
+
+  const idleUsd = (vault?.idleAssets ?? 0) / 10_000_000;
+  const isSyncWithdraw = amountUsd <= idleUsd;
+  const slipFactor = 1 - slippageBps / 10_000;
+  const minSharesOut = estSharesOut * slipFactor;
+  const minAssetsOut = amountUsd * sharePriceRatio * slipFactor;
+  const maxAvailable = (tab === "deposit" ? userAssetBal : userShares) / 10_000_000;
+  const exceedsBalance = Boolean(walletAddr && amountUsd > maxAvailable);
+
+  function handleWithdrawClick() {
+    if (isSyncWithdraw || !onRequestRedeem) {
+      onSubmit();
+    } else {
+      onRequestRedeem();
+    }
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-[var(--border)] pb-4">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as ActionTab)}>
+          <TabsList>
+            <TabsTrigger value="deposit">Deposit</TabsTrigger>
+            <TabsTrigger value="withdraw">Withdraw</TabsTrigger>
+            <TabsTrigger value="transfer">Transfer</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Refresh vault balances"
+          onClick={onSync}
+          className="h-8 w-8"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+        </Button>
+      </CardHeader>
+
+      <CardContent className="pt-5">
+        {walletAddr && (
+          <div className="mb-4 flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs">
+            <div className="font-mono text-[var(--fg-body)]">
+              Account: <span className="font-semibold text-[var(--fg)]">{shortAddr(walletAddr)}</span>
+            </div>
+            {onSwitchWallet && (
+              <button
+                type="button"
+                onClick={onSwitchWallet}
+                className="font-mono text-[11px] font-medium text-[var(--accent)] hover:underline"
+              >
+                Switch
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+          <span>{tab === "deposit" ? "Amount" : "Shares"}</span>
+          <span
+            title={
+              walletAddr
+                ? tab === "deposit"
+                  ? formatUsd(userAssetBal)
+                  : `${(userShares / 10_000_000).toFixed(2)} vUSDC`
+                : undefined
+            }
+            className="font-mono tabular-nums whitespace-nowrap"
+          >
+            {!walletAddr
+              ? "Wallet not connected"
+              : hideBalances
+                ? "Balance: ••••••"
+                : tab === "deposit"
+                  ? `Balance: ${formatUsd(userAssetBal)}`
+                  : `Balance: ${(userShares / 10_000_000).toFixed(2)} vUSDC`}
+          </span>
+        </div>
+
+        <div className="relative mt-2 flex items-center">
+          {tab === "deposit" && (
+            <span className="pointer-events-none absolute left-3.5 font-mono text-base font-semibold text-[var(--muted)]">
+              $
+            </span>
+          )}
+          <Input
+            type="number"
+            min="0"
+            step="any"
+            aria-label={tab === "deposit" ? "Deposit amount in USDC" : "Shares amount in vUSDC"}
+            value={amountInput}
+            onChange={(e) => setAmountInput(e.target.value)}
+            className={`${tab === "deposit" ? "pl-7" : "pl-3.5"} pr-16 h-12 text-xl ${
+              exceedsBalance ? "border-[var(--danger)] focus-visible:ring-[var(--danger)]" : ""
+            }`}
+            placeholder="0.00"
+          />
+          <span className="pointer-events-none absolute right-3.5 font-mono text-xs font-medium text-[var(--muted)]">
+            {tab === "deposit" ? "USDC" : "vUSDC"}
+          </span>
+        </div>
+
+        {exceedsBalance && (
+          <div className="mt-1.5 text-[11px] font-medium text-[var(--danger)]">
+            Exceeds your connected wallet balance. Lower the amount to continue.
+          </div>
+        )}
+
+        <div className="mt-2.5 grid grid-cols-5 gap-1.5">
+          {[
+            { pct: 10, label: "10%" },
+            { pct: 25, label: "25%" },
+            { pct: 50, label: "50%" },
+            { pct: 75, label: "75%" },
+            { pct: 100, label: "Max" },
+          ].map((item) => (
+            <Button
+              key={item.pct}
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={!walletAddr}
+              onClick={() => applyPercent(item.pct)}
+              className="h-7 px-1 font-mono text-[11px]"
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
+
+        {tab === "transfer" && (
+          <div className="mt-4">
+            <label
+              htmlFor="vusdc-transfer-to"
+              className="block text-xs text-[var(--muted)] mb-1.5"
+            >
+              Recipient Address
+            </label>
+            <Input
+              id="vusdc-transfer-to"
+              type="text"
+              value={transferTo}
+              onChange={(e) => setTransferTo?.(e.target.value)}
+              placeholder="G..."
+              className="h-10 font-mono text-xs"
+            />
+          </div>
+        )}
+
+        <Separator className="my-5" />
+
+        <div key={tab} className="animate-panel-enter space-y-2.5 text-xs">
+          {tab === "deposit" && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Est. Shares</span>
+                <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                  {estSharesOut.toFixed(4)} vUSDC
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Est. Annual Yield ({formatApy(blendedApyBps)})</span>
+                <span className="font-mono font-semibold text-[var(--accent)] tabular-nums">
+                  +${estAnnualYieldUsd.toFixed(2)} / yr
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Fee</span>
+                <span className="font-mono font-medium text-[var(--fg)]">0%</span>
+              </div>
+            </>
+          )}
+
+          {tab === "withdraw" && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Settlement</span>
+                <span
+                  className={`font-mono font-semibold ${
+                    isSyncWithdraw ? "text-[var(--positive)]" : "text-[var(--warning)]"
+                  }`}
+                >
+                  {isSyncWithdraw ? "Instant (10% Buffer)" : "Async Queue"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Available Instant</span>
+                <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                  {formatUsd(vault?.idleAssets ?? 0)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Fee</span>
+                <span className="font-mono font-medium text-[var(--fg)]">0%</span>
+              </div>
+            </>
+          )}
+
+          {tab === "transfer" && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Token</span>
+                <span className="font-mono font-medium text-[var(--fg)]">vUSDC (SEP-41)</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Est. Value</span>
+                <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                  ${(amountUsd * sharePriceRatio).toFixed(2)}
+                </span>
+              </div>
+            </>
+          )}
+
+          {tab !== "transfer" && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDetails((v) => !v)}
+                className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--muted)] transition-colors hover:text-[var(--fg)]"
+              >
+                {showDetails ? "Show less" : "Show more"}
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform ${showDetails ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              {showDetails && (
+                <div className="mt-2.5 space-y-2.5 border-t border-[var(--border)] pt-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--muted)]">Exchange Rate</span>
+                    <span className="font-mono text-[var(--fg)] tabular-nums">
+                      1 vUSDC = ${sharePriceRatio.toFixed(4)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--muted)]">Max Slippage</span>
+                    <div className="flex items-center gap-1">
+                      {[10, 50, 100].map((bps) => (
+                        <button
+                          key={bps}
+                          type="button"
+                          onClick={() => setSlippageBps?.(bps)}
+                          className={`rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                            slippageBps === bps
+                              ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--fg)]"
+                              : "border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]"
+                          }`}
+                        >
+                          {(bps / 100).toFixed(1)}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--muted)]">Min. Received</span>
+                    <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                      {tab === "deposit"
+                        ? `${minSharesOut.toFixed(4)} vUSDC`
+                        : `$${minAssetsOut.toFixed(2)} USDC`}
+                    </span>
+                  </div>
+                  {partnerId > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--muted)]">Partner Attribution</span>
+                      <span className="font-mono font-medium text-[var(--accent)]">
+                        #{partnerId}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <Button
+          type="button"
+          size="lg"
+          disabled={submitting || network === "mainnet" || exceedsBalance}
+          onClick={
+            !walletAddr
+              ? onConnect ?? onSubmit
+              : tab === "transfer"
+                ? onTransferShares ?? onSubmit
+                : tab === "withdraw"
+                  ? handleWithdrawClick
+                  : onSubmit
+          }
+          className="mt-5 w-full"
+        >
+          {network === "mainnet"
+            ? "Mainnet Read-Only"
+            : submitting
+              ? "Confirming..."
+              : !walletAddr
+                ? tab === "deposit"
+                  ? "Connect Wallet to Deposit"
+                  : tab === "withdraw"
+                    ? "Connect Wallet to Withdraw"
+                    : "Connect Wallet to Transfer"
+                : tab === "deposit"
+                  ? "Deposit USDC"
+                  : tab === "withdraw"
+                    ? isSyncWithdraw
+                      ? "Withdraw USDC"
+                      : "Request Async Redeem"
+                    : "Transfer vUSDC"}
+        </Button>
+
+        {tab === "withdraw" && walletAddr && pendingRedeem > 0 && network === "testnet" && (
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            {onFulfillRedeem && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={submitting}
+                onClick={onFulfillRedeem}
+                className="font-mono text-xs"
+              >
+                Fulfill ({(pendingRedeem / 10_000_000).toFixed(2)})
+              </Button>
+            )}
+            {onCancelRedeem && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={submitting}
+                onClick={onCancelRedeem}
+                className="font-mono text-xs"
+              >
+                Cancel Queue
+              </Button>
+            )}
+          </div>
+        )}
+
+        {walletAddr && network === "testnet" && tab === "deposit" && (
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onHarvest}
+              className="font-mono text-xs text-[var(--muted)] hover:text-[var(--fg)] transition-colors"
+            >
+              Harvest Yield
+            </button>
+            {onFundTestnet && userAssetBal < 50_0000000 && (
+              <>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={onFundTestnet}
+                  className="font-mono text-xs text-[var(--accent)] hover:underline"
+                >
+                  Fund Testnet Account
+                </button>
+                <a
+                  href="https://faucet.circle.com/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 font-mono text-xs text-[var(--muted)] hover:text-[var(--fg)] underline"
+                >
+                  USDC Faucet <ArrowUpRight className="h-3 w-3" />
+                </a>
+              </>
+            )}
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="mt-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-3 text-xs text-[var(--danger)]">
+            {errorMsg}
+          </div>
+        )}
+
+        {txHash && (
+          <div className="mt-3 rounded-lg border border-[var(--positive)]/30 bg-[var(--positive-soft)] p-3 text-xs">
+            <div className="font-semibold text-[var(--positive)]">Confirmed</div>
+            <a
+              href={`${explorerTxBase}${txHash}`}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1 inline-flex items-center gap-1 font-mono text-[var(--fg)] underline"
+            >
+              {shortAddr(txHash)} <ArrowUpRight className="h-3 w-3" />
+            </a>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

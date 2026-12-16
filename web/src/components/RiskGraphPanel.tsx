@@ -1,0 +1,303 @@
+import { useEffect, useState } from "react";
+import { Lock, ShieldCheck, Terminal } from "lucide-react";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { INDEXER_URL } from "../lib/config";
+import { buildExposureResponse, buildRiskGraphResponse } from "../lib/apiHandlers";
+import type { VenueRiskInput } from "../lib/risk";
+import { getRiskProfile, type LetterGrade } from "../lib/riskGraph";
+import type { LiveVaultState } from "../lib/stellar";
+import { ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
+
+interface RiskGraphPanelProps {
+  venues: VenueRiskInput[];
+  vault: LiveVaultState | null;
+}
+
+function gradeBadgeVariant(grade: LetterGrade): "positive" | "warning" | "danger" {
+  if (grade.startsWith("A")) return "positive";
+  if (grade.startsWith("B")) return "warning";
+  return "danger";
+}
+
+export function RiskGraphPanel({ venues, vault }: RiskGraphPanelProps) {
+  const [selectedTag, setSelectedTag] = useState<string>(
+    venues[0]?.protocolTag || "blend"
+  );
+  const [activeEndpoint, setActiveEndpoint] = useState<"exposure" | "challenge" | "paid">(
+    "exposure"
+  );
+  const [apiStatus, setApiStatus] = useState<number | null>(null);
+  const [apiBody, setApiBody] = useState<string>("");
+  const [apiLoading, setApiLoading] = useState<boolean>(false);
+
+  const profile = getRiskProfile(selectedTag);
+
+  async function callApi(
+    endpoint: "exposure" | "challenge" | "paid",
+    path: string,
+    withPaymentProof = false
+  ) {
+    setActiveEndpoint(endpoint);
+    setApiLoading(true);
+    try {
+      const targetUrl = INDEXER_URL
+        ? `${INDEXER_URL.replace(/\/+$/, "")}${path}`
+        : path;
+      const headers: Record<string, string> = {};
+      if (withPaymentProof) {
+        headers["X-PAYMENT"] = "stellar-usdc-testnet-proof";
+      }
+      const res = await fetch(targetUrl, { headers });
+      const contentType = res.headers.get("content-type") || "";
+      if (!INDEXER_URL && !contentType.includes("application/json")) {
+        // Static production preview without Indexer configured: serve deterministic fallback
+        const fallback =
+          endpoint === "exposure"
+            ? buildExposureResponse()
+            : buildRiskGraphResponse(withPaymentProof ? "stellar-usdc-testnet-proof" : null);
+        setApiStatus(fallback.status);
+        setApiBody(JSON.stringify(fallback.body, null, 2));
+        return;
+      }
+      const text = await res.text();
+      setApiStatus(res.status);
+      setApiBody(text);
+    } catch {
+      const fallback =
+        endpoint === "exposure"
+          ? buildExposureResponse()
+          : buildRiskGraphResponse(withPaymentProof ? "stellar-usdc-testnet-proof" : null);
+      setApiStatus(fallback.status);
+      setApiBody(JSON.stringify(fallback.body, null, 2));
+    } finally {
+      setApiLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void callApi("exposure", "/api/v1/vault/exposure", false);
+  }, []);
+
+  return (
+    <div className="space-y-6">
+      {/* 10-Protocol Grade Selector Grid */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+        {venues.map((v) => {
+          const p = getRiskProfile(v.protocolTag);
+          const active = p.protocolTag === profile.protocolTag;
+          return (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => setSelectedTag(v.protocolTag)}
+              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-[border-color,background-color,transform] duration-150 active:scale-[0.985] ${
+                active
+                  ? "border-[var(--accent)] bg-[var(--surface)]"
+                  : "border-[var(--border)] bg-[var(--bg-2)] hover:bg-[var(--surface)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <ProtocolLogo
+                  src={getVenueLogoPath(v.name)}
+                  alt={v.name}
+                  size={20}
+                />
+                <span className="truncate text-xs font-semibold text-[var(--fg)]">
+                  {v.name.split(" ")[0]}
+                </span>
+              </div>
+              <Badge variant={gradeBadgeVariant(p.grade)}>{p.grade}</Badge>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Selected Protocol 5-Layer Dependency Stack + Closed-Loop Proof */}
+      <Card className="overflow-hidden">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+          <div className="flex items-center gap-3">
+            <ProtocolLogo
+              src={getVenueLogoPath(profile.name)}
+              alt={profile.name}
+              size={28}
+            />
+            <div>
+              <CardTitle className="text-lg">{profile.name}</CardTitle>
+              <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
+                Annualized severe-loss probability: {(profile.lossProbBps / 100).toFixed(2)}%
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Badge variant={gradeBadgeVariant(profile.grade)}>
+              Grade {profile.grade}
+            </Badge>
+            <Badge variant="outline" className="font-mono text-xs">
+              Closed-Loop Verified
+            </Badge>
+          </div>
+        </CardHeader>
+
+        <CardContent key={profile.protocolTag} className="animate-panel-enter space-y-5 p-5">
+          {/* 5-Layer Dependency Stack */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+            {profile.stack.map((node) => (
+              <div
+                key={node.layer}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] text-[var(--muted)]">
+                    {node.layer}
+                  </span>
+                  <Badge variant={gradeBadgeVariant(node.grade)}>
+                    {node.grade}
+                  </Badge>
+                </div>
+                <div className="mt-2 text-xs font-semibold text-[var(--fg)]">
+                  {node.entity}
+                </div>
+                <div className="mt-1 text-[11px] leading-snug text-[var(--fg-body)]">
+                  {node.detail}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Contagion Dependencies & Closed-Loop Adapter Guarantees */}
+          <div className="grid grid-cols-1 gap-4 border-t border-[var(--border)] pt-4 md:grid-cols-2">
+            <div>
+              <div className="text-xs font-medium text-[var(--muted)]">
+                Contagion Dependencies
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {profile.dependsOn.map((dep) => (
+                  <Badge key={dep} variant="outline" className="font-mono text-xs">
+                    {dep}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-medium text-[var(--muted)]">
+                Closed-Loop Adapter Guarantees
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-xs">
+                <div className="flex items-center gap-1.5 text-[var(--fg)]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--positive)]" />
+                  Receiver: Vault Only
+                </div>
+                <div className="flex items-center gap-1.5 text-[var(--fg)]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--positive)]" />
+                  Approval Reset: 0
+                </div>
+                <div className="flex items-center gap-1.5 text-[var(--fg)]">
+                  <Lock className="h-3.5 w-3.5 text-[var(--positive)]" />
+                  Arbitrary Calls: Blocked
+                </div>
+                <div className="flex items-center gap-1.5 text-[var(--fg)]">
+                  <Lock className="h-3.5 w-3.5 text-[var(--positive)]" />
+                  Rolling Anchor: +-5%
+                </div>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Open Yield Infrastructure & Live x402 API Inspector */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <Card className="lg:col-span-5">
+          <CardContent className="divide-y divide-[var(--border)] p-0">
+            <div className="p-4">
+              <div className="font-mono text-xs text-[var(--accent)]">Soroban Router</div>
+              <div className="mt-1 text-sm font-semibold text-[var(--fg)]">
+                On-Chain Accounting
+              </div>
+              <p className="mt-1 text-xs text-[var(--fg-body)]">
+                {vault ? `${vault.adapterCount} adapters live` : "10 adapters live"} with hard caps, rolling price anchor, and async redemption queue.
+              </p>
+            </div>
+
+            <div className="p-4">
+              <div className="font-mono text-xs text-[var(--accent)]">Vault Exposure API</div>
+              <div className="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">
+                GET /api/v1/vault/exposure
+              </div>
+              <p className="mt-1 text-xs text-[var(--fg-body)]">
+                Free public JSON endpoint returning live collateral weights, caps, and pool depths.
+              </p>
+            </div>
+
+            <div className="p-4">
+              <div className="font-mono text-xs text-[var(--accent)]">Agent Risk Graph (x402)</div>
+              <div className="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">
+                GET /api/v1/agent/risk-graph
+              </div>
+              <p className="mt-1 text-xs text-[var(--fg-body)]">
+                HTTP 402 USDC challenge endpoint returning full A-F dependency stacks for AI agents.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Live API Tester */}
+        <Card className="lg:col-span-7">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+            <div className="flex items-center gap-2">
+              <Terminal className="h-4 w-4 text-[var(--accent)]" />
+              <CardTitle className="text-sm">Live Risk Graph API Inspector</CardTitle>
+            </div>
+            {apiStatus !== null && (
+              <Badge variant={apiStatus === 200 ? "positive" : apiStatus === 402 ? "warning" : "danger"}>
+                HTTP {apiStatus}
+              </Badge>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-3 p-4">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={activeEndpoint === "exposure" ? "accent" : "outline"}
+                disabled={apiLoading}
+                onClick={() => void callApi("exposure", "/api/v1/vault/exposure", false)}
+                className="font-mono text-xs"
+              >
+                Free Exposure
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activeEndpoint === "challenge" ? "accent" : "outline"}
+                disabled={apiLoading}
+                onClick={() => void callApi("challenge", "/api/v1/agent/risk-graph", false)}
+                className="font-mono text-xs"
+              >
+                x402 Challenge (402)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activeEndpoint === "paid" ? "default" : "outline"}
+                disabled={apiLoading}
+                onClick={() => void callApi("paid", "/api/v1/agent/risk-graph", true)}
+                className="font-mono text-xs"
+              >
+                x402 Paid (200)
+              </Button>
+            </div>
+
+            <pre className="max-h-56 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
+              {apiBody || "Loading live vault exposure..."}
+            </pre>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import {
+  effectiveCapStroops,
+  planWaterFillRebalances,
+  riskAdjustedScore,
+  type VaultStateSnapshot,
+  type VenueSnapshot,
+} from "./waterfill";
+
+const SCALE = 10_000_000n;
+
+function makeVault(overrides: Partial<VaultStateSnapshot> = {}): VaultStateSnapshot {
+  return {
+    paused: false,
+    totalAssets: 10_000n * SCALE,
+    idleAssets: 1_000n * SCALE,
+    sharePrice: SCALE,
+    highWaterMark: SCALE,
+    idleBufferBps: 1000,
+    ...overrides,
+  };
+}
+
+function makeVenue(id: string, overrides: Partial<VenueSnapshot> = {}): VenueSnapshot {
+  return {
+    adapter: id,
+    name: id,
+    status: "Active",
+    riskTier: 1,
+    apyBps: 700,
+    utilizationBps: 5000,
+    maxUtilBps: 9000,
+    maxAllocationBps: 2500,
+    maxAbsoluteCap: 50_000n * SCALE,
+    realAssets: 1_000n * SCALE,
+    ...overrides,
+  };
+}
+
+describe("Vane Keeper Water-Filling Planner", () => {
+  it("computes risk-adjusted score and respects effective caps", () => {
+    expect(riskAdjustedScore(800, 1)).toBe(80_000);
+    expect(riskAdjustedScore(800, 2)).toBe(68_000);
+    expect(riskAdjustedScore(800, 3)).toBe(56_000);
+
+    const v = makeVenue("A", { maxAllocationBps: 2000, maxAbsoluteCap: 1_500n * SCALE });
+    expect(effectiveCapStroops(v, 10_000n * SCALE)).toBe(1_500n * SCALE);
+  });
+
+  it("drains WindDown or over-utilized venues into top-scoring healthy venue", () => {
+    const vault = makeVault();
+    const venues: VenueSnapshot[] = [
+      makeVenue("CADAPTER_OLD", { status: "WindDown", apyBps: 900, realAssets: 1_000n * SCALE }),
+      makeVenue("CADAPTER_HIGH_UTIL", { utilizationBps: 9500, maxUtilBps: 9000, realAssets: 500n * SCALE }),
+      makeVenue("CADAPTER_BEST", { apyBps: 820, realAssets: 500n * SCALE, maxAllocationBps: 3000 }),
+    ];
+
+    const moves = planWaterFillRebalances(vault, venues, {
+      minMoveStroops: 25n * SCALE,
+      maxMovesPerCycle: 4,
+    });
+
+    expect(moves.length).toBe(2);
+    expect(moves[0].fromAdapter).toBe("CADAPTER_HIGH_UTIL");
+    expect(moves[0].toAdapter).toBe("CADAPTER_BEST");
+    expect(moves[0].amountStroops).toBe(500n * SCALE);
+    expect(moves[1].fromAdapter).toBe("CADAPTER_OLD");
+    expect(moves[1].amountStroops).toBe(1_000n * SCALE);
+  });
+
+  it("never moves capital when vault is paused or out of Impaired adapters", () => {
+    const pausedMoves = planWaterFillRebalances(makeVault({ paused: true }), [
+      makeVenue("A", { status: "WindDown", realAssets: 500n * SCALE }),
+      makeVenue("B", { realAssets: 0n }),
+    ]);
+    expect(pausedMoves).toHaveLength(0);
+
+    const impairedMoves = planWaterFillRebalances(makeVault(), [
+      makeVenue("A", { status: "Impaired", realAssets: 500n * SCALE }),
+      makeVenue("B", { realAssets: 0n }),
+    ]);
+    expect(impairedMoves).toHaveLength(0);
+  });
+});

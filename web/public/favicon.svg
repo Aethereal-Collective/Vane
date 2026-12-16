@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <title>Vane</title>
+  <rect width="256" height="256" rx="48" fill="#0C0A08" />
+  <path d="M36 42L90 42L132 199L102 222Z" fill="#F4F2F0" />
+  <path d="M142 134L194 44L224 44L158 174Z" fill="#E4F222" />
+</svg>

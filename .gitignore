@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+target/
+*.wasm
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+.stellar/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Local agent tooling, backups & build caches
+.agents/
+.claude/
+.brand-preview/
+.vercel/
+*.bak
+*.tsbuildinfo
+skills-lock.json
+AGENTS.md
+CLAUDE.md
+test_snapshots/

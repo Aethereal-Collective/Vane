@@ -1,0 +1,294 @@
+import { useMemo } from "react";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Input } from "./ui/input";
+import { ScrollArea, ScrollBar } from "./ui/scroll-area";
+import { Slider } from "./ui/slider";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./ui/table";
+import {
+  computeWaterFillingAllocation,
+  evaluateVenueRisk,
+  formatApy,
+  formatCompactUsd,
+  formatUsd,
+  type VenueRiskInput,
+} from "../lib/risk";
+import type { LiveVaultState } from "../lib/stellar";
+import { ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
+
+interface AllocationMethodologyProps {
+  vault: LiveVaultState | null;
+  venues: VenueRiskInput[];
+  simAmount: number;
+  simAmountStr?: string;
+  onSimAmountChange?: (v: string) => void;
+  projectedAnnualUsd?: number;
+  projectedMonthlyUsd?: number;
+}
+
+export function AllocationMethodology({
+  vault,
+  venues,
+  simAmount,
+  simAmountStr,
+  onSimAmountChange,
+  projectedAnnualUsd,
+  projectedMonthlyUsd,
+}: AllocationMethodologyProps) {
+  const totalAssets = vault?.totalAssets || 1;
+  const idleAssets = vault?.idleAssets || 0;
+
+  const waterFill = useMemo(() => {
+    const result = computeWaterFillingAllocation(
+      venues,
+      simAmount,
+      vault?.idleBufferBps ?? 1000
+    );
+    const ordered = [...result.entries].sort(
+      (a, b) => a.supplyQueueRank - b.supplyQueueRank
+    );
+    return { ...result, ordered };
+  }, [venues, simAmount, vault?.idleBufferBps]);
+
+  const tierBuckets = useMemo(() => {
+    let t1 = 0;
+    let t2 = 0;
+    let t3 = 0;
+    for (const v of venues) {
+      if (v.riskTier === 1) t1 += v.realAssets;
+      else if (v.riskTier === 2) t2 += v.realAssets;
+      else t3 += v.realAssets;
+    }
+    return [
+      { label: "Tier A Core", pct: (t1 / totalAssets) * 100, usd: t1 },
+      { label: "Tier B RWA & LP", pct: (t2 / totalAssets) * 100, usd: t2 },
+      { label: "Tier C Satellite", pct: (t3 / totalAssets) * 100, usd: t3 },
+      { label: "Idle Buffer", pct: (idleAssets / totalAssets) * 100, usd: idleAssets },
+    ];
+  }, [venues, totalAssets, idleAssets]);
+
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+        <CardTitle className="text-lg">
+          Water-Filling Allocation &amp; Supply Queue
+        </CardTitle>
+        <Badge variant="outline" className="font-mono text-[11px]">
+          Marginal APY = (APY x Tier) x TVL / (TVL + Flow)
+        </Badge>
+      </CardHeader>
+
+      <CardContent className="p-0">
+        {/* Interactive Deposit Simulator Control Bar */}
+        {onSimAmountChange && (
+          <div className="grid grid-cols-1 items-center gap-6 border-b border-[var(--border)] bg-[var(--bg-2)]/60 px-5 py-4 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
+                <span>Simulated Deposit (USD)</span>
+                <div className="flex gap-1.5">
+                  {[
+                    { label: "$1K", value: 1000 },
+                    { label: "$10K", value: 10000 },
+                    { label: "$100K", value: 100000 },
+                    { label: "$500K", value: 500000 },
+                  ].map((p) => (
+                    <Button
+                      key={p.value}
+                      type="button"
+                      size="sm"
+                      variant={
+                        Number(simAmountStr ?? simAmount) === p.value
+                          ? "accent"
+                          : "secondary"
+                      }
+                      onClick={() => onSimAmountChange(String(p.value))}
+                      className="h-6 px-2 font-mono text-xs transition-transform active:scale-[0.97]"
+                    >
+                      {p.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="relative flex items-center sm:w-52 shrink-0">
+                  <span className="pointer-events-none absolute left-3 font-mono text-sm font-semibold text-[var(--muted)]">
+                    $
+                  </span>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="any"
+                    aria-label="Simulated deposit amount in USD"
+                    value={simAmountStr ?? String(simAmount)}
+                    onChange={(e) => onSimAmountChange(e.target.value)}
+                    className="h-9 pl-6 pr-14 font-mono text-base"
+                  />
+                  <span className="pointer-events-none absolute right-3 font-mono text-[11px] font-medium text-[var(--muted)]">
+                    USDC
+                  </span>
+                </div>
+
+                <div className="flex-1 px-1">
+                  <Slider
+                    aria-label="Deposit amount slider"
+                    min={1000}
+                    max={500000}
+                    step={1000}
+                    value={[Math.min(500000, Math.max(1000, simAmount))]}
+                    onValueChange={([v]) => onSimAmountChange(String(v))}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 lg:col-span-5">
+              <div>
+                <div className="text-[11px] text-[var(--muted)]">Projected Annual Yield</div>
+                <div className="mt-0.5 font-mono text-lg font-semibold text-[var(--accent)] tabular-nums">
+                  +{formatUsd(Math.round((projectedAnnualUsd ?? 0) * 10_000_000))}
+                </div>
+              </div>
+              <div className="border-l border-[var(--border)] pl-4">
+                <div className="text-[11px] text-[var(--muted)]">Estimated Monthly</div>
+                <div className="mt-0.5 font-mono text-lg font-semibold text-[var(--fg)] tabular-nums">
+                  +{formatUsd(Math.round((projectedMonthlyUsd ?? 0) * 10_000_000))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 4-Item Risk Budget Summary Strip */}
+        <div className="grid grid-cols-2 divide-y divide-[var(--border)] border-b border-[var(--border)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+          {tierBuckets.map((b) => (
+            <div key={b.label} className="px-4 py-3">
+              <div className="text-[11px] text-[var(--muted)]">{b.label}</div>
+              <div className="mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+                <span className="text-sm font-semibold text-[var(--fg)]">
+                  {b.pct.toFixed(1)}%
+                </span>
+                <span className="text-xs text-[var(--muted)]">
+                  {formatUsd(b.usd)}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <ScrollArea className="w-full">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="px-4">Queue</TableHead>
+                <TableHead>Protocol</TableHead>
+                <TableHead>Pool TVL</TableHead>
+                <TableHead>Base -&gt; Marginal APY</TableHead>
+                <TableHead>On-Chain / Cap</TableHead>
+                <TableHead className="text-right px-4">
+                  Water-Fill ({formatCompactUsd(simAmount)})
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {waterFill.ordered.map((entry) => {
+                const v = entry.venue;
+                const risk = evaluateVenueRisk(v);
+                const livePct = (v.realAssets / totalAssets) * 100;
+                const capPct = v.maxAllocationBps / 100;
+                const badgeVariant =
+                  risk.tierLabel === "TIER A"
+                    ? "positive"
+                    : risk.tierLabel === "TIER B"
+                      ? "warning"
+                      : "danger";
+
+                return (
+                  <TableRow key={v.id}>
+                    <TableCell className="px-4 font-mono text-xs whitespace-nowrap">
+                      <span className="font-semibold text-[var(--fg)]">
+                        #{entry.supplyQueueRank}
+                      </span>
+                      <span className="ml-1.5 text-[var(--muted)]">
+                        Exit #{entry.withdrawQueueRank}
+                      </span>
+                    </TableCell>
+
+                    <TableCell>
+                      <div className="flex items-center gap-2 whitespace-nowrap">
+                        <ProtocolLogo
+                          src={getVenueLogoPath(v.name)}
+                          alt={v.name}
+                          size={20}
+                        />
+                        <span className="text-xs font-semibold text-[var(--fg)]">
+                          {v.name}
+                        </span>
+                        <Badge variant={badgeVariant}>{risk.tierLabel}</Badge>
+                      </div>
+                    </TableCell>
+
+                    <TableCell className="font-mono text-xs text-[var(--fg)] tabular-nums whitespace-nowrap">
+                      {formatCompactUsd(entry.poolTvlUsd)}
+                    </TableCell>
+
+                    <TableCell className="font-mono text-xs tabular-nums whitespace-nowrap">
+                      <span className="text-[var(--muted)]">
+                        {formatApy(entry.baseRiskAdjApyBps)}
+                      </span>
+                      <span className="mx-1 text-[var(--muted)]">-&gt;</span>
+                      <span className="font-semibold text-[var(--accent)]">
+                        {formatApy(entry.marginalApyBps)}
+                      </span>
+                    </TableCell>
+
+                    <TableCell className="font-mono text-xs tabular-nums whitespace-nowrap">
+                      <span className="font-semibold text-[var(--fg)]">
+                        {livePct.toFixed(1)}%
+                      </span>
+                      <span className="text-[var(--muted)]">
+                        {" "}
+                        / {capPct.toFixed(0)}%
+                      </span>
+                    </TableCell>
+
+                    <TableCell className="px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-2.5">
+                        {entry.capHit && (
+                          <Badge variant="outline" className="text-[10px]">
+                            At Cap
+                          </Badge>
+                        )}
+                        <div className="hidden h-1.5 w-16 overflow-hidden rounded-xs bg-[var(--surface-subtle)] sm:block">
+                          <div
+                            className="h-full bg-[var(--accent)] transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                            style={{ width: `${Math.min(100, entry.allocatedPct * 3.5)}%` }}
+                          />
+                        </div>
+                        <span className="font-semibold text-[var(--fg)]">
+                          {formatUsd(Math.round(entry.allocatedUsd * 10_000_000))}
+                        </span>
+                        <span className="text-[var(--muted)] w-11 text-right">
+                          {entry.allocatedPct.toFixed(1)}%
+                        </span>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          <ScrollBar orientation="horizontal" />
+        </ScrollArea>
+      </CardContent>
+    </Card>
+  );
+}

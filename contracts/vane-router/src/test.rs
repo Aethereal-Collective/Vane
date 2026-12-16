@@ -1,0 +1,2237 @@
+#![cfg(test)]
+extern crate std;
+
+use super::*;
+use soroban_sdk::{
+    testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke},
+    token::{Client as TokenClient, StellarAssetClient},
+    Env, IntoVal, String, Symbol,
+};
+use vane_adapter::{VaneAdapter, VaneAdapterClient};
+
+struct Harness<'a> {
+    env: Env,
+    _asset: Address,
+    token_admin: StellarAssetClient<'a>,
+    token: TokenClient<'a>,
+    router_id: Address,
+    router: VaneRouterClient<'a>,
+    blend_id: Address,
+    blend: VaneAdapterClient<'a>,
+    defindex_id: Address,
+    defindex: VaneAdapterClient<'a>,
+    spectra_id: Address,
+    spectra: VaneAdapterClient<'a>,
+    roles: Roles,
+}
+
+fn setup<'a>() -> Harness<'a> {
+    let env = Env::default();
+    env.cost_estimate().budget().reset_unlimited();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_765_000_000;
+        li.sequence_number = 100_000;
+    });
+
+    let admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin.clone());
+    let asset = sac.address();
+    let token_admin = StellarAssetClient::new(&env, &asset);
+    let token = TokenClient::new(&env, &asset);
+
+    let roles = Roles {
+        owner: Address::generate(&env),
+        curator: Address::generate(&env),
+        allocator: Address::generate(&env),
+        guardian: Address::generate(&env),
+        fee_receiver: Address::generate(&env),
+        protocol_treasury: Address::generate(&env),
+    };
+
+    // 10% HWM performance fee, 10% idle liquidity buffer
+    let router_id = env.register(VaneRouter, (&asset, &roles, 1_000u32, 1_000u32));
+    let router = VaneRouterClient::new(&env, &router_id);
+
+    // 3 Stellar yield venues: Blend (Tier 1, 7.2% APY), DeFindex (Tier 1, 5.8% APY), Spectra RWA (Tier 2, 8.4% APY)
+    let blend_id = env.register(
+        VaneAdapter,
+        (
+            &roles.curator,
+            &router_id,
+            &asset,
+            String::from_str(&env, "Blend FixedV2 USDC"),
+            Symbol::new(&env, "blend"),
+            1u32,
+            720u32,
+            6_400u32,
+            1_850u32,
+        ),
+    );
+    let blend = VaneAdapterClient::new(&env, &blend_id);
+
+    let defindex_id = env.register(
+        VaneAdapter,
+        (
+            &roles.curator,
+            &router_id,
+            &asset,
+            String::from_str(&env, "DeFindex Autocompound USDC"),
+            Symbol::new(&env, "defindex"),
+            1u32,
+            580u32,
+            5_100u32,
+            2_400u32,
+        ),
+    );
+    let defindex = VaneAdapterClient::new(&env, &defindex_id);
+
+    let spectra_id = env.register(
+        VaneAdapter,
+        (
+            &roles.curator,
+            &router_id,
+            &asset,
+            String::from_str(&env, "Spectra Fixed-Rate deJTRSY"),
+            Symbol::new(&env, "spectra"),
+            2u32,
+            840u32,
+            4_200u32,
+            1_500u32,
+        ),
+    );
+    let spectra = VaneAdapterClient::new(&env, &spectra_id);
+
+    // Curator whitelists all 3 adapters (starts with 0 caps by default)
+    router.add_adapter(&blend_id, &1u32, &9_000u32);
+    router.add_adapter(&defindex_id, &1u32, &9_000u32);
+    router.add_adapter(&spectra_id, &2u32, &8_500u32);
+
+    // Curator sets explicit risk caps: Blend max 50%, DeFindex max 40%, Spectra max 30%
+    router.set_adapter_caps(&blend_id, &5_000u32, &50_000_0000000i128, &AdapterStatus::Active);
+    router.set_adapter_caps(
+        &defindex_id,
+        &4_000u32,
+        &40_000_0000000i128,
+        &AdapterStatus::Active,
+    );
+    router.set_adapter_caps(
+        &spectra_id,
+        &3_000u32,
+        &30_000_0000000i128,
+        &AdapterStatus::Active,
+    );
+
+    Harness {
+        env,
+        _asset: asset,
+        token_admin,
+        token,
+        router_id,
+        router,
+        blend_id,
+        blend,
+        defindex_id,
+        defindex,
+        spectra_id,
+        spectra,
+        roles,
+    }
+}
+
+#[test]
+fn test_deposit_auto_routes_by_risk_adjusted_score_and_respects_caps() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let deposit_amt = 1_000_0000000i128; // 1,000 USDC (7 decimals)
+    h.token_admin.mint(&alice, &deposit_amt);
+
+    let shares = h.router.deposit(&alice, &deposit_amt);
+    assert!(shares > 0);
+
+    // Scores:
+    // Blend: 720 * 100 = 72,000 (Tier 1, cap 50% = 500 USDC)
+    // Spectra: 840 * 85 = 71,400 (Tier 2, cap 30% = 300 USDC)
+    // DeFindex: 580 * 100 = 58,000 (Tier 1, cap 40% = 400 USDC)
+    // Buffer: 10% = 100 USDC idle; 900 USDC deployed -> 500 Blend, 300 Spectra, 100 DeFindex!
+    assert_eq!(h.blend.real_assets(), 500_0000000);
+    assert_eq!(h.spectra.real_assets(), 300_0000000);
+    assert_eq!(h.defindex.real_assets(), 100_0000000);
+
+    let state = h.router.get_vault_state();
+    assert_eq!(state.idle_assets, 100_0000000);
+    assert_eq!(state.total_assets, deposit_amt);
+}
+
+#[test]
+fn test_rebalance_enforces_caps_and_utilization_guard() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // Valid rebalance: move 100 USDC from Blend (500) -> DeFindex (100 -> 200, well under 400 cap)
+    h.router
+        .rebalance(&h.blend_id, &h.defindex_id, &100_0000000);
+    assert_eq!(h.blend.real_assets(), 400_0000000);
+    assert_eq!(h.defindex.real_assets(), 200_0000000);
+
+    // Exceeding DeFindex relative cap (400 USDC max) must fail with CapExceeded
+    let res_cap = h
+        .router
+        .try_rebalance(&h.blend_id, &h.defindex_id, &250_0000000);
+    assert_eq!(res_cap, Err(Ok(RouterError::CapExceeded)));
+
+    // Push DeFindex utilization to 95% (> 90% max_util_bps guard) -> must fail with UtilizationTooHigh
+    h.defindex.update_metrics(&580u32, &9_500u32, &2_400u32);
+    let res_util = h
+        .router
+        .try_rebalance(&h.blend_id, &h.defindex_id, &50_0000000);
+    assert_eq!(res_util, Err(Ok(RouterError::UtilizationTooHigh)));
+}
+
+#[test]
+fn test_high_water_mark_performance_fee_and_split() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let funder = Address::generate(&h.env);
+
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // Fund real yield tokens into Blend adapter (100 USDC reserve) and advance ledger by 180 days
+    h.token_admin.mint(&funder, &100_0000000);
+    h.blend.fund_yield(&funder, &100_0000000);
+
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+
+    let realized = h.router.harvest_and_accrue();
+    assert!(realized > 0);
+
+    let curator_shares = h.router.balance_of(&h.roles.fee_receiver);
+    let treasury_shares = h.router.balance_of(&h.roles.protocol_treasury);
+    assert!(curator_shares > 0);
+    assert!(treasury_shares > 0);
+    // Curator receives ~70% of fee shares, Treasury ~30%
+    assert!(curator_shares > treasury_shares * 2);
+
+    // Harvesting again immediately with no new yield must mint ZERO additional fee shares (HWM enforced)
+    let minted_before = h.router.get_vault_state().total_fees_minted;
+    h.router.harvest_and_accrue();
+    let minted_after = h.router.get_vault_state().total_fees_minted;
+    assert_eq!(minted_before, minted_after);
+}
+
+#[test]
+fn test_anti_inflation_first_depositor_donation_attack_fails() {
+    let h = setup();
+    let attacker = Address::generate(&h.env);
+    let victim = Address::generate(&h.env);
+
+    h.token_admin.mint(&attacker, &200_0000000);
+    h.token_admin.mint(&victim, &100_0000000);
+
+    // Attacker deposits tiny 1 stroop then directly donates 100 USDC to router contract
+    h.router.deposit(&attacker, &1i128);
+    h.token.transfer(&attacker, &h.router_id, &100_0000000);
+
+    // Victim deposits 100 USDC; with VIRTUAL_OFFSET, victim still gets substantial shares and cannot be robbed
+    let victim_shares = h.router.deposit(&victim, &100_0000000);
+    assert!(victim_shares > 0);
+
+    let victim_out = h.router.withdraw(&victim, &victim_shares);
+    // Victim recovers > 99.9% of their deposit (attack completely neutralized)
+    assert!(victim_out >= 99_9000000);
+}
+
+#[test]
+fn test_guardian_mark_impaired_and_unwind_safe_offboarding() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    let shares = h.router.deposit(&alice, &1_000_0000000);
+
+    // Spectra has 300 USDC deployed
+    assert_eq!(h.spectra.real_assets(), 300_0000000);
+
+    // Guardian marks Spectra impaired and unwinds all liquid assets back to vault
+    let recovered = h.router.mark_impaired_and_unwind(&h.spectra_id);
+    assert_eq!(recovered, 300_0000000);
+    assert_eq!(h.spectra.real_assets(), 0);
+
+    // Rebalancing into impaired adapter must be rejected
+    let res = h
+        .router
+        .try_rebalance(&h.blend_id, &h.spectra_id, &50_0000000);
+    assert_eq!(res, Err(Ok(RouterError::AdapterNotActive)));
+
+    // Alice can still withdraw 100% of her deposit cleanly
+    let out = h.router.withdraw(&alice, &shares);
+    assert!(out >= 999_9990000);
+    assert_eq!(h.token.balance(&alice), out);
+}
+
+#[test]
+fn test_emergency_pause_blocks_deposit_allows_withdraw() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &500_0000000);
+    let shares = h.router.deposit(&alice, &500_0000000);
+
+    h.router.emergency_pause(&true);
+
+    // New deposits blocked while paused
+    h.token_admin.mint(&alice, &100_0000000);
+    assert_eq!(
+        h.router.try_deposit(&alice, &100_0000000),
+        Err(Ok(RouterError::Paused))
+    );
+
+    // Withdrawals remain open so depositors are never trapped
+    let out = h.router.withdraw(&alice, &shares);
+    assert!(out >= 499_9990000);
+}
+
+#[test]
+fn test_property_accounting_invariant_across_multi_user_cycles() {
+    let h = setup();
+    let users = [
+        Address::generate(&h.env),
+        Address::generate(&h.env),
+        Address::generate(&h.env),
+    ];
+    let deposits = [250_0000000i128, 750_0000000i128, 500_0000000i128];
+    let mut user_shares = [0i128; 3];
+
+    for i in 0..3 {
+        h.token_admin.mint(&users[i], &deposits[i]);
+        user_shares[i] = h.router.deposit(&users[i], &deposits[i]);
+
+        // Accounting invariant: idle + sum(adapters) == total_assets
+        let state = h.router.get_vault_state();
+        let sum_adapters =
+            h.blend.real_assets() + h.defindex.real_assets() + h.spectra.real_assets();
+        assert_eq!(state.idle_assets + sum_adapters, state.total_assets);
+    }
+
+    // Seed yield and advance 30 days
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &50_0000000);
+    h.blend.fund_yield(&funder, &25_0000000);
+    h.defindex.fund_yield(&funder, &25_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 30 * 86_400;
+    });
+    h.router.harvest_and_accrue();
+
+    // All users withdraw cleanly and vault remains solvent
+    for i in 0..3 {
+        let out = h.router.withdraw(&users[i], &user_shares[i]);
+        assert!(out >= deposits[i]);
+        let state = h.router.get_vault_state();
+        let sum_adapters =
+            h.blend.real_assets() + h.defindex.real_assets() + h.spectra.real_assets();
+        assert_eq!(state.idle_assets + sum_adapters, state.total_assets);
+    }
+}
+
+#[test]
+fn test_share_price_circuit_breaker_auto_pauses() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // Normal state passes rolling price anchor check
+    assert!(h.router.check_price_anchor());
+    assert!(!h.router.get_vault_state().paused);
+
+    // Inject sudden >5% genuine adapter yield shock (simulating abnormal NAV spike)
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &200_0000000);
+    h.blend.fund_yield(&funder, &200_0000000);
+    h.blend.update_metrics(&5_000u32, &6_400u32, &1_850u32);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+    h.router.harvest_and_accrue();
+
+    // Rolling price anchor detects >5% deviation and auto-pauses vault
+    assert!(!h.router.check_price_anchor());
+    assert!(h.router.get_vault_state().paused);
+}
+
+#[test]
+fn test_async_redemption_queue_flow() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &500_0000000);
+    let shares = h.router.deposit(&alice, &500_0000000);
+
+    let pending = h.router.request_redeem(&alice, &shares);
+    assert_eq!(pending, shares);
+    assert_eq!(h.router.balance_of(&alice), 0);
+    assert_eq!(h.router.pending_redeem_of(&alice), shares);
+
+    let out = h.router.fulfill_redeem(&alice);
+    assert!(out >= 499_9990000);
+    assert_eq!(h.router.pending_redeem_of(&alice), 0);
+    assert_eq!(h.token.balance(&alice), out);
+}
+
+// ============================================================================
+// UNIT & INPUT VALIDATION TESTS
+// ============================================================================
+
+#[test]
+fn test_zero_and_negative_amounts_rejected() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &500_0000000);
+
+    assert_eq!(h.router.try_deposit(&alice, &0), Err(Ok(RouterError::InvalidAmount)));
+    assert_eq!(h.router.try_deposit(&alice, &-100), Err(Ok(RouterError::InvalidAmount)));
+    assert_eq!(h.router.try_withdraw(&alice, &0), Err(Ok(RouterError::InvalidAmount)));
+    assert_eq!(h.router.try_withdraw(&alice, &-50), Err(Ok(RouterError::InvalidAmount)));
+    assert_eq!(
+        h.router.try_request_redeem(&alice, &0),
+        Err(Ok(RouterError::InvalidAmount))
+    );
+    assert_eq!(
+        h.router.try_rebalance(&h.blend_id, &h.defindex_id, &0),
+        Err(Ok(RouterError::InvalidAmount))
+    );
+}
+
+#[test]
+fn test_config_and_adapter_boundary_guards() {
+    let h = setup();
+    let unknown_adapter = Address::generate(&h.env);
+
+    // Price deviation bounds: 10..=5000 bps
+    assert_eq!(
+        h.router.try_set_max_price_deviation_bps(&5u32),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    assert_eq!(
+        h.router.try_set_max_price_deviation_bps(&9_000u32),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    h.router.set_max_price_deviation_bps(&300u32);
+
+    // Same adapter rebalance rejected
+    assert_eq!(
+        h.router.try_rebalance(&h.blend_id, &h.blend_id, &100_0000000),
+        Err(Ok(RouterError::SameAdapter))
+    );
+
+    // Duplicate adapter registration rejected
+    assert_eq!(
+        h.router.try_add_adapter(&h.blend_id, &1u32, &9_000u32),
+        Err(Ok(RouterError::AdapterAlreadyExists))
+    );
+
+    // Unknown adapter rejected
+    assert_eq!(
+        h.router.try_rebalance(&h.blend_id, &unknown_adapter, &10_0000000),
+        Err(Ok(RouterError::AdapterNotFound))
+    );
+    assert_eq!(
+        h.router.try_mark_impaired_and_unwind(&unknown_adapter),
+        Err(Ok(RouterError::AdapterNotFound))
+    );
+}
+
+#[test]
+fn test_adapter_closed_loop_input_and_liquidity_guards() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &200_0000000);
+    h.router.deposit(&alice, &200_0000000);
+
+    assert_eq!(
+        h.blend.try_deposit(&0),
+        Err(Ok(vane_adapter::AdapterError::InvalidAmount))
+    );
+    assert_eq!(
+        h.blend.try_withdraw(&0),
+        Err(Ok(vane_adapter::AdapterError::InvalidAmount))
+    );
+
+    let current_bal = h.blend.real_assets();
+    assert_eq!(
+        h.blend.try_withdraw(&(current_bal + 1)),
+        Err(Ok(vane_adapter::AdapterError::InsufficientLiquidity))
+    );
+
+    assert_eq!(
+        h.blend.try_update_metrics(&500u32, &10_500u32, &1_000u32),
+        Err(Ok(vane_adapter::AdapterError::InvalidConfig))
+    );
+}
+
+// ============================================================================
+// INTEGRATION & FULL 10-ADAPTER E2E LIFECYCLE TESTS
+// ============================================================================
+
+#[test]
+fn test_e2e_10_adapter_full_orbit_lifecycle() {
+    let env = Env::default();
+    env.cost_estimate().budget().reset_unlimited();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_765_000_000;
+        li.sequence_number = 200_000;
+    });
+
+    let admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin);
+    let asset = sac.address();
+    let token_admin = StellarAssetClient::new(&env, &asset);
+
+    let roles = Roles {
+        owner: Address::generate(&env),
+        curator: Address::generate(&env),
+        allocator: Address::generate(&env),
+        guardian: Address::generate(&env),
+        fee_receiver: Address::generate(&env),
+        protocol_treasury: Address::generate(&env),
+    };
+
+    let router_id = env.register(VaneRouter, (&asset, &roles, 1_000u32, 1_000u32));
+    let router = VaneRouterClient::new(&env, &router_id);
+
+    let specs: [(&str, &str, u32, u32, u32, u32, u32, u32); 10] = [
+        ("Blend FixedV2 Pool", "blend", 1, 720, 6400, 1850, 9000, 2500),
+        ("Templar Precept Lending", "templar", 1, 750, 5800, 1900, 9000, 2000),
+        ("Curve Stable Pool", "curve", 1, 640, 4800, 2200, 9000, 2000),
+        ("XOXNO Lending Hub", "xoxno", 1, 690, 5500, 1750, 9000, 1500),
+        ("DeFindex Autocompound", "defindex", 1, 580, 5100, 2400, 9000, 1500),
+        ("Spectra Fixed-Rate RWA", "spectra", 2, 840, 4200, 1500, 8500, 1200),
+        ("Soroswap Stable LP", "soroswap", 2, 810, 6300, 1350, 8500, 1200),
+        ("Aquarius Stable LP", "aquarius", 2, 780, 6100, 1400, 8500, 1200),
+        ("Zenex Perps Vault", "zenex", 3, 1120, 7100, 1100, 8000, 600),
+        ("AXIS Orderbook Vault", "axis", 3, 960, 6600, 1200, 8000, 500),
+    ];
+
+    let mut adapter_ids: std::vec::Vec<Address> = std::vec::Vec::new();
+    let mut clients: std::vec::Vec<VaneAdapterClient> = std::vec::Vec::new();
+
+    for (name, tag, tier, apy, util, backstop, max_util, cap_bps) in specs {
+        let aid = env.register(
+            VaneAdapter,
+            (
+                &roles.curator,
+                &router_id,
+                &asset,
+                String::from_str(&env, name),
+                Symbol::new(&env, tag),
+                tier,
+                apy,
+                util,
+                backstop,
+            ),
+        );
+        router.add_adapter(&aid, &tier, &max_util);
+        router.set_adapter_caps(&aid, &cap_bps, &500_000_0000000i128, &AdapterStatus::Active);
+        clients.push(VaneAdapterClient::new(&env, &aid));
+        adapter_ids.push(aid);
+    }
+
+    assert_eq!(router.get_adapters().len(), 10);
+
+    // 3 depositors enter vault
+    let u1 = Address::generate(&env);
+    let u2 = Address::generate(&env);
+    let u3 = Address::generate(&env);
+    token_admin.mint(&u1, &1_500_0000000);
+    token_admin.mint(&u2, &1_200_0000000);
+    token_admin.mint(&u3, &800_0000000);
+
+    let s1 = router.deposit(&u1, &1_500_0000000);
+    let s2 = router.deposit(&u2, &1_200_0000000);
+    let s3 = router.deposit(&u3, &800_0000000);
+
+    let state = router.get_vault_state();
+    let sum_10: i128 = clients.iter().map(|c| c.real_assets()).sum();
+    assert_eq!(state.idle_assets + sum_10, state.total_assets);
+    assert_eq!(state.total_assets, 3_500_0000000);
+
+    // Fund yield into Blend & Templar, advance 90 days, harvest & rebalance
+    let funder = Address::generate(&env);
+    token_admin.mint(&funder, &100_0000000);
+    clients[0].fund_yield(&funder, &50_0000000);
+    clients[1].fund_yield(&funder, &50_0000000);
+
+    env.ledger().with_mut(|li| {
+        li.timestamp += 90 * 86_400;
+    });
+
+    let realized = router.harvest_and_accrue();
+    assert!(realized > 0);
+
+    // Rebalance 25 USDC from Blend -> Curve (within caps)
+    router.rebalance(&adapter_ids[0], &adapter_ids[2], &25_0000000);
+
+    // User 1 instant withdrawal of half their shares
+    let half_s1 = s1 / 2;
+    let out1 = router.withdraw(&u1, &half_s1);
+    assert!(out1 > 0);
+
+    // User 2 queues async redeem & allocator fulfills
+    router.request_redeem(&u2, &s2);
+    let out2 = router.fulfill_redeem(&u2);
+    assert!(out2 >= 1_200_0000000);
+
+    // Guardian marks Zenex (index 8) impaired and unwinds
+    let recovered = router.mark_impaired_and_unwind(&adapter_ids[8]);
+    assert_eq!(clients[8].real_assets(), 0);
+    assert!(recovered >= 0);
+
+    // Remaining users withdraw cleanly with full solvency
+    let out1_rest = router.withdraw(&u1, &(s1 - half_s1));
+    let out3 = router.withdraw(&u3, &s3);
+    assert!(out1 + out1_rest >= 1_500_0000000);
+    assert!(out3 >= 800_0000000);
+}
+
+#[test]
+fn test_async_redeem_stacking_and_double_fulfill_rejected() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &600_0000000);
+    let shares = h.router.deposit(&alice, &600_0000000);
+
+    let part1 = shares / 3;
+    let part2 = shares / 3;
+    h.router.request_redeem(&alice, &part1);
+    let stacked = h.router.request_redeem(&alice, &part2);
+    assert_eq!(stacked, part1 + part2);
+
+    // Cannot withdraw more than remaining unlocked shares
+    let remaining = h.router.balance_of(&alice);
+    assert_eq!(
+        h.router.try_withdraw(&alice, &(remaining + 1)),
+        Err(Ok(RouterError::InsufficientShares))
+    );
+
+    let out = h.router.fulfill_redeem(&alice);
+    assert!(out >= 399_9900000);
+    assert_eq!(
+        h.router.try_fulfill_redeem(&alice),
+        Err(Ok(RouterError::NoPendingRedeem))
+    );
+}
+
+// ============================================================================
+// ADVERSARIAL SECURITY & EXPLOIT / HACK-VECTOR TESTS
+// ============================================================================
+
+#[test]
+fn test_security_extreme_10000x_donation_inflation_attack_neutralized() {
+    let h = setup();
+    let attacker = Address::generate(&h.env);
+    let victim = Address::generate(&h.env);
+
+    h.token_admin.mint(&attacker, &100_001_0000000);
+    h.token_admin.mint(&victim, &100_0000000);
+
+    // Attacker deposits 1 stroop and donates $100,000 directly to router
+    h.router.deposit(&attacker, &1i128);
+    h.token.transfer(&attacker, &h.router_id, &100_000_0000000);
+
+    let victim_shares = h.router.deposit(&victim, &100_0000000);
+    assert!(victim_shares > 0);
+    let victim_out = h.router.withdraw(&victim, &victim_shares);
+    assert!(victim_out >= 99_9000000);
+}
+
+#[test]
+fn test_security_price_shock_trips_circuit_breaker_and_blocks_reentry() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    let shares = h.router.deposit(&alice, &1_000_0000000);
+
+    // Tighten max deviation to 1% (100 bps)
+    h.router.set_max_price_deviation_bps(&100u32);
+    assert!(h.router.check_price_anchor());
+
+    // Inject sudden >1% genuine adapter yield shock
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &100_0000000);
+    h.blend.fund_yield(&funder, &100_0000000);
+    h.blend.update_metrics(&5_000u32, &6_400u32, &1_850u32);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+    h.router.harvest_and_accrue();
+
+    assert!(!h.router.check_price_anchor());
+    assert!(h.router.get_vault_state().paused);
+
+    // Deposit and rebalance are blocked while paused; request_redeem remains open (M-04)
+    h.token_admin.mint(&alice, &10_0000000);
+    assert_eq!(
+        h.router.try_deposit(&alice, &10_0000000),
+        Err(Ok(RouterError::Paused))
+    );
+    assert_eq!(
+        h.router.try_rebalance(&h.blend_id, &h.defindex_id, &10_0000000),
+        Err(Ok(RouterError::Paused))
+    );
+    assert_eq!(h.router.request_redeem(&alice, &1000), 1000);
+    h.router.cancel_redeem(&alice);
+
+    // Instant withdraw remains open so depositors can exit safely
+    let out = h.router.withdraw(&alice, &shares);
+    assert!(out >= 1_000_0000000);
+}
+
+#[test]
+fn test_security_hwm_fee_cannot_be_gamed_across_drawdown_and_recovery() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // First harvest earns full 10 USDC reserve and sets new HWM
+    h.token_admin.mint(&funder, &10_0000000);
+    h.blend.fund_yield(&funder, &10_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+    h.router.harvest_and_accrue();
+    let fees_after_peak = h.router.get_vault_state().total_fees_minted;
+    let hwm_peak = h.router.high_water_mark();
+    assert!(fees_after_peak > 0);
+    assert!(hwm_peak > SCALE);
+
+    // Advance 30 days with zero new yield reserve -> HWM strictly blocks additional fee minting
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 30 * 86_400;
+    });
+    h.router.harvest_and_accrue();
+    assert_eq!(h.router.get_vault_state().total_fees_minted, fees_after_peak);
+}
+
+#[test]
+fn test_security_insufficient_shares_and_over_withdraw_blocked() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &500_0000000);
+    let shares = h.router.deposit(&alice, &500_0000000);
+
+    assert_eq!(
+        h.router.try_withdraw(&alice, &(shares + 1)),
+        Err(Ok(RouterError::InsufficientShares))
+    );
+    assert_eq!(
+        h.router.try_request_redeem(&alice, &(shares + 1)),
+        Err(Ok(RouterError::InsufficientShares))
+    );
+}
+
+// ============================================================================
+// REAL NEGATIVE AUTH / PRIVILEGE ESCALATION TESTS (NO mock_all_auths)
+// ============================================================================
+
+fn setup_strict_auth<'a>() -> Harness<'a> {
+    let env = Env::default();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_765_000_000;
+        li.sequence_number = 300_000;
+    });
+
+    let admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin);
+    let asset = sac.address();
+    let token_admin = StellarAssetClient::new(&env, &asset);
+    let token = TokenClient::new(&env, &asset);
+
+    let roles = Roles {
+        owner: Address::generate(&env),
+        curator: Address::generate(&env),
+        allocator: Address::generate(&env),
+        guardian: Address::generate(&env),
+        fee_receiver: Address::generate(&env),
+        protocol_treasury: Address::generate(&env),
+    };
+
+    let router_id = env.register(VaneRouter, (&asset, &roles, 1_000u32, 1_000u32));
+    let router = VaneRouterClient::new(&env, &router_id);
+
+    let blend_id = env.register(
+        VaneAdapter,
+        (
+            &roles.curator,
+            &router_id,
+            &asset,
+            String::from_str(&env, "Blend FixedV2 USDC"),
+            Symbol::new(&env, "blend"),
+            1u32,
+            720u32,
+            6_400u32,
+            1_850u32,
+        ),
+    );
+    let blend = VaneAdapterClient::new(&env, &blend_id);
+
+    let defindex_id = env.register(
+        VaneAdapter,
+        (
+            &roles.curator,
+            &router_id,
+            &asset,
+            String::from_str(&env, "DeFindex Autocompound USDC"),
+            Symbol::new(&env, "defindex"),
+            1u32,
+            580u32,
+            5_100u32,
+            2_400u32,
+        ),
+    );
+    let defindex = VaneAdapterClient::new(&env, &defindex_id);
+
+    let spectra_id = env.register(
+        VaneAdapter,
+        (
+            &roles.curator,
+            &router_id,
+            &asset,
+            String::from_str(&env, "Spectra Fixed-Rate deJTRSY"),
+            Symbol::new(&env, "spectra"),
+            2u32,
+            840u32,
+            4_200u32,
+            1_500u32,
+        ),
+    );
+    let spectra = VaneAdapterClient::new(&env, &spectra_id);
+
+    Harness {
+        env,
+        _asset: asset,
+        token_admin,
+        token,
+        router_id,
+        router,
+        blend_id,
+        blend,
+        defindex_id,
+        defindex,
+        spectra_id,
+        spectra,
+        roles,
+    }
+}
+
+#[test]
+#[should_panic]
+fn test_security_unauthorized_non_guardian_cannot_pause() {
+    let h = setup_strict_auth();
+    let attacker = Address::generate(&h.env);
+    h.router
+        .mock_auths(&[MockAuth {
+            address: &attacker,
+            invoke: &MockAuthInvoke {
+                contract: &h.router_id,
+                fn_name: "emergency_pause",
+                args: (true,).into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .emergency_pause(&true);
+}
+
+#[test]
+#[should_panic]
+fn test_security_unauthorized_allocator_cannot_add_adapter() {
+    let h = setup_strict_auth();
+    h.router
+        .mock_auths(&[MockAuth {
+            address: &h.roles.allocator,
+            invoke: &MockAuthInvoke {
+                contract: &h.router_id,
+                fn_name: "add_adapter",
+                args: (&h.blend_id, 1u32, 9_000u32).into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .add_adapter(&h.blend_id, &1u32, &9_000u32);
+}
+
+#[test]
+#[should_panic]
+fn test_security_unauthorized_attacker_cannot_rebalance() {
+    let h = setup_strict_auth();
+    let attacker = Address::generate(&h.env);
+    h.router
+        .mock_auths(&[MockAuth {
+            address: &attacker,
+            invoke: &MockAuthInvoke {
+                contract: &h.router_id,
+                fn_name: "rebalance",
+                args: (&h.blend_id, &h.defindex_id, 100_0000000i128).into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .rebalance(&h.blend_id, &h.defindex_id, &100_0000000);
+}
+
+#[test]
+#[should_panic]
+fn test_security_unauthorized_curator_cannot_hijack_roles() {
+    let h = setup_strict_auth();
+    let malicious_roles = Roles {
+        owner: h.roles.curator.clone(),
+        curator: h.roles.curator.clone(),
+        allocator: h.roles.curator.clone(),
+        guardian: h.roles.curator.clone(),
+        fee_receiver: h.roles.curator.clone(),
+        protocol_treasury: h.roles.curator.clone(),
+    };
+    h.router
+        .mock_auths(&[MockAuth {
+            address: &h.roles.curator,
+            invoke: &MockAuthInvoke {
+                contract: &h.router_id,
+                fn_name: "set_roles",
+                args: (malicious_roles.clone(),).into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .set_roles(&malicious_roles);
+}
+
+#[test]
+#[should_panic]
+fn test_security_unauthorized_attacker_cannot_drain_adapter_directly() {
+    let h = setup_strict_auth();
+    let attacker = Address::generate(&h.env);
+    h.blend
+        .mock_auths(&[MockAuth {
+            address: &attacker,
+            invoke: &MockAuthInvoke {
+                contract: &h.blend_id,
+                fn_name: "emergency_unwind",
+                args: ().into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .emergency_unwind();
+}
+
+#[test]
+#[should_panic]
+fn test_security_unauthorized_attacker_cannot_withdraw_victim_shares() {
+    let h = setup_strict_auth();
+    let victim = Address::generate(&h.env);
+    let attacker = Address::generate(&h.env);
+    h.router
+        .mock_auths(&[MockAuth {
+            address: &attacker,
+            invoke: &MockAuthInvoke {
+                contract: &h.router_id,
+                fn_name: "withdraw",
+                args: (&victim, 100_0000000i128).into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .withdraw(&victim, &100_0000000);
+}
+
+// ============================================================================
+// SEP-41 vUSDC, ASYMMETRIC TIMELOCK, LINEAR PROFIT UNLOCKING, CANCEL REDEEM
+// ============================================================================
+
+#[test]
+fn test_sep41_vusdc_metadata_transfer_approve_and_transfer_from() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    let spender = Address::generate(&h.env);
+
+    assert_eq!(h.router.name(), String::from_str(&h.env, "Vane Yield USDC"));
+    assert_eq!(h.router.symbol(), String::from_str(&h.env, "vUSDC"));
+    assert_eq!(h.router.decimals(), 7);
+
+    h.token_admin.mint(&alice, &1_000_0000000);
+    let preview_shares = h.router.preview_deposit(&1_000_0000000);
+    let shares = h.router.deposit(&alice, &1_000_0000000);
+    assert_eq!(shares, preview_shares);
+    assert_eq!(h.router.balance(&alice), shares);
+
+    // Direct SEP-41 transfer from Alice to Bob
+    let half = shares / 2;
+    h.router.transfer(&alice, &bob, &half);
+    assert_eq!(h.router.balance(&alice), shares - half);
+    assert_eq!(h.router.balance(&bob), half);
+
+    // Approve spender and transfer_from
+    let exp = h.env.ledger().sequence() + 100;
+    h.router.approve(&bob, &spender, &half, &exp);
+    assert_eq!(h.router.allowance(&bob, &spender), half);
+
+    let carol = Address::generate(&h.env);
+    h.router.transfer_from(&spender, &bob, &carol, &half);
+    assert_eq!(h.router.balance(&bob), 0);
+    assert_eq!(h.router.balance(&carol), half);
+    assert_eq!(h.router.allowance(&bob, &spender), 0);
+
+    // Carol previews & withdraws underlying USDC cleanly
+    let preview_out = h.router.preview_redeem(&half);
+    let actual_out = h.router.withdraw(&carol, &half);
+    assert_eq!(actual_out, preview_out);
+    assert!(actual_out >= 499_9900000);
+}
+
+#[test]
+fn test_security_sep41_locked_pending_redeem_shares_cannot_be_transferred() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &500_0000000);
+    let shares = h.router.deposit(&alice, &500_0000000);
+
+    h.router.request_redeem(&alice, &shares);
+    assert_eq!(h.router.balance(&alice), 0);
+    assert_eq!(
+        h.router.try_transfer(&alice, &bob, &1_0000000),
+        Err(Ok(RouterError::InsufficientShares))
+    );
+}
+
+#[test]
+fn test_security_sep41_expired_allowance_and_over_spend_rejected() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    let spender = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &500_0000000);
+    let shares = h.router.deposit(&alice, &500_0000000);
+
+    let exp = h.env.ledger().sequence() + 5;
+    h.router.approve(&alice, &spender, &(shares / 2), &exp);
+
+    // Over-spend fails
+    assert_eq!(
+        h.router.try_transfer_from(&spender, &alice, &bob, &shares),
+        Err(Ok(RouterError::InsufficientAllowance))
+    );
+
+    // Advance ledger past expiration_ledger -> allowance drops to 0
+    h.env.ledger().with_mut(|li| {
+        li.sequence_number += 10;
+    });
+    assert_eq!(h.router.allowance(&alice, &spender), 0);
+    assert_eq!(
+        h.router.try_transfer_from(&spender, &alice, &bob, &1_0000000),
+        Err(Ok(RouterError::InsufficientAllowance))
+    );
+}
+
+#[test]
+fn test_asymmetric_timelock_blocks_instant_hike_allows_instant_cut() {
+    let h = setup();
+    h.router.set_timelock(&86_400u64);
+    assert_eq!(h.router.timelock_seconds(), 86_400u64);
+
+    // Instant cap increase (Blend 50% -> 60%) is blocked by TimelockRequired
+    assert_eq!(
+        h.router.try_set_adapter_caps(
+            &h.blend_id,
+            &6_000u32,
+            &60_000_0000000i128,
+            &AdapterStatus::Active
+        ),
+        Err(Ok(RouterError::TimelockRequired))
+    );
+
+    // Instant cap reduction (Blend 50% -> 30%) executes immediately with 0 delay!
+    h.router.set_adapter_caps(
+        &h.blend_id,
+        &3_000u32,
+        &30_000_0000000i128,
+        &AdapterStatus::Active,
+    );
+
+    // Submit timelocked cap increase (30% -> 60%)
+    h.router.submit_cap_increase(
+        &h.blend_id,
+        &6_000u32,
+        &60_000_0000000i128,
+        &AdapterStatus::Active,
+    );
+    assert!(h.router.get_pending_cap(&h.blend_id).is_some());
+
+    // Early acceptance fails
+    assert_eq!(
+        h.router.try_accept_cap_increase(&h.blend_id),
+        Err(Ok(RouterError::TimelockNotElapsed))
+    );
+
+    // Advance 24h -> acceptance succeeds
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 86_400;
+    });
+    h.router.accept_cap_increase(&h.blend_id);
+    assert!(h.router.get_pending_cap(&h.blend_id).is_none());
+}
+
+#[test]
+fn test_guardian_instantly_revokes_pending_cap_hike() {
+    let h = setup();
+    h.router.set_timelock(&86_400u64);
+    h.router.submit_cap_increase(
+        &h.blend_id,
+        &8_000u32,
+        &80_000_0000000i128,
+        &AdapterStatus::Active,
+    );
+
+    h.router.revoke_pending_cap(&h.blend_id);
+    assert!(h.router.get_pending_cap(&h.blend_id).is_none());
+    assert_eq!(
+        h.router.try_accept_cap_increase(&h.blend_id),
+        Err(Ok(RouterError::NoPendingCap))
+    );
+}
+
+#[test]
+fn test_profit_unlocking_blocks_sandwich_frontrun_attack() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let attacker = Address::generate(&h.env);
+    let funder = Address::generate(&h.env);
+
+    // Enable 24-hour linear profit unlocking
+    h.router.set_profit_unlock_period(&86_400u64);
+    assert_eq!(h.router.profit_unlock_period(), 86_400u64);
+
+    h.token_admin.mint(&alice, &1_000_0000000);
+    let alice_shares = h.router.deposit(&alice, &1_000_0000000);
+
+    // Yield accrues in Blend over 180 days
+    h.token_admin.mint(&funder, &50_0000000);
+    h.blend.fund_yield(&funder, &50_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+
+    // Attacker front-runs: deposit() triggers internal_harvest() and locks profit in LockedProfit
+    h.token_admin.mint(&attacker, &1_000_0000000);
+    let attacker_shares = h.router.deposit(&attacker, &1_000_0000000);
+    assert!(h.router.locked_profit() > 0);
+
+    // Attacker withdraws 1 second later -> cannot steal Alice's unlocked yield
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 1;
+    });
+    let attacker_out = h.router.withdraw(&attacker, &attacker_shares);
+    assert!(attacker_out <= 1_000_0500000);
+
+    // After 24h unlock period, all remaining profit unlocks linearly for Alice
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 86_400;
+    });
+    assert_eq!(h.router.locked_profit(), 0);
+    let alice_out = h.router.withdraw(&alice, &alice_shares);
+    assert!(alice_out > 1_010_0000000);
+}
+
+#[test]
+fn test_cancel_redeem_restores_composable_vusdc_shares() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &500_0000000);
+    let shares = h.router.deposit(&alice, &500_0000000);
+
+    h.router.request_redeem(&alice, &shares);
+    assert_eq!(h.router.balance(&alice), 0);
+
+    let restored = h.router.cancel_redeem(&alice);
+    assert_eq!(restored, shares);
+    assert_eq!(h.router.balance(&alice), shares);
+    assert_eq!(h.router.pending_redeem_of(&alice), 0);
+
+    // Alice can immediately transfer restored vUSDC via SEP-41
+    h.router.transfer(&alice, &bob, &shares);
+    assert_eq!(h.router.balance(&bob), shares);
+}
+
+#[test]
+#[should_panic]
+fn test_security_unauthorized_non_guardian_cannot_revoke_pending_cap() {
+    let h = setup_strict_auth();
+    let attacker = Address::generate(&h.env);
+    h.router
+        .mock_auths(&[MockAuth {
+            address: &attacker,
+            invoke: &MockAuthInvoke {
+                contract: &h.router_id,
+                fn_name: "revoke_pending_cap",
+                args: (&h.blend_id,).into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .revoke_pending_cap(&h.blend_id);
+}
+
+// ============================================================================
+// EXPLOIT HARDENING TESTS (TRACKED IDLE, SLIPPAGE, TIMELOCK, 2-STEP OWNER, REENTRANCY)
+// ============================================================================
+
+#[contract]
+pub struct SlippageMockAdapter;
+
+#[contractimpl]
+impl SlippageMockAdapter {
+    pub fn init(env: Env, asset: Address, router: Address) {
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "asset"), &asset);
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "router"), &router);
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "real"), &0i128);
+    }
+
+    pub fn deposit(env: Env, amount: i128) -> i128 {
+        let asset: Address = env
+            .storage()
+            .instance()
+            .get(&Symbol::new(&env, "asset"))
+            .unwrap();
+        let router: Address = env
+            .storage()
+            .instance()
+            .get(&Symbol::new(&env, "router"))
+            .unwrap();
+        let client = TokenClient::new(&env, &asset);
+        client.transfer(&router, &env.current_contract_address(), &amount);
+        // Simulate 10% thin-pool swap loss on deposit
+        let credited = (amount * 90) / 100;
+        let prev: i128 = env
+            .storage()
+            .instance()
+            .get(&Symbol::new(&env, "real"))
+            .unwrap_or(0);
+        let next = prev + credited;
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "real"), &next);
+        next
+    }
+
+    pub fn withdraw(_env: Env, _amount: i128) -> i128 {
+        0
+    }
+
+    pub fn accrue_yield(_env: Env) -> i128 {
+        0
+    }
+
+    pub fn emergency_unwind(_env: Env) -> i128 {
+        0
+    }
+
+    pub fn real_assets(env: Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&Symbol::new(&env, "real"))
+            .unwrap_or(0)
+    }
+
+    pub fn metrics(env: Env) -> VenueMetrics {
+        VenueMetrics {
+            name: String::from_str(&env, "Slippage Mock"),
+            protocol_tag: Symbol::new(&env, "slip"),
+            risk_tier: 2,
+            apy_bps: 800,
+            utilization_bps: 5_000,
+            backstop_bps: 1_000,
+            real_assets: Self::real_assets(env),
+            principal: 0,
+        }
+    }
+}
+
+#[contract]
+pub struct ReentrantMockAdapter;
+
+#[contractimpl]
+impl ReentrantMockAdapter {
+    pub fn init(env: Env, asset: Address, router: Address, attacker: Address) {
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "asset"), &asset);
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "router"), &router);
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "attacker"), &attacker);
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "blocked"), &false);
+    }
+
+    pub fn deposit(env: Env, amount: i128) -> i128 {
+        let asset: Address = env
+            .storage()
+            .instance()
+            .get(&Symbol::new(&env, "asset"))
+            .unwrap();
+        let router: Address = env
+            .storage()
+            .instance()
+            .get(&Symbol::new(&env, "router"))
+            .unwrap();
+        let attacker: Address = env
+            .storage()
+            .instance()
+            .get(&Symbol::new(&env, "attacker"))
+            .unwrap();
+        let client = TokenClient::new(&env, &asset);
+        client.transfer(&router, &env.current_contract_address(), &amount);
+
+        let router_client = VaneRouterClient::new(&env, &router);
+        let res = router_client.try_deposit(&attacker, &10_0000000);
+        if res.is_err() {
+            env.storage()
+                .instance()
+                .set(&Symbol::new(&env, "blocked"), &true);
+        }
+        amount
+    }
+
+    pub fn withdraw(_env: Env, _amount: i128) -> i128 {
+        0
+    }
+
+    pub fn accrue_yield(_env: Env) -> i128 {
+        0
+    }
+
+    pub fn emergency_unwind(_env: Env) -> i128 {
+        0
+    }
+
+    pub fn real_assets(_env: Env) -> i128 {
+        0
+    }
+
+    pub fn metrics(env: Env) -> VenueMetrics {
+        VenueMetrics {
+            name: String::from_str(&env, "Reentrant Mock"),
+            protocol_tag: Symbol::new(&env, "reent"),
+            risk_tier: 1,
+            apy_bps: 2_000,
+            utilization_bps: 2_000,
+            backstop_bps: 2_000,
+            real_assets: 0,
+            principal: 0,
+        }
+    }
+
+    pub fn reentrancy_blocked(env: Env) -> bool {
+        env.storage()
+            .instance()
+            .get(&Symbol::new(&env, "blocked"))
+            .unwrap_or(false)
+    }
+}
+
+#[test]
+fn test_security_unsolicited_donation_cannot_falsify_price_or_dos_pause() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let attacker = Address::generate(&h.env);
+    let treasury = Address::generate(&h.env);
+
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    let state_before = h.router.get_vault_state();
+    let price_before = h.router.share_price();
+
+    // Attacker sends $50,000 directly to router contract to try to falsify share price / trip circuit breaker
+    h.token_admin.mint(&attacker, &50_000_0000000);
+    h.token.transfer(&attacker, &h.router_id, &50_000_0000000);
+
+    // Tracked accounting & share price are completely unaffected
+    let state_after = h.router.get_vault_state();
+    assert_eq!(state_after.idle_assets, state_before.idle_assets);
+    assert_eq!(state_after.total_assets, state_before.total_assets);
+    assert_eq!(h.router.share_price(), price_before);
+    assert!(h.router.check_price_anchor());
+    assert!(!h.router.get_vault_state().paused);
+
+    // Owner sweeps excess tokens cleanly without touching user shares or tracked NAV
+    let swept = h.router.sweep_excess_tokens(&treasury);
+    assert_eq!(swept, 50_000_0000000);
+    assert_eq!(h.token.balance(&treasury), 50_000_0000000);
+    assert_eq!(h.router.get_vault_state().total_assets, state_before.total_assets);
+}
+
+#[test]
+fn test_security_rebalance_slippage_guard_reverts_thin_pool_drain() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    let slip_id = h.env.register(SlippageMockAdapter, ());
+    let slip_client = SlippageMockAdapterClient::new(&h.env, &slip_id);
+    slip_client.init(&h._asset, &h.router_id);
+
+    h.router.add_adapter(&slip_id, &2u32, &9_000u32);
+    h.router
+        .set_adapter_caps(&slip_id, &5_000u32, &50_000_0000000i128, &AdapterStatus::Active);
+
+    // Rebalance 200 USDC into SlippageMockAdapter (loses 10% = 20 USDC = 2% of total NAV > 0.50% limit)
+    let blend_before = h.blend.real_assets();
+    let res = h
+        .router
+        .try_rebalance(&h.blend_id, &slip_id, &200_0000000);
+    assert_eq!(res, Err(Ok(RouterError::SlippageExceeded)));
+    // Atomic rollback: Blend assets untouched
+    assert_eq!(h.blend.real_assets(), blend_before);
+}
+
+#[test]
+fn test_security_timelock_reduction_requires_full_current_delay_and_guardian_can_revoke() {
+    let h = setup();
+    h.router.set_timelock(&86_400u64);
+
+    // Instant timelock reduction is blocked
+    assert_eq!(
+        h.router.try_set_timelock(&0u64),
+        Err(Ok(RouterError::TimelockRequired))
+    );
+
+    // Submit reduction to 3600s
+    h.router.submit_timelock_reduction(&3_600u64);
+    assert_eq!(
+        h.router.try_accept_timelock_reduction(),
+        Err(Ok(RouterError::TimelockNotElapsed))
+    );
+
+    // Guardian revokes malicious reduction
+    h.router.revoke_pending_timelock();
+    assert_eq!(
+        h.router.try_accept_timelock_reduction(),
+        Err(Ok(RouterError::NoPendingTimelock))
+    );
+
+    // Re-submit and wait full 24h current timelock
+    h.router.submit_timelock_reduction(&3_600u64);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 86_400;
+    });
+    h.router.accept_timelock_reduction();
+    assert_eq!(h.router.timelock_seconds(), 3_600u64);
+}
+
+#[test]
+fn test_security_impaired_adapter_cannot_be_reactivated_without_timelock() {
+    let h = setup();
+    h.router.set_timelock(&86_400u64);
+    h.router.mark_impaired_and_unwind(&h.spectra_id);
+
+    // Even with 0 caps, Curator cannot flip Impaired -> Active without waiting the timelock
+    assert_eq!(
+        h.router.try_set_adapter_caps(
+            &h.spectra_id,
+            &0u32,
+            &0i128,
+            &AdapterStatus::Active
+        ),
+        Err(Ok(RouterError::TimelockRequired))
+    );
+}
+
+#[test]
+fn test_security_two_step_owner_transfer() {
+    let h = setup();
+    let new_owner = Address::generate(&h.env);
+
+    // set_roles cannot change owner directly
+    let mut bad_roles = h.roles.clone();
+    bad_roles.owner = new_owner.clone();
+    assert_eq!(
+        h.router.try_set_roles(&bad_roles),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    // 2-step handoff succeeds
+    h.router.propose_owner(&new_owner);
+    assert_eq!(h.router.pending_owner(), Some(new_owner.clone()));
+    h.router.accept_owner();
+    assert_eq!(h.router.pending_owner(), None);
+    assert_eq!(h.router.get_roles().owner, new_owner);
+}
+
+#[test]
+#[should_panic]
+fn test_security_unauthorized_non_pending_cannot_accept_owner() {
+    let h = setup_strict_auth();
+    let new_owner = Address::generate(&h.env);
+    let attacker = Address::generate(&h.env);
+
+    h.router
+        .mock_auths(&[MockAuth {
+            address: &h.roles.owner,
+            invoke: &MockAuthInvoke {
+                contract: &h.router_id,
+                fn_name: "propose_owner",
+                args: (&new_owner,).into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .propose_owner(&new_owner);
+
+    h.router
+        .mock_auths(&[MockAuth {
+            address: &attacker,
+            invoke: &MockAuthInvoke {
+                contract: &h.router_id,
+                fn_name: "accept_owner",
+                args: ().into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .accept_owner();
+}
+
+#[test]
+fn test_security_deposit_and_rebalance_auto_block_on_price_deviation() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // Genuine >5% NAV spike in Blend
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &200_0000000);
+    h.blend.fund_yield(&funder, &200_0000000);
+    h.blend.update_metrics(&5_000u32, &6_400u32, &1_850u32);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+
+    // Without calling check_price_anchor(), deposit & rebalance automatically reject PriceDeviationExceeded
+    h.token_admin.mint(&bob, &100_0000000);
+    assert_eq!(
+        h.router.try_deposit(&bob, &100_0000000),
+        Err(Ok(RouterError::PriceDeviationExceeded))
+    );
+    assert_eq!(
+        h.router
+            .try_rebalance(&h.blend_id, &h.defindex_id, &10_0000000),
+        Err(Ok(RouterError::PriceDeviationExceeded))
+    );
+}
+
+#[test]
+fn test_security_reentrancy_lock_blocks_callback_adapter() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let attacker = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &500_0000000);
+    h.token_admin.mint(&attacker, &100_0000000);
+
+    let reent_id = h.env.register(ReentrantMockAdapter, ());
+    let reent_client = ReentrantMockAdapterClient::new(&h.env, &reent_id);
+    reent_client.init(&h._asset, &h.router_id, &attacker);
+
+    h.router.add_adapter(&reent_id, &1u32, &9_000u32);
+    h.router
+        .set_adapter_caps(&reent_id, &5_000u32, &50_000_0000000i128, &AdapterStatus::Active);
+
+    // Deposit routes into ReentrantMockAdapter (highest APY 20%), which attempts reentrant deposit()
+    h.router.deposit(&alice, &500_0000000);
+    assert!(reent_client.reentrancy_blocked());
+}
+
+// ============================================================================
+// PARTNER GATEWAY, SLIPPAGE GUARDS & ON-CHAIN WALLET P&L TESTS
+// ============================================================================
+
+#[test]
+fn test_partner_gateway_deposit_tracks_volume_and_enforces_min_shares_out() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+
+    // Unrealistic min_shares_out triggers SlippageExceeded with zero state change
+    let res = h
+        .router
+        .try_deposit_with_partner(&alice, &1_000_0000000, &2_000_0000000, &42u32);
+    assert_eq!(res, Err(Ok(RouterError::SlippageExceeded)));
+    assert_eq!(h.router.partner_volume(&42u32), 0);
+    assert_eq!(h.router.balance(&alice), 0);
+
+    // Valid min_shares_out succeeds and attributes volume to partner_id 42
+    let quoted = h.router.preview_deposit(&1_000_0000000);
+    let shares = h
+        .router
+        .deposit_with_partner(&alice, &1_000_0000000, &quoted, &42u32);
+    assert_eq!(shares, quoted);
+    assert_eq!(h.router.partner_volume(&42u32), 1_000_0000000);
+}
+
+#[test]
+fn test_withdraw_min_enforces_min_assets_out_slippage_guard() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &500_0000000);
+    let shares = h.router.deposit(&alice, &500_0000000);
+
+    // Asking for more assets than shares are worth triggers SlippageExceeded
+    let res = h
+        .router
+        .try_withdraw_min(&alice, &shares, &600_0000000, &7u32);
+    assert_eq!(res, Err(Ok(RouterError::SlippageExceeded)));
+    assert_eq!(h.router.balance(&alice), shares);
+
+    // Valid min_assets_out succeeds
+    let preview = h.router.preview_redeem(&shares);
+    let out = h.router.withdraw_min(&alice, &shares, &preview, &7u32);
+    assert_eq!(out, preview);
+    assert_eq!(h.router.balance(&alice), 0);
+}
+
+#[test]
+fn test_onchain_wallet_pnl_tracks_principal_yield_and_partial_withdraw() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let funder = Address::generate(&h.env);
+
+    h.token_admin.mint(&alice, &1_000_0000000);
+    let shares = h.router.deposit(&alice, &1_000_0000000);
+
+    let pos0 = h.router.get_user_position(&alice);
+    assert_eq!(pos0.shares, shares);
+    assert_eq!(pos0.cost_basis_assets, 1_000_0000000);
+    assert!(pos0.unrealized_pnl_assets.abs() <= 10);
+
+    // Accrue yield over 180 days and harvest
+    h.token_admin.mint(&funder, &50_0000000);
+    h.blend.fund_yield(&funder, &50_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+    h.router.harvest_and_accrue();
+
+    let pos1 = h.router.get_user_position(&alice);
+    assert!(pos1.current_value_assets > pos1.cost_basis_assets);
+    assert!(pos1.unrealized_pnl_assets > 0);
+
+    // Partial withdraw of half shares reduces cost_basis proportionally (~500 USDC)
+    let half = shares / 2;
+    h.router.withdraw(&alice, &half);
+    let pos2 = h.router.get_user_position(&alice);
+    assert!(pos2.cost_basis_assets >= 499_9000000 && pos2.cost_basis_assets <= 500_1000000);
+    assert!(pos2.unrealized_pnl_assets > 0);
+}
+
+// ============================================================================
+// AUDIT REGRESSION TESTS (H-01..H-07, M-01..M-05, L-02)
+// ============================================================================
+
+#[contract]
+pub struct RevertingAdapter;
+
+#[contractimpl]
+impl RevertingAdapter {
+    pub fn init(env: Env, asset: Address, router: Address) {
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "asset"), &asset);
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "router"), &router);
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "real"), &0i128);
+    }
+
+    pub fn deposit(env: Env, amount: i128) -> i128 {
+        let asset: Address = env
+            .storage()
+            .instance()
+            .get(&Symbol::new(&env, "asset"))
+            .unwrap();
+        let router: Address = env
+            .storage()
+            .instance()
+            .get(&Symbol::new(&env, "router"))
+            .unwrap();
+        let client = TokenClient::new(&env, &asset);
+        client.transfer(&router, &env.current_contract_address(), &amount);
+        let prev: i128 = env
+            .storage()
+            .instance()
+            .get(&Symbol::new(&env, "real"))
+            .unwrap_or(0);
+        let next = prev + amount;
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "real"), &next);
+        next
+    }
+
+    pub fn withdraw(_env: Env, _amount: i128) -> Result<i128, vane_adapter::AdapterError> {
+        Err(vane_adapter::AdapterError::InsufficientLiquidity)
+    }
+
+    pub fn accrue_yield(_env: Env) -> i128 {
+        0
+    }
+
+    pub fn emergency_unwind(_env: Env) -> Result<i128, vane_adapter::AdapterError> {
+        Err(vane_adapter::AdapterError::InsufficientLiquidity)
+    }
+
+    pub fn real_assets(env: Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&Symbol::new(&env, "real"))
+            .unwrap_or(0)
+    }
+
+    pub fn metrics(env: Env) -> VenueMetrics {
+        VenueMetrics {
+            name: String::from_str(&env, "Reverting Mock"),
+            protocol_tag: Symbol::new(&env, "rev"),
+            risk_tier: 1,
+            apy_bps: 3_000,
+            utilization_bps: 5_000,
+            backstop_bps: 1_000,
+            real_assets: Self::real_assets(env),
+            principal: 0,
+        }
+    }
+}
+
+#[test]
+#[should_panic]
+fn test_audit_h01_unauthorized_external_accrue_yield_blocked() {
+    let h = setup_strict_auth();
+    let attacker = Address::generate(&h.env);
+    h.blend
+        .mock_auths(&[MockAuth {
+            address: &attacker,
+            invoke: &MockAuthInvoke {
+                contract: &h.blend_id,
+                fn_name: "accrue_yield",
+                args: ().into_val(&h.env),
+                sub_invokes: &[],
+            },
+        }])
+        .accrue_yield();
+}
+
+#[test]
+fn test_audit_h01_admin_accrue_via_update_metrics_still_captured_into_locked_profit() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let funder = Address::generate(&h.env);
+    h.router.set_profit_unlock_period(&86_400u64);
+
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    h.token_admin.mint(&funder, &50_0000000);
+    h.blend.fund_yield(&funder, &50_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+
+    // Admin calls update_metrics directly -> triggers internal_accrue on Blend outside router!
+    h.blend.update_metrics(&720u32, &6_400u32, &1_850u32);
+
+    // Router harvest still detects the full NAV delta and locks it in LockedProfit
+    let realized = h.router.harvest_and_accrue();
+    assert!(realized > 10_0000000);
+    assert_eq!(h.router.locked_profit(), realized);
+}
+
+#[test]
+fn test_audit_h02_impaired_clears_pending_cap_and_blocks_winddown_bypass() {
+    let h = setup();
+    h.router.set_timelock(&86_400u64);
+
+    // Curator queues a cap increase while adapter is Active
+    h.router.submit_cap_increase(
+        &h.spectra_id,
+        &7_000u32,
+        &70_000_0000000i128,
+        &AdapterStatus::Active,
+    );
+    assert!(h.router.get_pending_cap(&h.spectra_id).is_some());
+
+    // Guardian marks Impaired -> PendingCap must be cleared immediately
+    h.router.mark_impaired_and_unwind(&h.spectra_id);
+    assert!(h.router.get_pending_cap(&h.spectra_id).is_none());
+
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 86_400;
+    });
+    assert_eq!(
+        h.router.try_accept_cap_increase(&h.spectra_id),
+        Err(Ok(RouterError::NoPendingCap))
+    );
+
+    // 2-tx bypass Impaired -> WindDown -> Active must be blocked by TimelockRequired
+    assert_eq!(
+        h.router.try_set_adapter_caps(
+            &h.spectra_id,
+            &0u32,
+            &0i128,
+            &AdapterStatus::WindDown
+        ),
+        Err(Ok(RouterError::TimelockRequired))
+    );
+}
+
+#[test]
+fn test_audit_h03_zero_yield_harvests_do_not_reset_locked_profit_clock() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let funder = Address::generate(&h.env);
+    h.router.set_profit_unlock_period(&21_600u64); // 6 hours
+
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // Fund 10 USDC (< 180d accrued cap) so YieldReserve is 100% depleted on first harvest
+    h.token_admin.mint(&funder, &10_0000000);
+    h.blend.fund_yield(&funder, &10_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+    h.router.harvest_and_accrue();
+    assert!(h.router.locked_profit() > 0);
+
+    // Griefer calls harvest_and_accrue every 1 hour for 6 hours with 0 new yield
+    for _ in 0..6 {
+        h.env.ledger().with_mut(|li| {
+            li.timestamp += 3_600;
+        });
+        h.router.harvest_and_accrue();
+    }
+
+    // After 6 hours total, locked_profit must be 0 (not reset!)
+    assert_eq!(h.router.locked_profit(), 0);
+}
+
+#[test]
+fn test_audit_h04_guardian_reset_price_anchor_recovers_after_impairment() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // Cannot reset anchor while unpaused
+    assert_eq!(
+        h.router.try_reset_price_anchor(),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    // Register RevertingAdapter with 30% cap (300 USDC) and simulate permanent impairment loss
+    let rev_id = h.env.register(RevertingAdapter, ());
+    let rev = RevertingAdapterClient::new(&h.env, &rev_id);
+    rev.init(&h._asset, &h.router_id);
+    h.router.add_adapter(&rev_id, &1u32, &9_000u32);
+    h.router
+        .set_adapter_caps(&rev_id, &4_000u32, &40_000_0000000i128, &AdapterStatus::Active);
+    h.router.rebalance(&h.blend_id, &rev_id, &300_0000000);
+
+    // Force impair -> 30% NAV loss (> 5% anchor threshold)
+    h.router.force_mark_impaired(&rev_id);
+    h.token_admin.mint(&bob, &100_0000000);
+    assert_eq!(
+        h.router.try_deposit(&bob, &100_0000000),
+        Err(Ok(RouterError::PriceDeviationExceeded))
+    );
+
+    // Guardian pauses, resets price anchor to new 0.70 NAV, unpauses -> vault recovers!
+    h.router.emergency_pause(&true);
+    let new_anchor = h.router.reset_price_anchor();
+    assert!(new_anchor < SCALE);
+    h.router.emergency_pause(&false);
+
+    let bob_shares = h.router.deposit(&bob, &100_0000000);
+    assert!(bob_shares > 0);
+}
+
+#[test]
+fn test_audit_h05_force_mark_impaired_and_withdraw_skips_illiquid_adapter() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    let shares = h.router.deposit(&alice, &1_000_0000000);
+
+    let rev_id = h.env.register(RevertingAdapter, ());
+    let rev = RevertingAdapterClient::new(&h.env, &rev_id);
+    rev.init(&h._asset, &h.router_id);
+    h.router.add_adapter(&rev_id, &1u32, &9_000u32);
+    h.router
+        .set_adapter_caps(&rev_id, &2_000u32, &20_000_0000000i128, &AdapterStatus::Active);
+    h.router.rebalance(&h.blend_id, &rev_id, &100_0000000);
+
+    // mark_impaired_and_unwind fails because RevertingAdapter::emergency_unwind errors
+    assert!(h.router.try_mark_impaired_and_unwind(&rev_id).is_err());
+
+    // Without force_mark_impaired, withdraw of 200 USDC still succeeds by skipping RevertingAdapter!
+    let out_partial = h.router.withdraw(&alice, &(shares / 5));
+    assert!(out_partial >= 199_9000000);
+
+    // force_mark_impaired succeeds with ZERO external calls
+    h.router.force_mark_impaired(&rev_id);
+    let adapters = h.router.get_adapters();
+    let mut found_impaired = false;
+    for i in 0..adapters.len() {
+        let cfg = adapters.get(i).unwrap();
+        if cfg.adapter == rev_id {
+            assert_eq!(cfg.status, AdapterStatus::Impaired);
+            found_impaired = true;
+        }
+    }
+    assert!(found_impaired);
+}
+
+#[test]
+fn test_audit_h06_10_adapter_deposit_within_default_soroban_cpu_budget() {
+    let env = Env::default();
+    env.cost_estimate().budget().reset_unlimited();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_765_000_000;
+        li.sequence_number = 200_000;
+    });
+
+    let admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin);
+    let asset = sac.address();
+    let token_admin = StellarAssetClient::new(&env, &asset);
+
+    let roles = Roles {
+        owner: Address::generate(&env),
+        curator: Address::generate(&env),
+        allocator: Address::generate(&env),
+        guardian: Address::generate(&env),
+        fee_receiver: Address::generate(&env),
+        protocol_treasury: Address::generate(&env),
+    };
+
+    let router_id = env.register(VaneRouter, (&asset, &roles, 1_000u32, 1_000u32));
+    let router = VaneRouterClient::new(&env, &router_id);
+
+    for i in 0..10u32 {
+        let aid = env.register(
+            VaneAdapter,
+            (
+                &roles.curator,
+                &router_id,
+                &asset,
+                String::from_str(&env, "Venue"),
+                Symbol::new(&env, "venue"),
+                1u32,
+                700u32 + i * 10,
+                5_000u32,
+                1_500u32,
+            ),
+        );
+        router.add_adapter(&aid, &1u32, &9_000u32);
+        router.set_adapter_caps(&aid, &1_500u32, &500_000_0000000i128, &AdapterStatus::Active);
+    }
+
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    token_admin.mint(&alice, &1_000_0000000);
+    token_admin.mint(&bob, &500_0000000);
+
+    // Measure exact Soroban host CPU & Memory cost on initial 10-adapter deposit (Stellar Mainnet limit: 100M CPU, 40MB MEM)
+    env.cost_estimate().budget().reset_unlimited();
+    let shares = router.deposit(&alice, &1_000_0000000);
+    assert!(shares > 0);
+    let cpu1 = env.cost_estimate().budget().cpu_instruction_cost();
+    let mem1 = env.cost_estimate().budget().memory_bytes_cost();
+    assert!(cpu1 < 20_000_000, "deposit #1 CPU too high: {}", cpu1);
+    assert!(mem1 < 10_000_000, "deposit #1 MEM too high: {}", mem1);
+
+    // Spread remaining idle across all 10 adapters and verify a second deposit when all 10 are non-empty
+    router.route_idle(&10u32);
+    env.cost_estimate().budget().reset_unlimited();
+    let shares2 = router.deposit(&bob, &500_0000000);
+    assert!(shares2 > 0);
+    let cpu2 = env.cost_estimate().budget().cpu_instruction_cost();
+    let mem2 = env.cost_estimate().budget().memory_bytes_cost();
+    assert!(cpu2 < 25_000_000, "deposit #2 CPU too high: {}", cpu2);
+    assert!(mem2 < 10_000_000, "deposit #2 MEM too high: {}", mem2);
+}
+
+#[test]
+fn test_audit_h07_final_depositor_exit_with_locked_profit_does_not_brick_or_poison_hwm() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    let funder = Address::generate(&h.env);
+    h.router.set_profit_unlock_period(&86_400u64);
+
+    h.token_admin.mint(&alice, &1_000_0000000);
+    let alice_shares = h.router.deposit(&alice, &1_000_0000000);
+
+    h.token_admin.mint(&funder, &100_0000000);
+    h.blend.fund_yield(&funder, &100_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+    h.router.harvest_and_accrue();
+    assert!(h.router.locked_profit() > 0);
+
+    // Note: if fee shares were minted, withdraw all shares (Alice + fee receivers)
+    let cur_s = h.router.balance(&h.roles.fee_receiver);
+    if cur_s > 0 {
+        h.router.withdraw(&h.roles.fee_receiver, &cur_s);
+    }
+    let tre_s = h.router.balance(&h.roles.protocol_treasury);
+    if tre_s > 0 {
+        h.router.withdraw(&h.roles.protocol_treasury, &tre_s);
+    }
+    let alice_out = h.router.withdraw(&alice, &alice_shares);
+    assert!(alice_out > 1_000_0000000);
+    assert_eq!(h.router.total_shares(), 0);
+    assert_eq!(h.router.locked_profit(), 0);
+    assert_eq!(h.router.high_water_mark(), SCALE);
+
+    // Bob deposits cleanly at exact 1.00 without PriceDeviationExceeded or bogus fee minting
+    h.token_admin.mint(&bob, &500_0000000);
+    let bob_shares = h.router.deposit(&bob, &500_0000000);
+    assert_eq!(bob_shares, 500_0000000);
+    let bob_out = h.router.withdraw(&bob, &bob_shares);
+    assert_eq!(bob_out, 500_0000000);
+}
+
+#[test]
+fn test_audit_m01_approve_extreme_expiration_ledger_does_not_panic() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let spender = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &100_0000000);
+    let shares = h.router.deposit(&alice, &100_0000000);
+
+    // Passing u32::MAX must clamp cleanly without host panic or overflow
+    h.router.approve(&alice, &spender, &shares, &u32::MAX);
+    assert_eq!(h.router.allowance(&alice, &spender), shares);
+}
+
+#[test]
+fn test_audit_m02_transfer_moves_cost_basis_proportionally() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    let shares = h.router.deposit(&alice, &1_000_0000000);
+
+    h.router.transfer(&alice, &bob, &(shares / 2));
+    let pos_a = h.router.get_user_position(&alice);
+    let pos_b = h.router.get_user_position(&bob);
+    assert!((pos_a.cost_basis_assets - 500_0000000).abs() <= 10);
+    assert!((pos_b.cost_basis_assets - 500_0000000).abs() <= 10);
+    assert!(pos_a.unrealized_pnl_assets.abs() <= 10);
+    assert!(pos_b.unrealized_pnl_assets.abs() <= 10);
+}
+
+#[test]
+fn test_audit_m03_set_profit_unlock_period_no_instant_unlock_or_relock() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let funder = Address::generate(&h.env);
+    h.router.set_profit_unlock_period(&86_400u64);
+
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+    // Fund 10 USDC (< 180d accrued cap) so YieldReserve is 100% depleted on first harvest
+    h.token_admin.mint(&funder, &10_0000000);
+    h.blend.fund_yield(&funder, &10_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 180 * 86_400;
+    });
+    h.router.harvest_and_accrue();
+
+    // Advance 12h (50% unlocked)
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 43_200;
+    });
+    let locked_before = h.router.locked_profit();
+    assert!(locked_before > 0);
+
+    // Setting unlock period to 0 while locked_profit > 0 must fail
+    assert_eq!(
+        h.router.try_set_profit_unlock_period(&0u64),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    // Extending period to 7 days must NOT re-lock already unlocked profit
+    h.router.set_profit_unlock_period(&604_800u64);
+    assert_eq!(h.router.locked_profit(), locked_before);
+}
+
+#[test]
+fn test_audit_m04_request_redeem_open_when_paused_and_fulfill_redeem_min() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &500_0000000);
+    let shares = h.router.deposit(&alice, &500_0000000);
+
+    h.router.emergency_pause(&true);
+    h.router.request_redeem(&alice, &shares);
+    assert_eq!(h.router.pending_redeem_of(&alice), shares);
+
+    assert_eq!(
+        h.router.try_fulfill_redeem_min(&alice, &600_0000000),
+        Err(Ok(RouterError::SlippageExceeded))
+    );
+    let out = h.router.fulfill_redeem_min(&alice, &499_9000000);
+    assert!(out >= 499_9000000);
+}
+
+#[test]
+fn test_audit_m05_adapter_apy_cap_yield_reserve_sweep_and_rebalance_from_impaired_blocked() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let treasury = Address::generate(&h.env);
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // APY > 200% (20,000 bps) rejected
+    assert_eq!(
+        h.blend.try_update_metrics(&25_000u32, &5_000u32, &1_000u32),
+        Err(Ok(vane_adapter::AdapterError::InvalidConfig))
+    );
+
+    // Fund yield into Spectra, impair & unwind, then sweep remaining YieldReserve
+    h.token_admin.mint(&funder, &10_0000000);
+    h.spectra.fund_yield(&funder, &10_0000000);
+    h.router.mark_impaired_and_unwind(&h.spectra_id);
+    let swept = h.spectra.sweep_yield_reserve(&treasury);
+    assert_eq!(swept, 10_0000000);
+    assert_eq!(h.token.balance(&treasury), 10_0000000);
+
+    // Rebalancing out of Impaired adapter is rejected
+    assert_eq!(
+        h.router
+            .try_rebalance(&h.spectra_id, &h.blend_id, &10_0000000),
+        Err(Ok(RouterError::AdapterNotActive))
+    );
+}
+
+#[test]
+fn test_audit_l02_sweep_other_token_rescues_rewards_and_blocks_underlying() {
+    let h = setup();
+    let treasury = Address::generate(&h.env);
+
+    // Reject sweeping underlying vault asset
+    assert_eq!(
+        h.router.try_sweep_other_token(&h._asset, &treasury),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    // Mint unrelated reward token directly to router and sweep it cleanly
+    let reward_admin = Address::generate(&h.env);
+    let reward_sac = h.env.register_stellar_asset_contract_v2(reward_admin);
+    let reward_id = reward_sac.address();
+    let reward_stellar = StellarAssetClient::new(&h.env, &reward_id);
+    let reward_client = TokenClient::new(&h.env, &reward_id);
+    reward_stellar.mint(&h.router_id, &250_0000000);
+
+    let swept = h.router.sweep_other_token(&reward_id, &treasury);
+    assert_eq!(swept, 250_0000000);
+    assert_eq!(reward_client.balance(&treasury), 250_0000000);
+}
+
+#[test]
+fn test_lifecycle_remove_adapter_frees_slot_only_when_removed_and_empty() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // Cannot remove Active or non-empty adapter
+    assert_eq!(
+        h.router.try_remove_adapter(&h.spectra_id),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    // Impair/unwind Spectra -> still Impaired (not Removed)
+    h.router.mark_impaired_and_unwind(&h.spectra_id);
+    assert_eq!(
+        h.router.try_remove_adapter(&h.spectra_id),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    // Transition to Removed with 0 caps -> removal succeeds and frees slot
+    h.router
+        .set_adapter_caps(&h.spectra_id, &0u32, &0i128, &AdapterStatus::Removed);
+    assert_eq!(h.router.get_adapters().len(), 3);
+    h.router.remove_adapter(&h.spectra_id);
+    assert_eq!(h.router.get_adapters().len(), 2);
+}
+
+#[test]
+fn test_lifecycle_fee_asymmetric_timelock_and_idle_buffer_bounds() {
+    let h = setup();
+    h.router.set_timelock(&86_400u64);
+
+    // Idle buffer bounds (0..=5000 bps)
+    assert_eq!(
+        h.router.try_set_idle_buffer_bps(&6_000u32),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    h.router.set_idle_buffer_bps(&1_500u32);
+    assert_eq!(h.router.get_vault_state().idle_buffer_bps, 1_500);
+
+    // Instant fee cut allowed
+    h.router.set_performance_fee_bps(&500u32);
+    assert_eq!(h.router.get_vault_state().performance_fee_bps, 500);
+
+    // Instant fee hike blocked by timelock
+    assert_eq!(
+        h.router.try_set_performance_fee_bps(&1_500u32),
+        Err(Ok(RouterError::TimelockRequired))
+    );
+
+    // Submit hike -> Guardian can revoke, or wait timelock to accept
+    h.router.submit_fee_increase(&1_500u32);
+    h.router.revoke_pending_fee();
+    assert_eq!(
+        h.router.try_accept_fee_increase(),
+        Err(Ok(RouterError::NoPendingFee))
+    );
+
+    h.router.submit_fee_increase(&1_500u32);
+    assert_eq!(
+        h.router.try_accept_fee_increase(),
+        Err(Ok(RouterError::TimelockNotElapsed))
+    );
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 86_400;
+    });
+    h.router.accept_fee_increase();
+    assert_eq!(h.router.get_vault_state().performance_fee_bps, 1_500);
+}

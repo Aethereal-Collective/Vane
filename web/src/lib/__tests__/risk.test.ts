@@ -1,0 +1,83 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  computeWaterFillingAllocation,
+  evaluateVenueRisk,
+  formatUsd,
+  type VenueRiskInput,
+} from "../risk";
+import { RISK_GRAPH_PROFILES } from "../riskGraph";
+
+vi.mock("../wallet", () => ({
+  connectStellarWallet: vi.fn(),
+  signTransactionXdr: vi.fn(),
+}));
+
+import { getInitialSnapshot } from "../stellar";
+
+describe("Vane Water-Filling & Risk Engine", () => {
+  const { venues } = getInitialSnapshot();
+
+  it("conserves 100% of deposit across idle buffer and venues from $100 to $10M", () => {
+    for (const depositUsd of [100, 1000, 10_000, 100_000, 500_000, 10_000_000]) {
+      const res = computeWaterFillingAllocation(venues, depositUsd, 1000);
+      const sumVenues = res.entries.reduce((acc, e) => acc + e.allocatedUsd, 0);
+      expect(res.idleUsd + sumVenues).toBeCloseTo(depositUsd, 4);
+      expect(res.idlePct).toBeCloseTo(10, 2);
+    }
+  });
+
+  it("strictly enforces per-venue hard allocation caps", () => {
+    const res = computeWaterFillingAllocation(venues, 100_000, 1000);
+    for (const entry of res.entries) {
+      const maxPct = entry.venue.maxAllocationBps / 100;
+      expect(entry.allocatedPct).toBeLessThanOrEqual(maxPct + 0.05);
+    }
+  });
+
+  it("routes zero capital to impaired or over-utilized venues", () => {
+    const stressed: VenueRiskInput[] = venues.map((v, i) => {
+      if (i === 0) return { ...v, status: "Impaired" };
+      if (i === 1) return { ...v, utilizationBps: 9500, maxUtilBps: 9000 };
+      return v;
+    });
+    const res = computeWaterFillingAllocation(stressed, 50_000, 1000);
+    expect(res.entries[0].allocatedUsd).toBe(0);
+    expect(res.entries[1].allocatedUsd).toBe(0);
+    expect(evaluateVenueRisk(stressed[0]).score).toBe(0);
+    expect(evaluateVenueRisk(stressed[1]).utilizationHealthy).toBe(false);
+  });
+
+  it("handles zero, negative, NaN, and empty venue inputs without throwing or returning NaN", () => {
+    for (const bad of [0, -100, Number.NaN]) {
+      const res = computeWaterFillingAllocation(venues, bad, 1000);
+      expect(Number.isNaN(res.idleUsd)).toBe(false);
+      expect(res.idleUsd).toBe(0);
+      for (const e of res.entries) {
+        expect(Number.isNaN(e.allocatedUsd)).toBe(false);
+        expect(e.allocatedUsd).toBe(0);
+      }
+    }
+    const empty = computeWaterFillingAllocation([], 10_000, 1000);
+    expect(empty.entries).toHaveLength(0);
+  });
+
+  it("formats USD stroop amounts cleanly without XLM references", () => {
+    expect(formatUsd(3500_0248669)).toBe("$3,500.02");
+    expect(formatUsd(0)).toBe("$0.00");
+  });
+
+  it("maintains 10 graded Risk Graph profiles with 5 dependency layers and zero XLM/em-dash strings", () => {
+    const profiles = Object.values(RISK_GRAPH_PROFILES);
+    expect(profiles).toHaveLength(10);
+    for (const p of profiles) {
+      expect(p.stack).toHaveLength(5);
+      expect(p.closedLoop.receiverVaultOnly).toBe(true);
+      expect(p.closedLoop.zeroApprovalReset).toBe(true);
+      expect(p.closedLoop.noArbitraryCalls).toBe(true);
+      expect(p.closedLoop.rollingPriceAnchor).toBe(true);
+      const serialized = JSON.stringify(p);
+      expect(serialized).not.toMatch(/\b(v?xlm)\b/i);
+      expect(serialized).not.toContain("—");
+    }
+  });
+});

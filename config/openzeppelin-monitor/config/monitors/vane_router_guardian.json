@@ -1,0 +1,38 @@
+{
+  "name": "VaneRouter Security & Circuit Breaker Monitor",
+  "paused": false,
+  "networks": ["stellar_testnet"],
+  "addresses": [
+    {
+      "address": "CDHAACJ53BR2Y7AAOM77HACJYKCQULQHDCX6WIJRRGQ2JAV4A6DBDP63",
+      "contract_spec": []
+    }
+  ],
+  "match_conditions": {
+    "functions": [
+      { "signature": "emergency_pause(bool)" },
+      { "signature": "force_mark_impaired(address)" },
+      { "signature": "mark_impaired_and_unwind(address)" },
+      { "signature": "reset_price_anchor()" },
+      { "signature": "propose_owner(address)" },
+      { "signature": "submit_timelock_reduction(u64)" }
+    ],
+    "events": [
+      { "signature": "circuit_breaker_tripped" },
+      { "signature": "paused_toggled" },
+      { "signature": "adapter_impaired" },
+      { "signature": "adapter_force_impaired" },
+      { "signature": "cap_increase_submitted" },
+      { "signature": "timelock_reduction_submitted" },
+      { "signature": "fee_change_submitted" },
+      { "signature": "owner_proposed" }
+    ],
+    "transactions": []
+  },
+  "trigger_conditions": [],
+  "triggers": [
+    "vane-guardian-telegram",
+    "vane-guardian-discord",
+    "vane-guardian-webhook"
+  ]
+}

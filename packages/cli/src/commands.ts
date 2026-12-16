@@ -1,0 +1,212 @@
+import {
+  Account,
+  Address,
+  Contract,
+  Keypair,
+  TransactionBuilder,
+  nativeToScVal,
+  scValToNative,
+  xdr,
+  rpc as SorobanRpc,
+} from "@stellar/stellar-sdk";
+
+export interface CliConfig {
+  rpcUrl: string;
+  passphrase: string;
+  routerId: string;
+  operatorSecret?: string;
+}
+
+export interface ParsedCommand {
+  command: string;
+  args: string[];
+  send: boolean;
+}
+
+export interface PreparedCall {
+  readOnly: boolean;
+  method: string;
+  args: xdr.ScVal[];
+  argSummary: unknown[];
+}
+
+export function parseCliArgs(argv: string[]): ParsedCommand {
+  const send = argv.includes("--send");
+  const clean = argv.filter((a) => a !== "--send" && a !== "--dry-run");
+  const [command = "help", ...args] = clean;
+  return { command, args, send };
+}
+
+export function buildCommandCall(parsed: ParsedCommand): PreparedCall {
+  const { command, args } = parsed;
+
+  switch (command) {
+    case "status":
+      return { readOnly: true, method: "get_vault_state", args: [], argSummary: [] };
+    case "adapters":
+      return { readOnly: true, method: "get_adapters", args: [], argSummary: [] };
+    case "roles":
+      return { readOnly: true, method: "get_roles", args: [], argSummary: [] };
+    case "position": {
+      const [user] = args;
+      if (!user) throw new Error("Usage: position <USER_ADDRESS>");
+      return {
+        readOnly: true,
+        method: "get_user_position",
+        args: [new Address(user).toScVal()],
+        argSummary: [user],
+      };
+    }
+    case "harvest":
+      return { readOnly: false, method: "harvest_and_accrue", args: [], argSummary: [] };
+    case "check-anchor":
+      return { readOnly: false, method: "check_price_anchor", args: [], argSummary: [] };
+    case "reset-anchor":
+      return { readOnly: false, method: "reset_price_anchor", args: [], argSummary: [] };
+    case "route-idle": {
+      const maxHops = Number(args[0] ?? "6");
+      if (!Number.isInteger(maxHops) || maxHops <= 0) {
+        throw new Error("Usage: route-idle [MAX_HOPS]");
+      }
+      return {
+        readOnly: false,
+        method: "route_idle",
+        args: [nativeToScVal(maxHops, { type: "u32" })],
+        argSummary: [maxHops],
+      };
+    }
+    case "rebalance": {
+      const [from, to, amountStr] = args;
+      if (!from || !to || !amountStr) {
+        throw new Error("Usage: rebalance <FROM_ADAPTER> <TO_ADAPTER> <AMOUNT_STROOPS>");
+      }
+      const amt = BigInt(amountStr);
+      return {
+        readOnly: false,
+        method: "rebalance",
+        args: [
+          new Address(from).toScVal(),
+          new Address(to).toScVal(),
+          nativeToScVal(amt, { type: "i128" }),
+        ],
+        argSummary: [from, to, amt.toString()],
+      };
+    }
+    case "pause": {
+      const flag = args[0];
+      if (flag !== "true" && flag !== "false") {
+        throw new Error("Usage: pause <true|false>");
+      }
+      const paused = flag === "true";
+      return {
+        readOnly: false,
+        method: "emergency_pause",
+        args: [nativeToScVal(paused, { type: "bool" })],
+        argSummary: [paused],
+      };
+    }
+    case "force-impair": {
+      const [adapter] = args;
+      if (!adapter) throw new Error("Usage: force-impair <ADAPTER_ID>");
+      return {
+        readOnly: false,
+        method: "force_mark_impaired",
+        args: [new Address(adapter).toScVal()],
+        argSummary: [adapter],
+      };
+    }
+    case "impair-unwind": {
+      const [adapter] = args;
+      if (!adapter) throw new Error("Usage: impair-unwind <ADAPTER_ID>");
+      return {
+        readOnly: false,
+        method: "mark_impaired_and_unwind",
+        args: [new Address(adapter).toScVal()],
+        argSummary: [adapter],
+      };
+    }
+    case "accept-cap": {
+      const [adapter] = args;
+      if (!adapter) throw new Error("Usage: accept-cap <ADAPTER_ID>");
+      return {
+        readOnly: false,
+        method: "accept_cap_increase",
+        args: [new Address(adapter).toScVal()],
+        argSummary: [adapter],
+      };
+    }
+    case "revoke-cap": {
+      const [adapter] = args;
+      if (!adapter) throw new Error("Usage: revoke-cap <ADAPTER_ID>");
+      return {
+        readOnly: false,
+        method: "revoke_pending_cap",
+        args: [new Address(adapter).toScVal()],
+        argSummary: [adapter],
+      };
+    }
+    case "sweep-excess": {
+      const [to] = args;
+      if (!to) throw new Error("Usage: sweep-excess <TO_ADDRESS>");
+      return {
+        readOnly: false,
+        method: "sweep_excess_tokens",
+        args: [new Address(to).toScVal()],
+        argSummary: [to],
+      };
+    }
+    case "sweep-other": {
+      const [tokenAddr, to] = args;
+      if (!tokenAddr || !to) throw new Error("Usage: sweep-other <TOKEN_ID> <TO_ADDRESS>");
+      return {
+        readOnly: false,
+        method: "sweep_other_token",
+        args: [new Address(tokenAddr).toScVal(), new Address(to).toScVal()],
+        argSummary: [tokenAddr, to],
+      };
+    }
+    default:
+      throw new Error(`Unknown command: ${command}`);
+  }
+}
+
+const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+export async function executeCli(parsed: ParsedCommand, cfg: CliConfig): Promise<unknown> {
+  const call = buildCommandCall(parsed);
+  const server = new SorobanRpc.Server(cfg.rpcUrl);
+  const contract = new Contract(cfg.routerId);
+
+  if (call.readOnly || !parsed.send) {
+    const dummy = new Account(DUMMY_SOURCE, "0");
+    const tx = new TransactionBuilder(dummy, { fee: "100", networkPassphrase: cfg.passphrase })
+      .addOperation(contract.call(call.method, ...call.args))
+      .setTimeout(30)
+      .build();
+    const sim = await server.simulateTransaction(tx);
+    if (SorobanRpc.Api.isSimulationError(sim)) {
+      throw new Error(sim.error);
+    }
+    const decoded = sim.result ? scValToNative(sim.result.retval) : null;
+    return {
+      mode: call.readOnly ? "read" : "dry-run",
+      method: call.method,
+      args: call.argSummary,
+      result: decoded,
+    };
+  }
+
+  if (!cfg.operatorSecret) {
+    throw new Error("Missing VANE_OPERATOR_SECRET for --send transaction");
+  }
+  const signer = Keypair.fromSecret(cfg.operatorSecret);
+  const account = await server.getAccount(signer.publicKey());
+  const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: cfg.passphrase })
+    .addOperation(contract.call(call.method, ...call.args))
+    .setTimeout(60)
+    .build();
+  const prepared = await server.prepareTransaction(tx);
+  prepared.sign(signer);
+  const sent = await server.sendTransaction(prepared);
+  return { mode: "sent", method: call.method, hash: sent.hash, status: sent.status };
+}

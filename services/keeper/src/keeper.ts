@@ -1,0 +1,241 @@
+import {
+  Account,
+  Address,
+  Contract,
+  Keypair,
+  TransactionBuilder,
+  nativeToScVal,
+  scValToNative,
+  xdr,
+  rpc as SorobanRpc,
+} from "@stellar/stellar-sdk";
+import { dispatchAlert, type AlertConfig } from "./alerts";
+import {
+  planWaterFillRebalances,
+  type RebalanceMove,
+  type VaultStateSnapshot,
+  type VenueSnapshot,
+} from "./waterfill";
+
+export interface KeeperEnv extends AlertConfig {
+  STELLAR_RPC_URL: string;
+  STELLAR_NETWORK_PASSPHRASE: string;
+  VANE_ROUTER_ID: string;
+  ALLOCATOR_SECRET?: string;
+  DRY_RUN?: string;
+  MIN_REBALANCE_USD?: string;
+  MAX_ANCHOR_WARN_BPS?: string;
+}
+
+export interface KeeperCycleResult {
+  dryRun: boolean;
+  paused: boolean;
+  anchorHealthy: boolean;
+  harvestedTx?: string;
+  routeIdleTx?: string;
+  rebalanceTxs: string[];
+  plannedMoves: RebalanceMove[];
+  alertsSent: number;
+}
+
+const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const SCALE_STROOPS = 10_000_000n;
+
+async function simulateRead<T>(
+  server: SorobanRpc.Server,
+  passphrase: string,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[] = []
+): Promise<T> {
+  const contract = new Contract(contractId);
+  const dummy = new Account(DUMMY_SOURCE, "0");
+  const tx = new TransactionBuilder(dummy, { fee: "100", networkPassphrase: passphrase })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(30)
+    .build();
+  const sim = await server.simulateTransaction(tx);
+  if (SorobanRpc.Api.isSimulationError(sim)) {
+    throw new Error(sim.error);
+  }
+  if (!sim.result) {
+    throw new Error(`No simulation result for ${method}`);
+  }
+  return scValToNative(sim.result.retval) as T;
+}
+
+async function submitSignedCall(
+  server: SorobanRpc.Server,
+  passphrase: string,
+  signer: Keypair,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[] = []
+): Promise<string> {
+  const account = await server.getAccount(signer.publicKey());
+  const contract = new Contract(contractId);
+  const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: passphrase })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(60)
+    .build();
+  const prepared = await server.prepareTransaction(tx);
+  prepared.sign(signer);
+  const sent = await server.sendTransaction(prepared);
+  if (sent.status === "ERROR") {
+    throw new Error(`Transaction rejected: ${JSON.stringify(sent.errorResult)}`);
+  }
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const st = await server.getTransaction(sent.hash);
+    if (st.status === "SUCCESS") return sent.hash;
+    if (st.status === "FAILED") throw new Error(`Transaction failed: ${sent.hash}`);
+  }
+  return sent.hash;
+}
+
+function parseStatus(raw: unknown): VenueSnapshot["status"] {
+  const s = Array.isArray(raw) ? String(raw[0]) : String(raw);
+  if (s === "WindDown" || s === "1") return "WindDown";
+  if (s === "Impaired" || s === "2") return "Impaired";
+  if (s === "Removed" || s === "3") return "Removed";
+  return "Active";
+}
+
+export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
+  const dryRun = env.DRY_RUN !== "false";
+  const server = new SorobanRpc.Server(env.STELLAR_RPC_URL);
+  const passphrase = env.STELLAR_NETWORK_PASSPHRASE;
+  const routerId = env.VANE_ROUTER_ID;
+
+  let alertsSent = 0;
+  const rawState = await simulateRead<Record<string, unknown>>(
+    server,
+    passphrase,
+    routerId,
+    "get_vault_state"
+  );
+  const vault: VaultStateSnapshot = {
+    paused: Boolean(rawState.paused),
+    totalAssets: BigInt(String(rawState.total_assets ?? 0)),
+    idleAssets: BigInt(String(rawState.idle_assets ?? 0)),
+    sharePrice: BigInt(String(rawState.share_price ?? 10_000_000)),
+    highWaterMark: BigInt(String(rawState.high_water_mark ?? 10_000_000)),
+    idleBufferBps: Number(rawState.idle_buffer_bps ?? 1000),
+  };
+
+  if (vault.paused) {
+    await dispatchAlert(
+      {
+        severity: "CRITICAL",
+        title: "Vault is PAUSED",
+        details: `Router ${routerId} is currently paused. Guardian action required.`,
+      },
+      env
+    );
+    alertsSent++;
+  }
+
+  const anchorHealthy = await simulateRead<boolean>(
+    server,
+    passphrase,
+    routerId,
+    "check_price_anchor"
+  );
+  if (!anchorHealthy) {
+    await dispatchAlert(
+      {
+        severity: "CRITICAL",
+        title: "Price Anchor Deviation Detected",
+        details: `check_price_anchor() returned false on ${routerId}.`,
+      },
+      env
+    );
+    alertsSent++;
+  }
+
+  const rawAdapters = await simulateRead<Array<Record<string, unknown>>>(
+    server,
+    passphrase,
+    routerId,
+    "get_adapters"
+  );
+
+  const venues: VenueSnapshot[] = await Promise.all(
+    rawAdapters.map(async (cfg) => {
+      const adapter = String(cfg.adapter);
+      const m = await simulateRead<Record<string, unknown>>(server, passphrase, adapter, "metrics");
+      return {
+        adapter,
+        name: String(m.name ?? adapter.slice(0, 8)),
+        status: parseStatus(cfg.status),
+        riskTier: Number(cfg.risk_tier ?? 2),
+        apyBps: Number(m.apy_bps ?? 0),
+        utilizationBps: Number(m.utilization_bps ?? 0),
+        maxUtilBps: Number(cfg.max_util_bps ?? 9000),
+        maxAllocationBps: Number(cfg.max_allocation_bps ?? 0),
+        maxAbsoluteCap: BigInt(String(cfg.max_absolute_cap ?? 0)),
+        realAssets: BigInt(String(m.real_assets ?? 0)),
+      };
+    })
+  );
+
+  const minMoveUsd = BigInt(Math.max(1, Number(env.MIN_REBALANCE_USD ?? "25")));
+  const plannedMoves = planWaterFillRebalances(vault, venues, {
+    minMoveStroops: minMoveUsd * SCALE_STROOPS,
+    maxMovesPerCycle: 4,
+  });
+
+  const rebalanceTxs: string[] = [];
+  let harvestedTx: string | undefined;
+  let routeIdleTx: string | undefined;
+
+  if (!dryRun && env.ALLOCATOR_SECRET && !vault.paused) {
+    const signer = Keypair.fromSecret(env.ALLOCATOR_SECRET);
+
+    if (anchorHealthy) {
+      await submitSignedCall(server, passphrase, signer, routerId, "check_price_anchor");
+    }
+    harvestedTx = await submitSignedCall(server, passphrase, signer, routerId, "harvest_and_accrue");
+
+    const targetBuffer = (vault.totalAssets * BigInt(vault.idleBufferBps)) / 10_000n;
+    if (vault.idleAssets > targetBuffer + minMoveUsd * SCALE_STROOPS) {
+      routeIdleTx = await submitSignedCall(server, passphrase, signer, routerId, "route_idle", [
+        nativeToScVal(6, { type: "u32" }),
+      ]);
+    }
+
+    for (const move of plannedMoves) {
+      const tx = await submitSignedCall(server, passphrase, signer, routerId, "rebalance", [
+        new Address(move.fromAdapter).toScVal(),
+        new Address(move.toAdapter).toScVal(),
+        nativeToScVal(move.amountStroops, { type: "i128" }),
+      ]);
+      rebalanceTxs.push(tx);
+    }
+
+    if (rebalanceTxs.length > 0) {
+      await dispatchAlert(
+        {
+          severity: "INFO",
+          title: `Executed ${rebalanceTxs.length} rebalance(s)`,
+          details: plannedMoves
+            .map((m) => `${m.reason} ($${(Number(m.amountStroops) / 1e7).toFixed(2)})`)
+            .join("\n"),
+        },
+        env
+      );
+      alertsSent++;
+    }
+  }
+
+  return {
+    dryRun,
+    paused: vault.paused,
+    anchorHealthy,
+    harvestedTx,
+    routeIdleTx,
+    rebalanceTxs,
+    plannedMoves,
+    alertsSent,
+  };
+}

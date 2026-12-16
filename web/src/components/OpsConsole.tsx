@@ -1,0 +1,591 @@
+import { useEffect, useState } from "react";
+import { ShieldAlert, ShieldCheck, RefreshCw, Pause, Play, Zap } from "lucide-react";
+import type { NetworkMode } from "../lib/config";
+import { formatUsd, shortAddr, type VenueRiskInput } from "../lib/risk";
+import {
+  executeAcceptCapIncrease,
+  executeAcceptOwner,
+  executeCheckPriceAnchor,
+  executeEmergencyPause,
+  executeForceMarkImpaired,
+  executeHarvest,
+  executeMarkImpairedAndUnwind,
+  executeProposeOwner,
+  executeRemoveAdapter,
+  executeResetPriceAnchor,
+  executeRevokePendingCap,
+  executeRouteIdle,
+  executeSetAdapterCaps,
+  executeSetIdleBufferBps,
+  executeSetProfitUnlockPeriod,
+  executeSubmitCapIncrease,
+  executeSweepExcessTokens,
+  executeSweepOtherToken,
+  fetchVaultRoles,
+  type LiveVaultState,
+  type VaultRoles,
+} from "../lib/stellar";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Input } from "./ui/input";
+
+interface OpsConsoleProps {
+  network: NetworkMode;
+  vault: LiveVaultState | null;
+  venues: VenueRiskInput[];
+  walletAddr: string;
+  onConnect: () => void;
+  onRefresh: () => Promise<void>;
+}
+
+export function OpsConsole({
+  network,
+  vault,
+  venues,
+  walletAddr,
+  onConnect,
+  onRefresh,
+}: OpsConsoleProps) {
+  const [roles, setRoles] = useState<VaultRoles | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
+  const [errMsg, setErrMsg] = useState("");
+
+  // Curator form state
+  const [selectedAdapter, setSelectedAdapter] = useState<string>(venues[0]?.id ?? "");
+  const [capBpsInput, setCapBpsInput] = useState("2500");
+  const [absCapUsdInput, setAbsCapUsdInput] = useState("250000");
+  const [unlockSecondsInput, setUnlockSecondsInput] = useState("21600");
+  const [idleBufferBpsInput, setIdleBufferBpsInput] = useState("1000");
+
+  // Owner form state
+  const [newOwnerInput, setNewOwnerInput] = useState("");
+  const [sweepToInput, setSweepToInput] = useState("");
+  const [otherTokenInput, setOtherTokenInput] = useState("");
+
+  useEffect(() => {
+    void fetchVaultRoles().then((r) => setRoles(r));
+  }, [network, walletAddr]);
+
+  useEffect(() => {
+    if (!selectedAdapter && venues[0]?.id) {
+      setSelectedAdapter(venues[0].id);
+    }
+  }, [venues, selectedAdapter]);
+
+  const isGuardian = Boolean(walletAddr && roles?.guardian === walletAddr);
+  const isAllocator = Boolean(walletAddr && roles?.allocator === walletAddr);
+  const isCurator = Boolean(walletAddr && roles?.curator === walletAddr);
+  const isOwner = Boolean(walletAddr && roles?.owner === walletAddr);
+
+  async function runAction(label: string, fn: () => Promise<string>) {
+    setBusy(true);
+    setErrMsg("");
+    setStatusMsg("");
+    try {
+      const hash = await fn();
+      setStatusMsg(`${label} confirmed (${shortAddr(hash)})`);
+      await onRefresh();
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : `${label} failed`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="animate-panel-enter mx-auto max-w-[1200px] px-4 py-10 sm:px-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight text-[var(--fg)]">
+            Operator &amp; Guardian Console
+          </h1>
+          <p className="mt-1 text-sm text-[var(--fg-body)]">
+            Role-gated circuit breakers, Curator risk governance, and Owner treasury controls on Stellar.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {!walletAddr ? (
+            <Button onClick={onConnect}>Connect Operator Wallet</Button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isOwner && <Badge variant="positive">Owner</Badge>}
+              {isCurator && <Badge variant="positive">Curator</Badge>}
+              {isAllocator && <Badge variant="positive">Allocator</Badge>}
+              {isGuardian && <Badge variant="warning">Guardian</Badge>}
+              {!isOwner && !isCurator && !isAllocator && !isGuardian && (
+                <Badge variant="outline">Read-Only ({shortAddr(walletAddr)})</Badge>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-4">
+        <Card>
+          <CardContent className="p-4">
+            <div className="text-xs text-[var(--muted)]">Vault Status</div>
+            <div className="mt-1 flex items-center gap-2 font-mono text-base font-semibold">
+              {vault?.paused ? (
+                <>
+                  <ShieldAlert className="h-4 w-4 text-[var(--danger)]" />
+                  <span className="text-[var(--danger)]">PAUSED</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-4 w-4 text-[var(--positive)]" />
+                  <span className="text-[var(--positive)]">ACTIVE</span>
+                </>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="text-xs text-[var(--muted)]">Total Vault TVL</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums">
+              {formatUsd(vault?.totalAssets ?? 0)}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="text-xs text-[var(--muted)]">Idle Buffer</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums">
+              {formatUsd(vault?.idleAssets ?? 0)}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="text-xs text-[var(--muted)]">Share Price / HWM</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums">
+              ${((vault?.sharePrice ?? 10_000_000) / 10_000_000).toFixed(4)}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {statusMsg && (
+        <div className="rounded-lg border border-[var(--positive)]/30 bg-[var(--positive-soft)] px-4 py-3 text-xs text-[var(--positive)]">
+          {statusMsg}
+        </div>
+      )}
+      {errMsg && (
+        <div className="rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-xs text-[var(--danger)]">
+          {errMsg}
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="border-b border-[var(--border)] pb-3">
+            <CardTitle className="text-base">Guardian Emergency Controls</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 pt-4">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant={vault?.paused ? "default" : "outline"}
+                size="sm"
+                disabled={busy || !isGuardian || network === "mainnet"}
+                onClick={() =>
+                  void runAction(
+                    vault?.paused ? "Unpause Vault" : "Emergency Pause",
+                    () => executeEmergencyPause(walletAddr, !vault?.paused)
+                  )
+                }
+              >
+                {vault?.paused ? (
+                  <>
+                    <Play className="mr-1.5 h-3.5 w-3.5" /> Unpause Vault
+                  </>
+                ) : (
+                  <>
+                    <Pause className="mr-1.5 h-3.5 w-3.5" /> Emergency Pause
+                  </>
+                )}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !isGuardian || !vault?.paused || network === "mainnet"}
+                onClick={() =>
+                  void runAction("Reset Price Anchor", () => executeResetPriceAnchor(walletAddr))
+                }
+              >
+                Reset Price Anchor
+              </Button>
+            </div>
+            <p className="text-xs text-[var(--muted)]">
+              Guardian: <span className="font-mono">{roles ? shortAddr(roles.guardian) : "Loading..."}</span>.
+              Reset Price Anchor is enabled only while the vault is paused.
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="border-b border-[var(--border)] pb-3">
+            <CardTitle className="text-base">Allocator Operations</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 pt-4">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !walletAddr || network === "mainnet"}
+                onClick={() => void runAction("Harvest Yield", () => executeHarvest(walletAddr))}
+              >
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Harvest &amp; Accrue
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !walletAddr || network === "mainnet"}
+                onClick={() =>
+                  void runAction("Check Price Anchor", () => executeCheckPriceAnchor(walletAddr))
+                }
+              >
+                Check Price Anchor
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !isAllocator || vault?.paused || network === "mainnet"}
+                onClick={() =>
+                  void runAction("Route Idle Capital", () => executeRouteIdle(walletAddr, 6))
+                }
+              >
+                <Zap className="mr-1.5 h-3.5 w-3.5" /> Route Idle (6 Hops)
+              </Button>
+            </div>
+            <p className="text-xs text-[var(--muted)]">
+              Allocator: <span className="font-mono">{roles ? shortAddr(roles.allocator) : "Loading..."}</span>
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Curator Risk Governance */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="border-b border-[var(--border)] pb-3">
+            <CardTitle className="text-base">Curator Risk Governance</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 pt-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-xs text-[var(--muted)]">Target Adapter</label>
+                <select
+                  value={selectedAdapter}
+                  onChange={(e) => setSelectedAdapter(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-mono text-[var(--fg)]"
+                >
+                  {venues.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} ({shortAddr(v.id)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-[var(--muted)]">Max Alloc (bps)</label>
+                <Input
+                  value={capBpsInput}
+                  onChange={(e) => setCapBpsInput(e.target.value)}
+                  className="h-9 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-[var(--muted)]">Abs Cap ($ USDC)</label>
+                <Input
+                  value={absCapUsdInput}
+                  onChange={(e) => setAbsCapUsdInput(e.target.value)}
+                  className="h-9 font-mono text-xs"
+                />
+              </div>
+              <div className="flex items-end gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !isCurator || !selectedAdapter || network === "mainnet"}
+                  onClick={() => {
+                    const bps = Number(capBpsInput) || 0;
+                    const abs = BigInt(Math.round((Number(absCapUsdInput) || 0) * 10_000_000));
+                    void runAction("Submit Cap Increase", () =>
+                      executeSubmitCapIncrease(walletAddr, selectedAdapter, bps, abs, 0)
+                    );
+                  }}
+                >
+                  Submit Hike
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !isCurator || !selectedAdapter || network === "mainnet"}
+                  onClick={() => {
+                    const bps = Number(capBpsInput) || 0;
+                    const abs = BigInt(Math.round((Number(absCapUsdInput) || 0) * 10_000_000));
+                    void runAction("Set Adapter Caps", () =>
+                      executeSetAdapterCaps(walletAddr, selectedAdapter, bps, abs, 0)
+                    );
+                  }}
+                >
+                  Instant Cut
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !walletAddr || !selectedAdapter || network === "mainnet"}
+                onClick={() =>
+                  void runAction("Accept Cap Increase", () =>
+                    executeAcceptCapIncrease(walletAddr, selectedAdapter)
+                  )
+                }
+              >
+                Accept Pending Cap
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !isGuardian || !selectedAdapter || network === "mainnet"}
+                onClick={() =>
+                  void runAction("Revoke Pending Cap", () =>
+                    executeRevokePendingCap(walletAddr, selectedAdapter)
+                  )
+                }
+              >
+                Guardian Revoke Cap
+              </Button>
+            </div>
+
+            <div className="grid gap-3 border-t border-[var(--border)] pt-3 sm:grid-cols-2">
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs text-[var(--muted)]">Profit Unlock (sec)</label>
+                  <Input
+                    value={unlockSecondsInput}
+                    onChange={(e) => setUnlockSecondsInput(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !isCurator || network === "mainnet"}
+                  onClick={() =>
+                    void runAction("Set Unlock Period", () =>
+                      executeSetProfitUnlockPeriod(walletAddr, Number(unlockSecondsInput) || 0)
+                    )
+                  }
+                >
+                  Apply
+                </Button>
+              </div>
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs text-[var(--muted)]">Idle Buffer (bps)</label>
+                  <Input
+                    value={idleBufferBpsInput}
+                    onChange={(e) => setIdleBufferBpsInput(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !isCurator || network === "mainnet"}
+                  onClick={() =>
+                    void runAction("Set Idle Buffer", () =>
+                      executeSetIdleBufferBps(walletAddr, Number(idleBufferBpsInput) || 0)
+                    )
+                  }
+                >
+                  Apply
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Owner Treasury & Ownership */}
+        <Card>
+          <CardHeader className="border-b border-[var(--border)] pb-3">
+            <CardTitle className="text-base">Owner Treasury &amp; Ownership</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 pt-4">
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <label className="mb-1 block text-xs text-[var(--muted)]">2-Step New Owner (G...)</label>
+                <Input
+                  placeholder="G..."
+                  value={newOwnerInput}
+                  onChange={(e) => setNewOwnerInput(e.target.value)}
+                  className="h-9 font-mono text-xs"
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !isOwner || !newOwnerInput.trim() || network === "mainnet"}
+                onClick={() =>
+                  void runAction("Propose Owner", () =>
+                    executeProposeOwner(walletAddr, newOwnerInput.trim())
+                  )
+                }
+              >
+                Propose
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !walletAddr || network === "mainnet"}
+                onClick={() => void runAction("Accept Owner", () => executeAcceptOwner(walletAddr))}
+              >
+                Accept
+              </Button>
+            </div>
+
+            <div className="space-y-2 border-t border-[var(--border)] pt-3">
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs text-[var(--muted)]">
+                    Sweep Recipient (Donations / Rewards)
+                  </label>
+                  <Input
+                    placeholder="G... Treasury"
+                    value={sweepToInput}
+                    onChange={(e) => setSweepToInput(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !isOwner || !sweepToInput.trim() || network === "mainnet"}
+                  onClick={() =>
+                    void runAction("Sweep Excess USDC", () =>
+                      executeSweepExcessTokens(walletAddr, sweepToInput.trim())
+                    )
+                  }
+                >
+                  Sweep Excess
+                </Button>
+              </div>
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs text-[var(--muted)]">
+                    Non-Underlying Reward Token (C...)
+                  </label>
+                  <Input
+                    placeholder="C..."
+                    value={otherTokenInput}
+                    onChange={(e) => setOtherTokenInput(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    busy ||
+                    !isOwner ||
+                    !otherTokenInput.trim() ||
+                    !sweepToInput.trim() ||
+                    network === "mainnet"
+                  }
+                  onClick={() =>
+                    void runAction("Sweep Reward Token", () =>
+                      executeSweepOtherToken(
+                        walletAddr,
+                        otherTokenInput.trim(),
+                        sweepToInput.trim()
+                      )
+                    )
+                  }
+                >
+                  Sweep Token
+                </Button>
+              </div>
+            </div>
+            <p className="text-xs text-[var(--muted)]">
+              Owner: <span className="font-mono">{roles ? shortAddr(roles.owner) : "Loading..."}</span>
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader className="border-b border-[var(--border)] pb-3">
+          <CardTitle className="text-base">Adapter Isolation Matrix</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="divide-y divide-[var(--border)]">
+            {venues.map((v) => (
+              <div
+                key={v.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-[var(--fg)]">{v.name}</span>
+                    <Badge variant={v.status === "Active" ? "positive" : "warning"}>
+                      {v.status}
+                    </Badge>
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--muted)]">
+                    {shortAddr(v.id)} · Allocated {formatUsd(v.realAssets)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || !isGuardian || v.status === "Impaired" || network === "mainnet"}
+                    onClick={() =>
+                      void runAction(`Impair & Unwind ${v.name}`, () =>
+                        executeMarkImpairedAndUnwind(walletAddr, v.id)
+                      )
+                    }
+                  >
+                    Impair &amp; Unwind
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || !isGuardian || v.status === "Impaired" || network === "mainnet"}
+                    onClick={() =>
+                      void runAction(`Force Impair ${v.name}`, () =>
+                        executeForceMarkImpaired(walletAddr, v.id)
+                      )
+                    }
+                  >
+                    Force Impair
+                  </Button>
+                  {v.status === "Removed" && v.realAssets === 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy || !isCurator || network === "mainnet"}
+                      onClick={() =>
+                        void runAction(`Remove ${v.name}`, () =>
+                          executeRemoveAdapter(walletAddr, v.id)
+                        )
+                      }
+                    >
+                      Remove Slot
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </main>
+  );
+}

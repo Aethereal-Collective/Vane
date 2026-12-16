@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { normalizeProtocolTag, parseLlamaPools } from "./defillama";
+import { computeWeightedApyBps, handleIndexerRequest, isValidPaymentProof } from "./index";
+import { MemorySnapshotStore } from "./storage";
+
+describe("Vane Indexer & DefiLlama TVL Feed", () => {
+  it("normalizes Stellar pool TVL from DefiLlama and computes weighted APY", () => {
+    expect(normalizeProtocolTag("blend-pools-v2")).toBe("blend");
+    expect(normalizeProtocolTag("soroswap-amm")).toBe("soroswap");
+    expect(normalizeProtocolTag("unknown-dex")).toBeNull();
+
+    const rows = parseLlamaPools(
+      [
+        { chain: "Stellar", project: "blend-pools-v2", symbol: "USDC", tvlUsd: 21_400_000, apy: 7.45 },
+        { chain: "Ethereum", project: "blend", symbol: "USDC", tvlUsd: 99_000_000, apy: 12.0 },
+      ],
+      1_700_000_000
+    );
+    const blend = rows.find((r) => r.protocolTag === "blend");
+    expect(blend?.poolTvlUsd).toBe(21_400_000);
+    expect(blend?.apyBps).toBe(745);
+    expect(blend?.source).toBe("defillama");
+    expect(rows.length).toBe(10);
+
+    const apy = computeWeightedApyBps(
+      [
+        { status: "Active", apyBps: 720, realAssets: 500 },
+        { status: "Active", apyBps: 840, realAssets: 500 },
+        { status: "Impaired", apyBps: 2000, realAssets: 1000 },
+      ],
+      1000
+    );
+    expect(apy).toBe(780);
+  });
+
+  it("serves /health, /v1/*, and production /api/v1/* x402 endpoints", async () => {
+    const store = new MemorySnapshotStore();
+    const now = Math.floor(Date.now() / 1000);
+    await store.insertVaultSnapshot({
+      ts: now - 3600,
+      ledger: 6200000,
+      totalAssetsUsd: 3500,
+      idleAssetsUsd: 350,
+      sharePrice: 1.0012,
+      highWaterMark: 1.0012,
+      blendedApyBps: 715,
+      paused: false,
+    });
+    await store.upsertVenueTvl(parseLlamaPools([], now));
+    await store.upsertEvents([
+      {
+        id: "ev-1",
+        eventType: "Deposited",
+        ledger: 6200001,
+        ts: new Date(now * 1000).toISOString(),
+        txHash: "abc123",
+        summary: "$500.00 USDC deposited",
+        amountUsd: 500,
+      },
+    ]);
+
+    const hRes = await handleIndexerRequest(new Request("https://idx.vane.test/health"), store);
+    expect(hRes.status).toBe(200);
+    expect(hRes.headers.get("Access-Control-Allow-Origin")).toBe("*");
+
+    const histRes = await handleIndexerRequest(new Request("https://idx.vane.test/v1/history?days=7"), store);
+    expect(((await histRes.json()) as { points: unknown[] }).points).toHaveLength(1);
+
+    const tvlRes = await handleIndexerRequest(new Request("https://idx.vane.test/v1/venues/tvl"), store);
+    expect(((await tvlRes.json()) as { venues: unknown[] }).venues).toHaveLength(10);
+
+    const expRes = await handleIndexerRequest(
+      new Request("https://idx.vane.test/api/v1/vault/exposure"),
+      store,
+      "CCSONVVM4CP2762BDYWJIBLOJV2DM7SGCNWW6Z3UVNFQ6OWUDF4ZOG6B"
+    );
+    expect(expRes.status).toBe(200);
+    const expBody = (await expRes.json()) as { exposures: unknown[]; blendedApyBps: number };
+    expect(expBody.exposures).toHaveLength(10);
+    expect(expBody.blendedApyBps).toBe(715);
+
+    // x402 gate rejects missing/invalid proof, accepts 64-hex tx hash
+    const r402 = await handleIndexerRequest(new Request("https://idx.vane.test/api/v1/agent/risk-graph"), store);
+    expect(r402.status).toBe(402);
+    expect(isValidPaymentProof("bad-proof", "mainnet")).toBe(false);
+    expect(isValidPaymentProof("a".repeat(64), "mainnet")).toBe(true);
+
+    const r200 = await handleIndexerRequest(
+      new Request("https://idx.vane.test/api/v1/agent/risk-graph", {
+        headers: { "X-PAYMENT": "a".repeat(64) },
+      }),
+      store
+    );
+    expect(r200.status).toBe(200);
+  });
+});

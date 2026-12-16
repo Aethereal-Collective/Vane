@@ -1,0 +1,296 @@
+export type RiskTierLabel = "TIER A" | "TIER B" | "TIER C";
+
+export interface VenueRiskInput {
+  id: string;
+  name: string;
+  protocolTag: string;
+  status: "Active" | "WindDown" | "Impaired" | "Removed";
+  apyBps: number;
+  utilizationBps: number;
+  maxUtilBps: number;
+  backstopBps: number;
+  maxAllocationBps: number;
+  maxAbsoluteCap: number;
+  realAssets: number;
+  riskTier: number; // 1, 2, 3
+  exitProfile: "Instant" | "Queued" | "Fixed-Term";
+  hasClawbackFlag: boolean;
+}
+
+export interface RiskEvaluation {
+  score: number; // 0 to 100 (higher is safer)
+  tierLabel: RiskTierLabel;
+  riskAdjustedApyBps: number;
+  utilizationHealthy: boolean;
+  factors: {
+    label: string;
+    value: string;
+    ok: boolean;
+  }[];
+}
+
+export const POOL_TVL_USD: Record<string, number> = {
+  blend: 18_500_000,
+  curve: 12_000_000,
+  templar: 9_500_000,
+  defindex: 8_000_000,
+  aquarius: 7_500_000,
+  xoxno: 6_500_000,
+  spectra: 5_000_000,
+  soroswap: 4_500_000,
+  zenex: 1_800_000,
+  axis: 1_400_000,
+};
+
+let livePoolTvlMap: Record<string, number> = {};
+
+export function setLivePoolTvlMap(map: Record<string, number>) {
+  livePoolTvlMap = { ...map };
+}
+
+export function getPoolTvlUsd(protocolTag: string): number {
+  const key = protocolTag.toLowerCase();
+  return livePoolTvlMap[key] ?? POOL_TVL_USD[key] ?? 5_000_000;
+}
+
+export function getTierWeight(riskTier: number): number {
+  if (riskTier === 1) return 1.0;
+  if (riskTier === 2) return 0.85;
+  return 0.65;
+}
+
+export function evaluateVenueRisk(v: VenueRiskInput): RiskEvaluation {
+  const utilPct = v.utilizationBps / 100;
+  const maxUtilPct = v.maxUtilBps / 100;
+  const backstopPct = v.backstopBps / 100;
+
+  let score = 100;
+
+  // 1. Utilization penalty
+  const utilizationHealthy = v.utilizationBps <= v.maxUtilBps;
+  if (!utilizationHealthy) {
+    score -= 35;
+  } else if (v.utilizationBps > 8000) {
+    score -= 15;
+  } else if (v.utilizationBps > 6500) {
+    score -= 6;
+  }
+
+  // 2. Backstop coverage
+  if (v.backstopBps < 1000) {
+    score -= 20;
+  } else if (v.backstopBps < 1800) {
+    score -= 8;
+  }
+
+  // 3. Exit liquidity profile
+  if (v.exitProfile === "Fixed-Term") {
+    score -= 12;
+  } else if (v.exitProfile === "Queued") {
+    score -= 6;
+  }
+
+  // 4. Asset issuer flag
+  if (v.hasClawbackFlag) {
+    score -= 10;
+  }
+
+  // 5. Status penalty
+  if (v.status === "Impaired") {
+    score = 0;
+  } else if (v.status === "WindDown") {
+    score = Math.min(score, 45);
+  }
+
+  score = Math.max(0, Math.min(100, score));
+
+  const tierLabel: RiskTierLabel =
+    v.riskTier === 1 && score >= 80
+      ? "TIER A"
+      : v.riskTier <= 2 && score >= 60
+        ? "TIER B"
+        : "TIER C";
+
+  const weight = getTierWeight(v.riskTier);
+  const riskAdjustedApyBps = Math.round(v.apyBps * weight);
+
+  return {
+    score,
+    tierLabel,
+    riskAdjustedApyBps,
+    utilizationHealthy,
+    factors: [
+      {
+        label: "Utilization",
+        value: `${utilPct.toFixed(1)}% / ${maxUtilPct.toFixed(0)}% cap`,
+        ok: utilizationHealthy,
+      },
+      {
+        label: "Backstop",
+        value: `${backstopPct.toFixed(1)}% coverage`,
+        ok: v.backstopBps >= 1500,
+      },
+      {
+        label: "Liquidity Exit",
+        value: v.exitProfile,
+        ok: v.exitProfile === "Instant",
+      },
+      {
+        label: "Pool Depth",
+        value: formatCompactUsd(getPoolTvlUsd(v.protocolTag)),
+        ok: getPoolTvlUsd(v.protocolTag) >= 4_000_000,
+      },
+    ],
+  };
+}
+
+export interface WaterFillEntry {
+  venue: VenueRiskInput;
+  supplyQueueRank: number;
+  withdrawQueueRank: number;
+  poolTvlUsd: number;
+  baseRiskAdjApyBps: number;
+  marginalApyBps: number;
+  allocatedUsd: number;
+  allocatedPct: number;
+  capUsd: number;
+  capHit: boolean;
+}
+
+export function computeWaterFillingAllocation(
+  venues: VenueRiskInput[],
+  totalDepositUsd: number,
+  idleBufferBps = 1000
+): {
+  idleUsd: number;
+  idlePct: number;
+  entries: WaterFillEntry[];
+} {
+  const safeTotal = Number.isFinite(totalDepositUsd)
+    ? Math.max(0, totalDepositUsd)
+    : 0;
+  const idlePct = idleBufferBps / 100;
+  const idleUsd = (safeTotal * idleBufferBps) / 10_000;
+  const deployableUsd = Math.max(0, safeTotal - idleUsd);
+
+  const state = venues.map((v) => {
+    const poolTvlUsd = getPoolTvlUsd(v.protocolTag);
+    const baseRiskAdjApyBps = Math.round(v.apyBps * getTierWeight(v.riskTier));
+    const eligible = v.status === "Active" && v.utilizationBps <= v.maxUtilBps && v.maxAllocationBps > 0;
+    const capUsd = eligible ? (safeTotal * v.maxAllocationBps) / 10_000 : 0;
+    return {
+      venue: v,
+      poolTvlUsd,
+      baseRiskAdjApyBps,
+      allocatedUsd: 0,
+      capUsd,
+      eligible,
+    };
+  });
+
+  // Iterative Water-Filling across 200 base tranches (pouring remaining capital cleanly)
+  const STEPS = 200;
+  const tranche = deployableUsd / STEPS;
+  let remainingDeployable = deployableUsd;
+  let guard = 0;
+  if (tranche > 0) {
+    while (remainingDeployable > 1e-6 && guard < STEPS * 4) {
+      guard += 1;
+      let bestIdx = -1;
+      let bestMarginal = -1;
+
+      for (let i = 0; i < state.length; i++) {
+        const s = state[i];
+        if (!s.eligible || s.allocatedUsd >= s.capUsd - 1e-6) continue;
+        const marginal = s.baseRiskAdjApyBps * (s.poolTvlUsd / (s.poolTvlUsd + s.allocatedUsd * 18));
+        if (marginal > bestMarginal) {
+          bestMarginal = marginal;
+          bestIdx = i;
+        }
+      }
+
+      if (bestIdx === -1) break;
+      const chosen = state[bestIdx];
+      const room = chosen.capUsd - chosen.allocatedUsd;
+      const fill = Math.min(tranche, room, remainingDeployable);
+      if (fill <= 0) break;
+      chosen.allocatedUsd += fill;
+      remainingDeployable -= fill;
+    }
+  }
+
+  // Supply Queue rank: descending baseRiskAdjApyBps, tie-broken by higher Pool TVL
+  const supplyOrder = [...state]
+    .sort((a, b) =>
+      b.baseRiskAdjApyBps !== a.baseRiskAdjApyBps
+        ? b.baseRiskAdjApyBps - a.baseRiskAdjApyBps
+        : b.poolTvlUsd - a.poolTvlUsd
+    )
+    .map((s) => s.venue.id);
+
+  // Withdraw Queue rank: Instant exit first, then highest Pool TVL, then lowest APY (preserve high-yield positions)
+  const exitPriority = (p: VenueRiskInput["exitProfile"]) =>
+    p === "Instant" ? 0 : p === "Queued" ? 1 : 2;
+  const withdrawOrder = [...state]
+    .sort((a, b) => {
+      const ep = exitPriority(a.venue.exitProfile) - exitPriority(b.venue.exitProfile);
+      if (ep !== 0) return ep;
+      if (b.poolTvlUsd !== a.poolTvlUsd) return b.poolTvlUsd - a.poolTvlUsd;
+      return a.baseRiskAdjApyBps - b.baseRiskAdjApyBps;
+    })
+    .map((s) => s.venue.id);
+
+  const entries: WaterFillEntry[] = state.map((s) => {
+    const marginalApyBps = Math.round(
+      s.baseRiskAdjApyBps * (s.poolTvlUsd / (s.poolTvlUsd + s.allocatedUsd * 18))
+    );
+    const allocatedPct = safeTotal > 0 ? (s.allocatedUsd / safeTotal) * 100 : 0;
+    return {
+      venue: s.venue,
+      supplyQueueRank: supplyOrder.indexOf(s.venue.id) + 1,
+      withdrawQueueRank: withdrawOrder.indexOf(s.venue.id) + 1,
+      poolTvlUsd: s.poolTvlUsd,
+      baseRiskAdjApyBps: s.baseRiskAdjApyBps,
+      marginalApyBps,
+      allocatedUsd: s.allocatedUsd,
+      allocatedPct,
+      capUsd: s.capUsd,
+      capHit: s.eligible && s.capUsd > 0 && s.allocatedUsd >= s.capUsd * 0.995,
+    };
+  });
+
+  return {
+    idleUsd,
+    idlePct,
+    entries,
+  };
+}
+
+export function formatCompactUsd(usd: number): string {
+  if (usd >= 1_000_000) return `$${(usd / 1_000_000).toFixed(1)}M`;
+  if (usd >= 1_000) return `$${(usd / 1_000).toFixed(1)}K`;
+  return `$${usd.toFixed(0)}`;
+}
+
+export function formatUsd(raw7: number): string {
+  const val = raw7 / 10_000_000;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(val);
+}
+
+export function formatAsset(raw7: number, _symbol?: string): string {
+  return formatUsd(raw7);
+}
+
+export function formatApy(bps: number): string {
+  return `${(bps / 100).toFixed(2)}%`;
+}
+
+export function shortAddr(addr: string): string {
+  if (!addr || addr.length < 12) return addr;
+  return `${addr.slice(0, 6)}...${addr.slice(-6)}`;
+}

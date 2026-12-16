@@ -1,0 +1,15 @@
+name = "vane-indexer"
+main = "src/index.ts"
+compatibility_date = "2025-01-29"
+
+[triggers]
+crons = ["0 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vane-indexer-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[vars]
+STELLAR_RPC_URL = "https://soroban-testnet.stellar.org"
+STELLAR_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015"

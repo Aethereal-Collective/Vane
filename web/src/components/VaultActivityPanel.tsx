@@ -1,0 +1,167 @@
+import { useEffect, useState } from "react";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { shortAddr } from "../lib/risk";
+import type { VaultActivityEvent } from "../lib/stellar";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+
+interface VaultActivityPanelProps {
+  events: VaultActivityEvent[];
+  loading: boolean;
+  explorerTxBase: string;
+  walletAddr: string;
+  onRefresh: () => void;
+}
+
+type ActivityFilter = "all" | "deposits" | "withdraws" | "rebalances" | "mine";
+
+function eventBadgeVariant(type: string): "positive" | "warning" | "danger" | "outline" {
+  const t = type.toLowerCase();
+  if (t.includes("impaired") || t.includes("circuit") || t.includes("paused")) return "danger";
+  if (t.includes("rebalance") || t.includes("cap")) return "warning";
+  if (t.includes("deposit") || t.includes("harvest")) return "positive";
+  return "outline";
+}
+
+function formatEventTime(iso: string): string {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  } catch {
+    return iso;
+  }
+}
+
+export function VaultActivityPanel({
+  events,
+  loading,
+  explorerTxBase,
+  walletAddr,
+  onRefresh,
+}: VaultActivityPanelProps) {
+  const [scope, setScope] = useState<ActivityFilter>("all");
+
+  useEffect(() => {
+    if (!walletAddr && scope === "mine") {
+      setScope("all");
+    }
+  }, [walletAddr, scope]);
+
+  const filteredEvents = events.filter((ev) => {
+    const t = ev.type.toLowerCase();
+    if (scope === "deposits") return t.includes("deposit");
+    if (scope === "withdraws") return t.includes("withdraw") || t.includes("redeem");
+    if (scope === "rebalances") return t.includes("rebalance");
+    if (scope === "mine") return Boolean(walletAddr && ev.actor === walletAddr);
+    return true;
+  });
+
+  const filters: { id: ActivityFilter; label: string }[] = [
+    { id: "all", label: "All Events" },
+    { id: "deposits", label: "Deposits" },
+    { id: "withdraws", label: "Withdraws" },
+    { id: "rebalances", label: "Rebalances" },
+    ...(walletAddr ? [{ id: "mine" as const, label: "My Wallet" }] : []),
+  ];
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <div>
+          <CardTitle className="text-base">Live On-Chain Activity</CardTitle>
+          <div className="mt-0.5 text-xs text-[var(--fg-body)]">
+            Decoded Soroban contract events directly from the Stellar RPC ledger.
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex flex-wrap rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 font-mono text-xs">
+            {filters.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setScope(f.id)}
+                className={`rounded-md px-2.5 py-1 transition-colors ${
+                  scope === f.id
+                    ? "bg-[var(--surface)] font-semibold text-[var(--fg)]"
+                    : "text-[var(--muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRefresh}
+            disabled={loading}
+            className="font-mono text-xs"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
+      </CardHeader>
+
+      <CardContent className="p-0">
+        {filteredEvents.length === 0 ? (
+          <div className="px-5 py-10 text-center text-xs text-[var(--muted)]">
+            {loading
+              ? "Querying Stellar Soroban RPC events..."
+              : walletAddr && scope === "mine"
+                ? `No events found for ${shortAddr(walletAddr)} in the current ledger window.`
+                : "No matching contract events found in the current ledger window."}
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--border)]">
+            {filteredEvents.map((ev) => {
+              const isLargeDeposit =
+                ev.type.toLowerCase().includes("deposit") &&
+                (ev.amountUsd ?? 0) >= 1000;
+              return (
+                <div
+                  key={ev.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={eventBadgeVariant(ev.type)} className="font-mono text-[11px]">
+                        {ev.type}
+                      </Badge>
+                      {isLargeDeposit && (
+                        <Badge variant="outline" className="font-mono text-[10px]">
+                          LARGE
+                        </Badge>
+                      )}
+                      <span className="font-medium text-[var(--fg)]">{ev.summary}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--muted)]">
+                      <span>Ledger #{ev.ledger.toLocaleString()}</span>
+                      {ev.timestamp && <span>{formatEventTime(ev.timestamp)}</span>}
+                    </div>
+                  </div>
+
+                  {ev.txHash && (
+                    <a
+                      href={`${explorerTxBase}${ev.txHash}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[11px] text-[var(--fg)] transition-colors hover:border-[var(--accent)]"
+                    >
+                      {ev.txHash.slice(0, 6)}...{ev.txHash.slice(-4)}
+                      <ArrowUpRight className="h-3 w-3 text-[var(--accent)]" />
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

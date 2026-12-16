@@ -1,0 +1,34 @@
+{
+  "vane-guardian-telegram": {
+    "type": "telegram",
+    "config": {
+      "token": "${TELEGRAM_BOT_TOKEN}",
+      "chat_id": "${TELEGRAM_CHAT_ID}"
+    },
+    "message": {
+      "title": "[Vane Guardian Alert] ${monitor.name}",
+      "body": "Network: ${network}\nTx: ${transaction.hash}\nExplorer: https://stellar.expert/explorer/testnet/tx/${transaction.hash}"
+    }
+  },
+  "vane-guardian-discord": {
+    "type": "discord",
+    "config": {
+      "discord_url": "${DISCORD_WEBHOOK_URL}"
+    },
+    "message": {
+      "title": "[Vane Guardian Alert] ${monitor.name}",
+      "body": "Network: ${network}\nTx: ${transaction.hash}\nExplorer: https://stellar.expert/explorer/testnet/tx/${transaction.hash}"
+    }
+  },
+  "vane-guardian-webhook": {
+    "type": "webhook",
+    "config": {
+      "url": "${GUARDIAN_WEBHOOK_URL}",
+      "method": "POST"
+    },
+    "message": {
+      "title": "[Vane Guardian Alert] ${monitor.name}",
+      "body": "Network: ${network} | Tx: ${transaction.hash}"
+    }
+  }
+}

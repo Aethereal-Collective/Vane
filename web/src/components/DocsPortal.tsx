@@ -1,0 +1,1528 @@
+import { useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  ChevronRight,
+  Copy,
+  ShieldCheck,
+  Terminal,
+} from "lucide-react";
+import { NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "../lib/config";
+import {
+  formatApy,
+  formatCompactUsd,
+  formatUsd,
+  getPoolTvlUsd,
+  shortAddr,
+  type VenueRiskInput,
+} from "../lib/risk";
+import { RISK_GRAPH_PROFILES, type LetterGrade } from "../lib/riskGraph";
+import type { LiveVaultState } from "../lib/stellar";
+import type { LegalDocId } from "./LegalPortal";
+import { PROTOCOL_LOGOS, ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { ScrollArea, ScrollBar } from "./ui/scroll-area";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./ui/table";
+
+export type DocChapterId =
+  | "overview"
+  | "water-filling"
+  | "risk-graph"
+  | "tiering"
+  | "protocol-selection"
+  | "security"
+  | "fees"
+  | "governance-legal"
+  | "contracts"
+  | "sdk-widget"
+  | "api";
+
+interface ChapterMeta {
+  id: DocChapterId;
+  group: "Core Protocol" | "Security & Accounting" | "Governance & Legal" | "Developers";
+  title: string;
+  summary: string;
+}
+
+const CHAPTERS: ChapterMeta[] = [
+  {
+    id: "overview",
+    group: "Core Protocol",
+    title: "Architecture Overview",
+    summary: "Single-asset USDC routing across 10 Soroban adapters on Protocol 30.",
+  },
+  {
+    id: "water-filling",
+    group: "Core Protocol",
+    title: "Water-Filling & Supply Queue",
+    summary: "Marginal Risk-Adjusted APY formula, tier weights, and live venue caps.",
+  },
+  {
+    id: "risk-graph",
+    group: "Core Protocol",
+    title: "Risk Graph (A-F)",
+    summary: "Five-layer dependency scoring and contagion mapping across all 10 venues.",
+  },
+  {
+    id: "tiering",
+    group: "Core Protocol",
+    title: "Tiering Methodology",
+    summary: "Quantitative 100-point rubric, Tier 1-3 thresholds, and downgrade triggers.",
+  },
+  {
+    id: "protocol-selection",
+    group: "Core Protocol",
+    title: "Protocol Selection Analysis",
+    summary: "5-gate onboarding framework and full 10-protocol due-diligence rationale.",
+  },
+  {
+    id: "security",
+    group: "Security & Accounting",
+    title: "Security & Role Isolation",
+    summary: "Four-role permissions matrix, closed-loop adapters, and Rolling Price Anchor.",
+  },
+  {
+    id: "fees",
+    group: "Security & Accounting",
+    title: "Fees & Redemption Queue",
+    summary: "High-Water Mark 10% performance fee and sync vs async withdrawal lifecycle.",
+  },
+  {
+    id: "governance-legal",
+    group: "Governance & Legal",
+    title: "Governance & Legal Basis",
+    summary: "Role legal boundaries, exploit hardenings, and regulatory disclosures.",
+  },
+  {
+    id: "contracts",
+    group: "Developers",
+    title: "Soroban Contract ABI",
+    summary: "Deployed Testnet contract addresses, public entrypoints, and Stellar CLI usage.",
+  },
+  {
+    id: "sdk-widget",
+    group: "Developers",
+    title: "Partner SDK & Widget",
+    summary: "Unified gateway integration, partnerId attribution, slippage quotes, and embeddable Earn widget.",
+  },
+  {
+    id: "api",
+    group: "Developers",
+    title: "REST & x402 Agent API",
+    summary: "Public exposure JSON and HTTP 402 USDC payment-gated risk graph endpoints.",
+  },
+];
+
+const GROUPS: ChapterMeta["group"][] = [
+  "Core Protocol",
+  "Security & Accounting",
+  "Governance & Legal",
+  "Developers",
+];
+
+function gradeVariant(grade: LetterGrade): "positive" | "warning" | "danger" {
+  if (grade.startsWith("A")) return "positive";
+  if (grade.startsWith("B")) return "warning";
+  return "danger";
+}
+
+interface DocsPortalProps {
+  activeChapter: DocChapterId;
+  onSelectChapter: (id: DocChapterId) => void;
+  network: NetworkMode;
+  vault: LiveVaultState | null;
+  venues: VenueRiskInput[];
+  copiedId: string;
+  onCopy: (text: string) => void;
+  onOpenVaults: () => void;
+  onBackOverview: () => void;
+  onOpenLegal?: (doc: LegalDocId) => void;
+}
+
+export function DocsPortal({
+  activeChapter,
+  onSelectChapter,
+  network,
+  vault,
+  venues,
+  copiedId,
+  onCopy,
+  onOpenVaults,
+  onBackOverview,
+  onOpenLegal,
+}: DocsPortalProps) {
+  const [apiEndpoint, setApiEndpoint] = useState<"exposure" | "challenge" | "paid">(
+    "exposure"
+  );
+  const [apiStatus, setApiStatus] = useState<number | null>(null);
+  const [apiBody, setApiBody] = useState<string>("");
+  const [apiLoading, setApiLoading] = useState<boolean>(false);
+  const [partnerIdInput, setPartnerIdInput] = useState<string>("1042");
+  const cleanPartnerId = partnerIdInput.replace(/[^0-9]/g, "") || "1042";
+
+  const partnerTsSnippet = `import { quoteDeposit, depositWithPartner, getUserPosition } from "@vane-protocol/sdk";
+
+const quote = await quoteDeposit(1_000_0000000n); // $1,000.00 USDC
+const minShares = (quote * 995n) / 1000n;          // 0.50% slippage guard
+await depositWithPartner(walletAddr, 1_000_0000000n, minShares, ${cleanPartnerId});
+const pos = await getUserPosition(walletAddr);    // live cost basis & unrealized P&L`;
+
+  const partnerWidgetSnippet = `<VaneEarnWidget
+  partnerId={${cleanPartnerId}}
+  defaultAmount={1000}
+  theme="dark"
+/>`;
+
+  const currentIdx = CHAPTERS.findIndex((c) => c.id === activeChapter);
+  const currentMeta = CHAPTERS[currentIdx] ?? CHAPTERS[0];
+  const prevChapter = currentIdx > 0 ? CHAPTERS[currentIdx - 1] : null;
+  const nextChapter =
+    currentIdx >= 0 && currentIdx < CHAPTERS.length - 1
+      ? CHAPTERS[currentIdx + 1]
+      : null;
+
+  const explorerContractBase = NETWORK_CONFIG[network].explorerContractBase;
+
+  function selectChapter(id: DocChapterId) {
+    onSelectChapter(id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function runApiTest(
+    endpoint: "exposure" | "challenge" | "paid",
+    path: string,
+    withPayment = false
+  ) {
+    setApiEndpoint(endpoint);
+    setApiLoading(true);
+    try {
+      const headers: Record<string, string> = {};
+      if (withPayment) {
+        headers["X-PAYMENT"] = "stellar-usdc-testnet-proof";
+      }
+      const res = await fetch(path, { headers });
+      const text = await res.text();
+      setApiStatus(res.status);
+      setApiBody(text);
+    } catch (e) {
+      setApiStatus(0);
+      setApiBody(e instanceof Error ? e.message : "Request failed");
+    } finally {
+      setApiLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (activeChapter === "api" && apiStatus === null) {
+      void runApiTest("exposure", "/api/v1/vault/exposure", false);
+    }
+  }, [activeChapter, apiStatus]);
+
+  const cliCommand = `stellar contract invoke --id ${
+    VANE_CONTRACTS.routerId || "<ROUTER_CONTRACT_ID>"
+  } --network testnet -- get_vault_state`;
+
+  const curlExposure = `curl -s http://localhost:5173/api/v1/vault/exposure | jq .`;
+  const tsX402Example = `const challenge = await fetch("/api/v1/agent/risk-graph");
+// HTTP 402 Payment Required -> settle USDC payment on Stellar, then retry:
+const paid = await fetch("/api/v1/agent/risk-graph", {
+  headers: { "X-PAYMENT": "stellar-usdc-testnet-proof" }
+});
+const riskGraph = await paid.json();`;
+
+  return (
+    <main className="animate-panel-enter mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
+      {/* Top Breadcrumb + Quick Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] pb-5">
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 font-mono text-xs text-[var(--muted)]">
+            <BookOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>Docs</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+            <span className="text-[var(--fg)]">{currentMeta.title}</span>
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--fg)] sm:text-3xl">
+            {currentMeta.title}
+          </h1>
+          <p className="text-sm text-[var(--fg-body)]">{currentMeta.summary}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onBackOverview}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Overview
+          </Button>
+          <Button type="button" size="sm" onClick={onOpenVaults}>
+            Open Vaults
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Mobile Chapter Switcher */}
+      <div className="mt-5 flex gap-2 overflow-x-auto pb-2 lg:hidden">
+        {CHAPTERS.map((ch) => {
+          const active = ch.id === activeChapter;
+          return (
+            <button
+              key={ch.id}
+              type="button"
+              onClick={() => selectChapter(ch.id)}
+              className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                active
+                  ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--fg)]"
+                  : "border-[var(--border)] bg-[var(--bg-2)] text-[var(--fg-body)]"
+              }`}
+            >
+              {ch.title}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 12-Col Documentation Workspace */}
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        {/* Left Sticky Sidebar */}
+        <aside className="hidden lg:block lg:col-span-3">
+          <nav
+            aria-label="Documentation chapters"
+            className="space-y-6 lg:sticky lg:top-24"
+          >
+            {GROUPS.map((groupName) => (
+              <div key={groupName}>
+                <div className="px-2.5 text-xs font-semibold text-[var(--muted)]">
+                  {groupName}
+                </div>
+                <ul className="mt-2 space-y-1">
+                  {CHAPTERS.filter((c) => c.group === groupName).map((ch) => {
+                    const active = ch.id === activeChapter;
+                    return (
+                      <li key={ch.id}>
+                        <button
+                          type="button"
+                          onClick={() => selectChapter(ch.id)}
+                          className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-medium transition-[border-color,background-color,color] duration-150 ${
+                            active
+                              ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--fg)]"
+                              : "border-transparent text-[var(--fg-body)] hover:bg-[var(--surface)]/70 hover:text-[var(--fg)]"
+                          }`}
+                        >
+                          <span>{ch.title}</span>
+                          {active && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </nav>
+        </aside>
+
+        {/* Right Content Canvas */}
+        <div key={activeChapter} className="animate-panel-enter space-y-6 lg:col-span-9">
+          {activeChapter === "overview" && (
+            <>
+              <Card>
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">Protocol Architecture</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-5 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
+                  <p>
+                    Vane is a curated single-asset USDC yield router deployed on Stellar Soroban (Protocol 30). Instead of splitting capital manually across lending markets, AMMs, RWA treasuries, and perpetual vaults, depositors hold one vault share token whose exchange rate appreciates as underlying adapters accrue yield.
+                  </p>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                    {[
+                      { step: "01. Deposit", detail: "User deposits USDC into VaneRouter and receives virtual-offset vault shares." },
+                      { step: "02. Buffer", detail: "10% remains liquid in the Idle Buffer for instant 1-ledger redemptions." },
+                      { step: "03. Route", detail: "90% pours through the Supply Queue via Marginal Risk-Adjusted APY." },
+                      { step: "04. Guard", detail: "Rolling Price Anchor (+/-5%) and isolated adapters protect principal." },
+                    ].map((node) => (
+                      <div
+                        key={node.step}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3.5"
+                      >
+                        <div className="font-mono text-xs font-semibold text-[var(--accent)]">
+                          {node.step}
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-body)]">
+                          {node.detail}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">Live Vault Parameters</CardTitle>
+                </CardHeader>
+                <CardContent className="grid grid-cols-2 gap-4 p-5 font-mono text-xs sm:grid-cols-4">
+                  <div>
+                    <div className="text-[var(--muted)]">Total Assets</div>
+                    <div className="mt-1 text-base font-semibold text-[var(--fg)] tabular-nums">
+                      {vault ? formatUsd(vault.totalAssets) : "$3,500.02"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[var(--muted)]">Active Adapters</div>
+                    <div className="mt-1 text-base font-semibold text-[var(--fg)] tabular-nums">
+                      {vault ? vault.adapterCount : 10} venues
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[var(--muted)]">Idle Buffer</div>
+                    <div className="mt-1 text-base font-semibold text-[var(--fg)] tabular-nums">
+                      {vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "10%"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[var(--muted)]">Price Anchor Band</div>
+                    <div className="mt-1 text-base font-semibold text-[var(--accent)] tabular-nums">
+                      +/-5.0% (500 bps)
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {activeChapter === "water-filling" && (
+            <>
+              <Card>
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">Marginal Risk-Adjusted APY Formula</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4 p-5">
+                  <p className="text-sm leading-relaxed text-[var(--fg-body)]">
+                    Large inflows dilute pool yields. Vane models yield dilution and risk tiering simultaneously using an iterative Water-Filling loop in 25 bps allocation slices:
+                  </p>
+                  <div className="rounded-xl border border-[var(--border)] bg-[#0C0A08] p-4 font-mono text-xs text-[#E4F222]">
+                    Marginal_APY(v) = (Base_APY(v) * Tier_Weight(v)) * Pool_TVL(v) / (Pool_TVL(v) + Allocated_Flow(v))
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    {[
+                      { tier: "Tier A (Core)", weight: "1.00x", cap: "15% to 25% cap", desc: "Over-collateralized lending and fiat stablecoin pools." },
+                      { tier: "Tier B (RWA & LP)", weight: "0.85x", cap: "12% cap", desc: "Tokenized T-Bill RWA vaults and governed stable AMMs." },
+                      { tier: "Tier C (Satellite)", weight: "0.65x", cap: "5% to 6% cap", desc: "Perpetual counterparty and orderbook market-making vaults." },
+                    ].map((t) => (
+                      <div key={t.tier} className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3.5">
+                        <div className="flex items-center justify-between font-mono text-xs">
+                          <span className="font-semibold text-[var(--fg)]">{t.tier}</span>
+                          <span className="text-[var(--accent)]">{t.weight}</span>
+                        </div>
+                        <div className="mt-1 font-mono text-[11px] text-[var(--muted)]">{t.cap}</div>
+                        <p className="mt-1.5 text-xs text-[var(--fg-body)]">{t.desc}</p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="overflow-hidden">
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">Live Venue Depth, APY &amp; Hard Caps</CardTitle>
+                </CardHeader>
+                <ScrollArea className="w-full">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="px-4">Protocol</TableHead>
+                        <TableHead>Tier</TableHead>
+                        <TableHead>Base APY</TableHead>
+                        <TableHead>Pool TVL</TableHead>
+                        <TableHead>Hard Cap</TableHead>
+                        <TableHead className="px-4 text-right">Exit Profile</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {venues.map((v) => (
+                        <TableRow key={v.id}>
+                          <TableCell className="px-4">
+                            <div className="flex items-center gap-2 whitespace-nowrap">
+                              <ProtocolLogo src={getVenueLogoPath(v.name)} alt={v.name} size={18} />
+                              <span className="text-xs font-semibold text-[var(--fg)]">{v.name}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">
+                            Tier {v.riskTier === 1 ? "A" : v.riskTier === 2 ? "B" : "C"}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-[var(--positive)] tabular-nums">
+                            {formatApy(v.apyBps)}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs tabular-nums">
+                            {formatCompactUsd(getPoolTvlUsd(v.protocolTag))}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs tabular-nums">
+                            {(v.maxAllocationBps / 100).toFixed(0)}%
+                          </TableCell>
+                          <TableCell className="px-4 text-right font-mono text-xs text-[var(--muted)]">
+                            {v.exitProfile}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <ScrollBar orientation="horizontal" />
+                </ScrollArea>
+              </Card>
+            </>
+          )}
+
+          {activeChapter === "risk-graph" && (
+            <>
+              <Card>
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">Five-Layer Dependency Framework</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4 p-5 text-sm text-[var(--fg-body)]">
+                  <p>
+                    Every yield venue inherits risk from every component in its stack. Vane grades five layers independently from A+ to C and assigns an annualized severe-loss probability (in basis points):
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+                    {[
+                      { layer: "1. Asset", desc: "Reserve backing, issuer auditability, and freeze/clawback flags." },
+                      { layer: "2. Protocol", desc: "Smart contract audit history, formal invariants, and time in production." },
+                      { layer: "3. Collateral", desc: "Over-collateralization ratios, asset quality, and backstop depth." },
+                      { layer: "4. Oracle", desc: "Multi-source median feeds (Reflector, Pyth, RedStone) and staleness bounds." },
+                      { layer: "5. Exit", desc: "Pool utilization vs hard ceiling, AMM depth, and epoch unwind latency." },
+                    ].map((l) => (
+                      <div key={l.layer} className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3">
+                        <div className="font-mono text-xs font-semibold text-[var(--fg)]">{l.layer}</div>
+                        <p className="mt-1 text-xs leading-snug text-[var(--fg-body)]">{l.desc}</p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="overflow-hidden">
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">Complete 10-Protocol Risk Grade Matrix</CardTitle>
+                </CardHeader>
+                <ScrollArea className="w-full">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="px-4">Protocol</TableHead>
+                        <TableHead>Overall</TableHead>
+                        <TableHead>Loss Prob.</TableHead>
+                        <TableHead>Asset / Protocol / Collateral / Oracle / Exit</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {Object.values(RISK_GRAPH_PROFILES).map((p) => (
+                        <TableRow key={p.protocolTag}>
+                          <TableCell className="px-4">
+                            <div className="flex items-center gap-2 whitespace-nowrap">
+                              <ProtocolLogo src={getVenueLogoPath(p.name)} alt={p.name} size={18} />
+                              <span className="text-xs font-semibold text-[var(--fg)]">{p.name}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={gradeVariant(p.grade)}>{p.grade}</Badge>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs tabular-nums">
+                            {(p.lossProbBps / 100).toFixed(2)}%
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-[var(--muted)] whitespace-nowrap">
+                            {p.stack.map((s) => `${s.layer.slice(0, 3)}: ${s.grade}`).join("  |  ")}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <ScrollBar orientation="horizontal" />
+                </ScrollArea>
+              </Card>
+            </>
+          )}
+
+          {activeChapter === "security" && (
+            <>
+              <Card className="overflow-hidden">
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">Four-Role Isolation Matrix</CardTitle>
+                </CardHeader>
+                <ScrollArea className="w-full">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="px-4">Role</TableHead>
+                        <TableHead>Allowed On-Chain Actions</TableHead>
+                        <TableHead className="px-4">Explicitly Prohibited</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {[
+                        {
+                          role: "Owner",
+                          allowed: "set_roles, set_max_price_deviation_bps",
+                          blocked: "Cannot bypass closed-loop adapter receiver checks",
+                        },
+                        {
+                          role: "Curator",
+                          allowed: "add_adapter, set_adapter_caps (max %, max utilization)",
+                          blocked: "Cannot withdraw user funds or mint fee shares arbitrarily",
+                        },
+                        {
+                          role: "Allocator",
+                          allowed: "rebalance between whitelisted adapters within caps",
+                          blocked: "Cannot add adapters, raise caps, or change fee recipient",
+                        },
+                        {
+                          role: "Guardian",
+                          allowed: "emergency_pause, mark_impaired_and_unwind",
+                          blocked: "Cannot deploy idle funds into new strategies",
+                        },
+                      ].map((row) => (
+                        <TableRow key={row.role}>
+                          <TableCell className="px-4 font-mono text-xs font-semibold text-[var(--fg)] whitespace-nowrap">
+                            {row.role}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-[var(--fg-body)]">
+                            {row.allowed}
+                          </TableCell>
+                          <TableCell className="px-4 text-xs text-[var(--muted)]">
+                            {row.blocked}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <ScrollBar orientation="horizontal" />
+                </ScrollArea>
+              </Card>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Card className="p-5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[var(--fg)]">
+                    <ShieldCheck className="h-4 w-4 text-[var(--positive)]" />
+                    Rolling Price Anchor (+/-5%)
+                  </div>
+                  <p className="mt-2 text-xs leading-relaxed text-[var(--fg-body)]">
+                    Every state-changing lifecycle call validates share price against the stored rolling anchor. Deviations above 500 bps or zero-value reads trigger CircuitBreakerTripped and auto-pause the vault.
+                  </p>
+                </Card>
+
+                <Card className="p-5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[var(--fg)]">
+                    <ShieldCheck className="h-4 w-4 text-[var(--positive)]" />
+                    Closed-Loop Adapter Invariants
+                  </div>
+                  <p className="mt-2 text-xs leading-relaxed text-[var(--fg-body)]">
+                    Each adapter locks its withdrawal receiver strictly to VaneRouter, rejects arbitrary external calls, and resets token approvals to zero immediately after execution.
+                  </p>
+                </Card>
+              </div>
+            </>
+          )}
+
+          {activeChapter === "fees" && (
+            <>
+              <Card>
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">High-Water Mark Performance Fee</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
+                      <div className="text-xs text-[var(--muted)]">Deposit Fee</div>
+                      <div className="mt-1 font-mono text-xl font-semibold text-[var(--fg)]">0.00%</div>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
+                      <div className="text-xs text-[var(--muted)]">Withdrawal Fee</div>
+                      <div className="mt-1 font-mono text-xl font-semibold text-[var(--fg)]">0.00%</div>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
+                      <div className="text-xs text-[var(--muted)]">Performance Fee</div>
+                      <div className="mt-1 font-mono text-xl font-semibold text-[var(--accent)]">10.00% above HWM</div>
+                    </div>
+                  </div>
+                  <p className="text-xs leading-relaxed text-[var(--fg-body)]">
+                    When harvest_and_accrue() runs, fee shares are minted strictly on the positive delta between the current share price and the historical High-Water Mark. If the vault experiences a drawdown and later recovers, zero performance fee accrues until share price surpasses the prior peak.
+                  </p>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">Sync vs Async Redemption Lifecycle</CardTitle>
+                </CardHeader>
+                <CardContent className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
+                    <div className="font-mono text-xs font-semibold text-[var(--positive)]">
+                      Instant Sync Exit (&lt;= 10% Buffer)
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-[var(--fg-body)]">
+                      Calling withdraw(user, shares) checks available liquid USDC in the 10% Idle Buffer. If sufficient, shares burn and USDC transfers atomically in the same Stellar ledger.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
+                    <div className="font-mono text-xs font-semibold text-[var(--accent)]">
+                      Async Queue (&gt; 10% Buffer)
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-[var(--fg-body)]">
+                      Larger exits lock shares via request_redeem(user, shares). The router unwinds adapters in Withdraw Queue order and settles USDC cleanly via fulfill_redeem(user).
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {activeChapter === "contracts" && (
+            <>
+              <Card className="overflow-hidden">
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">VaneRouter Soroban ABI (Protocol 30)</CardTitle>
+                </CardHeader>
+                <ScrollArea className="w-full">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="px-4">Function</TableHead>
+                        <TableHead>Parameters</TableHead>
+                        <TableHead>Returns</TableHead>
+                        <TableHead className="px-4">Access</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {[
+                        { fn: "deposit", params: "user: Address, amount: i128", ret: "Result<i128, RouterError>", auth: "User" },
+                        { fn: "withdraw", params: "user: Address, shares: i128", ret: "Result<i128, RouterError>", auth: "User" },
+                        { fn: "transfer", params: "from: Address, to: Address, amount: i128", ret: "Result<(), RouterError>", auth: "SEP-41 Holder" },
+                        { fn: "approve", params: "from: Address, spender: Address, amount: i128, exp: u32", ret: "Result<(), RouterError>", auth: "SEP-41 Holder" },
+                        { fn: "transfer_from", params: "spender: Address, from: Address, to: Address, amount: i128", ret: "Result<(), RouterError>", auth: "SEP-41 Spender" },
+                        { fn: "request_redeem", params: "user: Address, shares: i128", ret: "Result<i128, RouterError>", auth: "User" },
+                        { fn: "cancel_redeem", params: "user: Address", ret: "Result<i128, RouterError>", auth: "User" },
+                        { fn: "fulfill_redeem", params: "user: Address", ret: "Result<i128, RouterError>", auth: "Allocator" },
+                        { fn: "submit_cap_increase", params: "adapter, max_bps, max_cap, status", ret: "Result<u64, RouterError>", auth: "Curator" },
+                        { fn: "accept_cap_increase", params: "adapter: Address", ret: "Result<(), RouterError>", auth: "Permissionless" },
+                        { fn: "revoke_pending_cap", params: "adapter: Address", ret: "Result<(), RouterError>", auth: "Guardian" },
+                        { fn: "set_profit_unlock_period", params: "seconds: u64", ret: "Result<(), RouterError>", auth: "Curator" },
+                        { fn: "check_price_anchor", params: "-", ret: "Result<bool, RouterError>", auth: "Permissionless" },
+                        { fn: "get_vault_state", params: "-", ret: "Result<VaultState, RouterError>", auth: "Read-only" },
+                      ].map((row) => (
+                        <TableRow key={row.fn}>
+                          <TableCell className="px-4 font-mono text-xs font-semibold text-[var(--accent)] whitespace-nowrap">
+                            {row.fn}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-[var(--fg-body)]">
+                            {row.params}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-[var(--muted)] whitespace-nowrap">
+                            {row.ret}
+                          </TableCell>
+                          <TableCell className="px-4 font-mono text-xs text-[var(--fg)] whitespace-nowrap">
+                            {row.auth}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <ScrollBar orientation="horizontal" />
+                </ScrollArea>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-row items-center justify-between border-b border-[var(--border)] pb-3">
+                  <CardTitle className="text-sm">Stellar CLI Verification Command</CardTitle>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onCopy(cliCommand)}
+                    className="h-7 font-mono text-xs"
+                  >
+                    {copiedId === cliCommand ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[var(--positive)]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy CLI
+                      </>
+                    )}
+                  </Button>
+                </CardHeader>
+                <CardContent className="p-4">
+                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
+                    {cliCommand}
+                  </pre>
+
+                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {[
+                      { name: "Vane Router Vault", id: VANE_CONTRACTS.routerId },
+                      { name: "Blend FixedV2 Adapter", id: VANE_CONTRACTS.adapters.blend },
+                      { name: "DeFindex Vault Adapter", id: VANE_CONTRACTS.adapters.defindex },
+                      { name: "Spectra RWA Adapter", id: VANE_CONTRACTS.adapters.spectra },
+                      { name: "Curve Stable Adapter", id: VANE_CONTRACTS.adapters.curve },
+                      { name: "Templar Precept Adapter", id: VANE_CONTRACTS.adapters.templar },
+                      { name: "XOXNO Lending Adapter", id: VANE_CONTRACTS.adapters.xoxno },
+                      { name: "Aquarius LP Adapter", id: VANE_CONTRACTS.adapters.aquarius },
+                      { name: "Soroswap LP Adapter", id: VANE_CONTRACTS.adapters.soroswap },
+                      { name: "Zenex Perps Adapter", id: VANE_CONTRACTS.adapters.zenex },
+                      { name: "AXIS Orderbook Adapter", id: VANE_CONTRACTS.adapters.axis },
+                    ].map((c) => (
+                      <div
+                        key={c.name}
+                        className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-2)] px-3 py-2 text-xs"
+                      >
+                        <span className="font-medium text-[var(--fg)]">{c.name}</span>
+                        {c.id ? (
+                          <a
+                            href={`${explorerContractBase}${c.id}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-mono text-[var(--accent)] hover:underline"
+                          >
+                            {shortAddr(c.id)}
+                            <ArrowUpRight className="h-3 w-3" />
+                          </a>
+                        ) : (
+                          <span className="font-mono text-[var(--muted)]">Not set</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {activeChapter === "api" && (
+            <>
+              <Card>
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">Public &amp; x402 Agent Endpoints</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4 p-5">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
+                      <div className="font-mono text-xs text-[var(--positive)]">HTTP 200 (Free)</div>
+                      <div className="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">
+                        GET /api/v1/vault/exposure
+                      </div>
+                      <p className="mt-1.5 text-xs text-[var(--fg-body)]">
+                        Returns real-time vault TVL, share price, idle buffer, and per-venue collateral weights and caps.
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
+                      <div className="font-mono text-xs text-[var(--accent)]">HTTP 402 (x402 USDC)</div>
+                      <div className="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">
+                        GET /api/v1/agent/risk-graph
+                      </div>
+                      <p className="mt-1.5 text-xs text-[var(--fg-body)]">
+                        Returns full A-F 5-layer dependency stacks, loss probabilities, and contagion arrays when accompanied by X-PAYMENT proof.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                      <span className="font-mono">cURL Example</span>
+                      <button
+                        type="button"
+                        onClick={() => onCopy(curlExposure)}
+                        className="font-mono text-[var(--accent)] hover:underline"
+                      >
+                        {copiedId === curlExposure ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
+                      {curlExposure}
+                    </pre>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                      <span className="font-mono">TypeScript x402 Client</span>
+                      <button
+                        type="button"
+                        onClick={() => onCopy(tsX402Example)}
+                        className="font-mono text-[var(--accent)] hover:underline"
+                      >
+                        {copiedId === tsX402Example ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
+                      {tsX402Example}
+                    </pre>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                  <div className="flex items-center gap-2">
+                    <Terminal className="h-4 w-4 text-[var(--accent)]" />
+                    <CardTitle className="text-sm">Live Endpoint Tester</CardTitle>
+                  </div>
+                  {apiStatus !== null && (
+                    <Badge
+                      variant={
+                        apiStatus === 200
+                          ? "positive"
+                          : apiStatus === 402
+                            ? "warning"
+                            : "danger"
+                      }
+                    >
+                      HTTP {apiStatus}
+                    </Badge>
+                  )}
+                </CardHeader>
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={apiEndpoint === "exposure" ? "accent" : "outline"}
+                      disabled={apiLoading}
+                      onClick={() =>
+                        void runApiTest("exposure", "/api/v1/vault/exposure", false)
+                      }
+                      className="font-mono text-xs"
+                    >
+                      Free Exposure
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={apiEndpoint === "challenge" ? "accent" : "outline"}
+                      disabled={apiLoading}
+                      onClick={() =>
+                        void runApiTest("challenge", "/api/v1/agent/risk-graph", false)
+                      }
+                      className="font-mono text-xs"
+                    >
+                      x402 Challenge (402)
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={apiEndpoint === "paid" ? "default" : "outline"}
+                      disabled={apiLoading}
+                      onClick={() =>
+                        void runApiTest("paid", "/api/v1/agent/risk-graph", true)
+                      }
+                      className="font-mono text-xs"
+                    >
+                      x402 Paid (200)
+                    </Button>
+                  </div>
+
+                  <pre className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
+                    {apiBody || "Loading live endpoint response..."}
+                  </pre>
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {/* CHAPTER: TIERING METHODOLOGY */}
+          {activeChapter === "tiering" && (
+            <>
+              <Card>
+                <CardHeader className="border-b border-[var(--border)]">
+                  <CardTitle className="text-base">
+                    Quantitative 100-Point Venue Scoring Rubric
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Dimension</TableHead>
+                        <TableHead className="text-right">Max Weight</TableHead>
+                        <TableHead>Evaluation Criteria</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {[
+                        {
+                          dim: "1. Smart Contract Maturity & Audits",
+                          pts: "30 pts",
+                          desc: "Independent security audits, time-in-production without exploits, formal invariants, and open-source Soroban verification.",
+                        },
+                        {
+                          dim: "2. Collateral & Backstop Solvency",
+                          pts: "25 pts",
+                          desc: "Over-collateralization ratios, first-loss insurance backstops (>=15% for Tier 1), and bad-debt socialization mechanics.",
+                        },
+                        {
+                          dim: "3. Liquidity Depth & Exit Velocity",
+                          pts: "20 pts",
+                          desc: "Available borrowable/swappable USDC depth, historical utilization spikes, and zero-lockup instant unwind capacity.",
+                        },
+                        {
+                          dim: "4. Oracle & Pricing Integrity",
+                          pts: "15 pts",
+                          desc: "Multi-source median feeds (Reflector, Pyth, RedStone), freshness bounds, and resistance to single-pool price manipulation.",
+                        },
+                        {
+                          dim: "5. Governance & Admin Key Hygiene",
+                          pts: "10 pts",
+                          desc: "Multisig/timelock controls on parameter changes, absence of unilateral fund-drain admin keys, and pause transparency.",
+                        },
+                      ].map((row) => (
+                        <TableRow key={row.dim}>
+                          <TableCell className="font-medium text-[var(--fg)]">{row.dim}</TableCell>
+                          <TableCell className="text-right font-mono text-[var(--accent)]">
+                            {row.pts}
+                          </TableCell>
+                          <TableCell className="text-xs text-[var(--fg-body)]">{row.desc}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="border-b border-[var(--border)]">
+                  <CardTitle className="text-base">
+                    Tier Thresholds, Weights & Hard Caps
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Tier</TableHead>
+                        <TableHead className="text-right">Score Band</TableHead>
+                        <TableHead className="text-right">APY Weight</TableHead>
+                        <TableHead className="text-right">Venue Cap</TableHead>
+                        <TableHead className="text-right">Max Util</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      <TableRow>
+                        <TableCell className="font-semibold text-[var(--fg)]">Tier 1 (Core)</TableCell>
+                        <TableCell className="text-right font-mono">85 - 100</TableCell>
+                        <TableCell className="text-right font-mono text-[var(--accent)]">100%</TableCell>
+                        <TableCell className="text-right font-mono">15% - 25%</TableCell>
+                        <TableCell className="text-right font-mono">90.0%</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell className="font-semibold text-[var(--fg)]">Tier 2 (Satellite)</TableCell>
+                        <TableCell className="text-right font-mono">70 - 84</TableCell>
+                        <TableCell className="text-right font-mono">85%</TableCell>
+                        <TableCell className="text-right font-mono">10% - 12%</TableCell>
+                        <TableCell className="text-right font-mono">85.0%</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell className="font-semibold text-[var(--fg)]">Tier 3 (Opportunistic)</TableCell>
+                        <TableCell className="text-right font-mono">55 - 69</TableCell>
+                        <TableCell className="text-right font-mono">70%</TableCell>
+                        <TableCell className="text-right font-mono">5% - 6%</TableCell>
+                        <TableCell className="text-right font-mono">80.0%</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell className="font-semibold text-[#F87171]">Rejected / Impaired</TableCell>
+                        <TableCell className="text-right font-mono">&lt; 55</TableCell>
+                        <TableCell className="text-right font-mono">0%</TableCell>
+                        <TableCell className="text-right font-mono">0%</TableCell>
+                        <TableCell className="text-right font-mono">Unwind</TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="space-y-3 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
+                  <div className="font-semibold text-[var(--fg)]">
+                    Automatic Downgrade & Offboarding Triggers
+                  </div>
+                  <p>
+                    Tier assignments are not static. If any venue's utilization breaches its hard ceiling
+                    (90% Tier 1, 85% Tier 2, 80% Tier 3), new inflows are halted on-chain immediately. If an
+                    oracle anomaly, backstop drawdown, or smart-contract incident occurs, the Guardian sets
+                    the adapter to <span className="font-mono text-[var(--fg)]">Impaired</span> and triggers{" "}
+                    <span className="font-mono text-[var(--fg)]">emergency_unwind</span> with zero delay.
+                  </p>
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {/* CHAPTER: PROTOCOL SELECTION ANALYSIS */}
+          {activeChapter === "protocol-selection" && (
+            <>
+              <Card>
+                <CardHeader className="border-b border-[var(--border)]">
+                  <CardTitle className="text-base">
+                    5-Gate Onboarding Framework
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
+                  {[
+                    {
+                      gate: "Gate 1 · Closed-Loop Adapter",
+                      text: "Adapter must only accept deposits from and return funds to VaneRouter. Arbitrary external calls are forbidden.",
+                    },
+                    {
+                      gate: "Gate 2 · Real USDC Yield Source",
+                      text: "Yield must derive from verifiable borrower interest, swap fees, or RWA Treasury carry, never inflationary token emissions alone.",
+                    },
+                    {
+                      gate: "Gate 3 · Backstop & Solvency",
+                      text: "Venue must maintain isolated pool accounting or explicit first-loss backstop reserves against bad debt.",
+                    },
+                    {
+                      gate: "Gate 4 · Oracle Freshness",
+                      text: "Pricing must rely on decentralized median feeds (Reflector/Pyth/RedStone) or manipulation-resistant EMA invariants.",
+                    },
+                    {
+                      gate: "Gate 5 · Exit Latency & Slippage",
+                      text: "Position must unwind cleanly into USDC within the router's 0.50% rebalance NAV-loss guard.",
+                    },
+                  ].map((g) => (
+                    <div
+                      key={g.gate}
+                      className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4"
+                    >
+                      <div className="font-mono text-xs font-semibold text-[var(--accent)]">
+                        {g.gate}
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-body)]">
+                        {g.text}
+                      </p>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="border-b border-[var(--border)]">
+                  <CardTitle className="text-base">
+                    Due-Diligence Rationale Across All 10 Stellar Venues
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Protocol</TableHead>
+                        <TableHead>Tier</TableHead>
+                        <TableHead className="text-right">Cap</TableHead>
+                        <TableHead>Yield Source & Selection Reason</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {[
+                        {
+                          tag: "blend",
+                          name: "Blend FixedV2",
+                          tier: "Tier 1",
+                          cap: "25%",
+                          reason: "Isolated lending pools backed by an 18.5% BLND backstop module and Reflector feeds; primary core anchor.",
+                        },
+                        {
+                          tag: "templar",
+                          name: "Templar Precept",
+                          tier: "Tier 1",
+                          cap: "20%",
+                          reason: "Institutional isolated lending with dual Pyth + Reflector oracle checks and 19.0% backstop coverage.",
+                        },
+                        {
+                          tag: "curve",
+                          name: "Curve Stable",
+                          tier: "Tier 1",
+                          cap: "20%",
+                          reason: "Deepest fiat-pegged stablecoin invariant pool (USDC/EURC/USDT0) with zero volatile collateral exposure.",
+                        },
+                        {
+                          tag: "xoxno",
+                          name: "XOXNO Lending",
+                          tier: "Tier 1",
+                          cap: "15%",
+                          reason: "Shared-liquidity lending hub with 17.5% backstop and freshness-checked Reflector + RedStone feeds.",
+                        },
+                        {
+                          tag: "defindex",
+                          name: "DeFindex",
+                          tier: "Tier 1",
+                          cap: "15%",
+                          reason: "Automated Soroban strategy vault compounding underlying Blend V2 returns with 24.0% backstop reserve.",
+                        },
+                        {
+                          tag: "spectra",
+                          name: "Spectra RWA",
+                          tier: "Tier 2",
+                          cap: "12%",
+                          reason: "Fixed-rate tokenized US Treasury carry; capped at 12% due to maturity/redemption window constraints.",
+                        },
+                        {
+                          tag: "soroswap",
+                          name: "Soroswap LP",
+                          tier: "Tier 2",
+                          cap: "12%",
+                          reason: "Leading Stellar AMM stablecoin swap fees; capped at 12% to bound divergence and pool skew risk.",
+                        },
+                        {
+                          tag: "aquarius",
+                          name: "Aquarius LP",
+                          tier: "Tier 2",
+                          cap: "12%",
+                          reason: "High-throughput Stellar AMM liquidity fees; 12% cap mitigates incentive-driven TVL volatility.",
+                        },
+                        {
+                          tag: "zenex",
+                          name: "Zenex Perps",
+                          tier: "Tier 3",
+                          cap: "6%",
+                          reason: "Perpetual funding & trader-loss LP yield; strictly capped at 6% due to counterparty PnL variance.",
+                        },
+                        {
+                          tag: "axis",
+                          name: "AXIS Orderbook",
+                          tier: "Tier 3",
+                          cap: "5%",
+                          reason: "Central limit orderbook market-making spreads; capped at 5% to contain inventory and spread risk.",
+                        },
+                      ].map((p) => (
+                        <TableRow key={p.tag}>
+                          <TableCell className="whitespace-nowrap font-medium text-[var(--fg)]">
+                            <div className="flex items-center gap-2">
+                              <ProtocolLogo
+                                src={getVenueLogoPath(p.tag)}
+                                alt={p.name}
+                                size={20}
+                              />
+                              <span>{p.name}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap font-mono text-xs">
+                            {p.tier}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs text-[var(--accent)]">
+                            {p.cap}
+                          </TableCell>
+                          <TableCell className="text-xs leading-relaxed text-[var(--fg-body)]">
+                            {p.reason}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {/* CHAPTER: GOVERNANCE & LEGAL BASIS */}
+          {activeChapter === "governance-legal" && (
+            <>
+              <Card>
+                <CardHeader className="border-b border-[var(--border)]">
+                  <CardTitle className="text-base">
+                    Role Isolation & On-Chain Exploit Hardening
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
+                  <p>
+                    Vane separates operational authority across four distinct on-chain roles so no single
+                    compromised key can drain depositor principal or bypass risk limits:
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {[
+                      {
+                        title: "Owner (2-Step Transfer)",
+                        body: "Manages non-custodial role assignments via propose_owner -> accept_owner and timelock increases. Timelock reductions require waiting the full current delay.",
+                      },
+                      {
+                        title: "Curator (Asymmetric Timelock)",
+                        body: "Can reduce venue caps immediately in 0 seconds, while cap hikes or reactivating Impaired adapters must wait the 24h timelock.",
+                      },
+                      {
+                        title: "Allocator (0.50% Slippage Guard)",
+                        body: "Rebalances strictly between whitelisted active adapters. Every rebalance enforces total_assets_after >= 99.50% of total_assets_before.",
+                      },
+                      {
+                        title: "Guardian (Instant Circuit Breaker)",
+                        body: "Can pause deposits, revoke pending cap or timelock proposals, and mark any adapter Impaired with immediate emergency_unwind.",
+                      },
+                    ].map((item) => (
+                      <div
+                        key={item.title}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4"
+                      >
+                        <div className="font-semibold text-[var(--fg)]">{item.title}</div>
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--fg-body)]">
+                          {item.body}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="border-b border-[var(--border)]">
+                  <CardTitle className="text-base">
+                    Protocol Hardening Invariants
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2.5 p-5 text-xs leading-relaxed text-[var(--fg-body)]">
+                  <div>
+                    <span className="font-mono font-semibold text-[var(--fg)]">TrackedIdleAssets:</span>{" "}
+                    Internal idle ledger decouples NAV from raw token balance so unsolicited direct token
+                    donations cannot inflate share price or grief the Rolling Price Anchor.
+                  </div>
+                  <div>
+                    <span className="font-mono font-semibold text-[var(--fg)]">ReentrancyLock:</span>{" "}
+                    Explicit non-reentrant guard across deposit, withdraw, rebalance, fulfill_redeem, and
+                    mark_impaired_and_unwind.
+                  </div>
+                  <div>
+                    <span className="font-mono font-semibold text-[var(--fg)]">Auto Price Anchor (+/-5%):</span>{" "}
+                    Automatically verified inside deposit and rebalance before any shares are minted or capital
+                    is moved.
+                  </div>
+                  <div>
+                    <span className="font-mono font-semibold text-[var(--fg)]">Linear Profit Unlocking (6h):</span>{" "}
+                    Realized yield streams linearly into share price over 6 hours to neutralize harvest
+                    sandwich attacks.
+                  </div>
+                </CardContent>
+              </Card>
+
+              {onOpenLegal && (
+                <Card>
+                  <CardHeader className="border-b border-[var(--border)]">
+                    <CardTitle className="text-base">Legal Agreements & Disclosures</CardTitle>
+                  </CardHeader>
+                  <CardContent className="flex flex-wrap gap-2.5 p-5">
+                    <Button variant="outline" size="sm" onClick={() => onOpenLegal("terms")}>
+                      Terms of Use
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => onOpenLegal("risk")}>
+                      Risk Disclosure
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => onOpenLegal("privacy")}>
+                      Privacy & Cookies
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
+            </>
+          )}
+
+          {/* CHAPTER: PARTNER SDK & WIDGET */}
+          {activeChapter === "sdk-widget" && (
+            <>
+              <Card>
+                <CardHeader className="border-b border-[var(--border)]">
+                  <CardTitle className="text-base">
+                    Partner Gateway, Slippage Quotes &amp; On-Chain Attribution
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
+                  <p>
+                    Wallets, neobanks, and Stellar applications can embed Vane USDC yield using the unified
+                    gateway entrypoints on <span className="font-mono text-[var(--fg)]">VaneRouter</span>.
+                    Every partner call enforces explicit slippage protection and records cumulative attributed
+                    volume on-chain by <span className="font-mono text-[var(--fg)]">partner_id</span>.
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {[
+                      {
+                        fn: "deposit_with_partner(user, amount, min_shares_out, partner_id)",
+                        desc: "Mints vUSDC with slippage protection and increments persistent PartnerVolume(partner_id).",
+                      },
+                      {
+                        fn: "withdraw_min(user, shares, min_assets_out, partner_id)",
+                        desc: "Burns vUSDC and returns USDC only if redeemed assets meet or exceed min_assets_out.",
+                      },
+                      {
+                        fn: "partner_volume(partner_id) -> i128",
+                        desc: "Public read-only getter returning total USDC stroops deposited via a partner ID.",
+                      },
+                      {
+                        fn: "get_user_position(user) -> UserPosition",
+                        desc: "Returns shares, pending redeems, on-chain cost basis, current value, and unrealized P&L.",
+                      },
+                    ].map((item) => (
+                      <div
+                        key={item.fn}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4"
+                      >
+                        <div className="font-mono text-xs font-semibold text-[var(--fg)]">
+                          {item.fn}
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-body)]">
+                          {item.desc}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                  <CardTitle className="text-base">Interactive Partner Snippet Generator</CardTitle>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="vane-partner-id"
+                      className="font-mono text-xs text-[var(--muted)]"
+                    >
+                      partnerId
+                    </label>
+                    <input
+                      id="vane-partner-id"
+                      type="text"
+                      value={partnerIdInput}
+                      onChange={(e) => setPartnerIdInput(e.target.value)}
+                      className="h-8 w-24 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 font-mono text-xs text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4 p-5">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                      <span className="font-mono">TypeScript SDK (5-line Integration)</span>
+                      <button
+                        type="button"
+                        onClick={() => onCopy(partnerTsSnippet)}
+                        className="font-mono text-[var(--accent)] hover:underline"
+                      >
+                        {copiedId === partnerTsSnippet ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3.5 font-mono text-xs text-[#E5E2DC]">
+                      {partnerTsSnippet}
+                    </pre>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                      <span className="font-mono">Embeddable React Widget</span>
+                      <button
+                        type="button"
+                        onClick={() => onCopy(partnerWidgetSnippet)}
+                        className="font-mono text-[var(--accent)] hover:underline"
+                      >
+                        {copiedId === partnerWidgetSnippet ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3.5 font-mono text-xs text-[#E5E2DC]">
+                      {partnerWidgetSnippet}
+                    </pre>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="border-b border-[var(--border)]">
+                  <CardTitle className="text-base">Live Embed Widget Preview</CardTitle>
+                </CardHeader>
+                <CardContent className="flex justify-center p-6">
+                  <div className="w-full max-w-[380px] rounded-2xl border border-[#2A2622] bg-[#141210] p-5 text-[#F4F2F0]">
+                    <div className="flex items-center justify-between border-b border-[#2A2622] pb-3.5">
+                      <div className="flex items-center gap-2.5">
+                        <ProtocolLogo src={PROTOCOL_LOGOS.usdc} alt="USDC" size={26} />
+                        <div>
+                          <div className="text-sm font-semibold">Earn USDC with Vane</div>
+                          <div className="font-mono text-[11px] text-[#8F8A83]">
+                            Partner #{cleanPartnerId} · vUSDC
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono">
+                        <div className="text-sm font-semibold text-[#E4F222]">7.42%</div>
+                        <div className="text-[10px] text-[#8F8A83]">Net APY</div>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 rounded-xl border border-[#2A2622] bg-[#0C0A08] p-3.5">
+                      <div className="flex items-center justify-between text-[11px] text-[#8F8A83]">
+                        <span>Deposit Amount</span>
+                        <span className="font-mono">0.50% max slippage</span>
+                      </div>
+                      <div className="mt-1.5 flex items-baseline justify-between font-mono">
+                        <span className="text-xl font-semibold text-[#F4F2F0]">1,000.00</span>
+                        <span className="text-xs text-[#B3AEA7]">USDC</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onOpenVaults}
+                      className="mt-4 w-full rounded-xl bg-[#E4F222] py-2.5 text-center text-xs font-semibold text-[#0C0A08] transition-opacity hover:opacity-90"
+                    >
+                      Deposit USDC
+                    </button>
+                  </div>
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {/* Bottom Prev / Next Chapter Navigation */}
+          <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-6 sm:grid-cols-2">
+            {prevChapter ? (
+              <button
+                type="button"
+                onClick={() => selectChapter(prevChapter.id)}
+                className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-[border-color,transform] duration-150 hover:border-[var(--border-strong)] active:scale-[0.99]"
+              >
+                <div>
+                  <div className="font-mono text-[11px] text-[var(--muted)]">Previous</div>
+                  <div className="mt-0.5 text-sm font-semibold text-[var(--fg)]">
+                    {prevChapter.title}
+                  </div>
+                </div>
+                <ArrowLeft className="h-4 w-4 text-[var(--muted)]" />
+              </button>
+            ) : (
+              <div />
+            )}
+
+            {nextChapter && (
+              <button
+                type="button"
+                onClick={() => selectChapter(nextChapter.id)}
+                className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-[border-color,transform] duration-150 hover:border-[var(--accent)] active:scale-[0.99]"
+              >
+                <div>
+                  <div className="font-mono text-[11px] text-[var(--muted)]">Next</div>
+                  <div className="mt-0.5 text-sm font-semibold text-[var(--fg)]">
+                    {nextChapter.title}
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-[var(--accent)]" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}

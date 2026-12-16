@@ -1,0 +1,13 @@
+name = "vane-keeper"
+main = "src/worker.ts"
+compatibility_date = "2025-01-29"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[vars]
+STELLAR_RPC_URL = "https://soroban-testnet.stellar.org"
+STELLAR_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015"
+DRY_RUN = "true"
+MIN_REBALANCE_USD = "25"
+MAX_ANCHOR_WARN_BPS = "350"
