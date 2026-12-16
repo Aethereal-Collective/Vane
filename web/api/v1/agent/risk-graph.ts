@@ -1,4 +1,4 @@
-import { buildRiskGraphResponse } from "../../../src/lib/apiHandlers";
+import { buildRiskGraphResponse } from "../../../src/lib/apiHandlers.js";
 
 export function GET(request: Request): Response {
   const paymentHeader = request.headers.get("x-payment");

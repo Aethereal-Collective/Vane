@@ -1,4 +1,4 @@
-import { RISK_GRAPH_PROFILES } from "./riskGraph";
+import { RISK_GRAPH_PROFILES } from "./riskGraph.js";
 
 export function buildExposureResponse(env: Record<string, string | undefined> = {}) {
   const routerId =

@@ -1,4 +1,4 @@
-import { buildExposureResponse } from "../../../src/lib/apiHandlers";
+import { buildExposureResponse } from "../../../src/lib/apiHandlers.js";
 
 export function GET(): Response {
   const out = buildExposureResponse(
