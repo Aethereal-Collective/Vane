@@ -31,7 +31,7 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 
 - **Four-Role Separation & 2-Step Ownership:** `Owner`, `Curator`, `Allocator`, and `Guardian` permissions are strictly separated on-chain, with `propose_owner` / `accept_owner`.
 - **Protocol 30 Native Safeguards:** `CAP-84` `MuxedAddress` (`W...`) sub-account attribution (`deposit_muxed`, `transfer`) and `CAP-87` NIST FIPS-204 `ML-DSA-65` post-quantum Guardian kill-switch (`pq_emergency_pause`, `pq_force_mark_impaired`).
-- **On-Chain Risk Guardrails:** Relative caps (`max_allocation_bps`), absolute caps (`max_absolute_cap`), utilization ceilings (`max_util_bps`), rebalance NAV slippage guard (`max_rebalance_slippage_bps`), and `remove_adapter` lifecycle cleanup.
+- **On-Chain Risk Guardrails:** Hard `90%` utilization ceiling (`MAX_UTIL_HARD_CAP_BPS = 9_000`) enforced on-chain, relative caps (`max_allocation_bps`), absolute caps (`max_absolute_cap`), read-only reentrancy guard on NAV views (`share_price`, `total_assets`, `preview_*`), rebalance NAV slippage guard (`max_rebalance_slippage_bps`), and `remove_adapter` lifecycle cleanup.
 - **Asymmetric Timelock & Anti-Sandwich:** `24h` timelock for cap hikes, fee increases, timelock reductions, and un-impairment; `0s` instant cuts, Guardian `force_mark_impaired`, `VIRTUAL_OFFSET = 1_000_000`, `TrackedIdleAssets`, and weighted linear `ProfitUnlockPeriod` (`6h`).
 - **High-Water Mark (HWM) Fees:** 0% deposit/withdraw fees, 0% management fee, and a 10% performance fee strictly above the historical High-Water Mark (70% Curator / 30% Protocol Treasury).
 
@@ -55,7 +55,7 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 
 ## Repository Structure
 
-- `contracts/vane-router/`: Core curated yield router vault (`soroban-sdk 30.0.0`, 63 unit/E2E/audit/CAP-84/CAP-87 tests).
+- `contracts/vane-router/`: Core curated yield router vault (`soroban-sdk 30.0.0`, 67 unit/E2E/audit/CAP-84/CAP-87 tests).
 - `contracts/vane-adapter-blend/`: Live Blend V2 protocol CPI adapter (`b_rate` `1e12` accounting, on-chain `BlendReserveData` utilization/backstop/APY derivation, `BLND` reward sweep, 4 tests).
 - `contracts/vane-adapter/`: Standardized SEP-41 testnet sandbox yield venue adapter.
 - `packages/sdk/`: `@vane/sdk` TypeScript SDK and embeddable Partner Widget builder.
@@ -68,7 +68,7 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 ## Quick Start
 
 ```bash
-# 1. Smart contracts (67 Rust tests)
+# 1. Smart contracts (71 Rust tests)
 cd contracts && cargo test && stellar contract build
 
 # 2. Frontend

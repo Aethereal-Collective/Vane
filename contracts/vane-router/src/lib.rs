@@ -15,6 +15,7 @@ const SCALE: i128 = 10_000_000; // 1e7 Stellar standard precision
 const VIRTUAL_OFFSET: i128 = 1_000_000; // Virtual share/asset offset (0.1 USDC scale, anti-inflation)
 const BPS_DENOM: i128 = 10_000;
 const MAX_PERFORMANCE_FEE_BPS: u32 = 2_000; // Hard-capped at 20%
+const MAX_UTIL_HARD_CAP_BPS: u32 = 9_000; // Absolute 90% utilization ceiling (protects withdrawal liquidity)
 const CURATOR_FEE_SPLIT_BPS: i128 = 7_000; // 70% Curator / 30% Protocol Treasury
 const MAX_ADAPTERS: u32 = 12;
 const MAX_AUTO_ROUTE_HOPS: u32 = 3;
@@ -816,6 +817,18 @@ impl VaneRouter {
         Ok(())
     }
 
+    fn require_not_reentrant(env: &Env) -> Result<(), RouterError> {
+        let locked: bool = env
+            .storage()
+            .instance()
+            .get(&DataKey::ReentrancyLock)
+            .unwrap_or(false);
+        if locked {
+            return Err(RouterError::Reentrancy);
+        }
+        Ok(())
+    }
+
     fn run_nonreentrant<T, F: FnOnce() -> Result<T, RouterError>>(
         env: &Env,
         f: F,
@@ -1520,7 +1533,7 @@ impl VaneRouter {
         let roles = Self::roles(&env)?;
         roles.curator.require_auth();
 
-        if !(1..=3).contains(&risk_tier) || max_util_bps == 0 || max_util_bps > 10_000 {
+        if !(1..=3).contains(&risk_tier) || max_util_bps == 0 || max_util_bps > MAX_UTIL_HARD_CAP_BPS {
             return Err(RouterError::InvalidConfig);
         }
 
@@ -2491,6 +2504,7 @@ impl VaneRouter {
     // --- Read-only getters ---
 
     pub fn total_assets(env: Env) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
         Self::compute_total_assets(&env)
     }
 
@@ -2502,6 +2516,7 @@ impl VaneRouter {
     }
 
     pub fn share_price(env: Env) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
         let ta = Self::effective_total_assets(&env)?;
         let ts = Self::total_shares(env);
         Self::compute_share_price(ta, ts)
@@ -2548,6 +2563,7 @@ impl VaneRouter {
     }
 
     pub fn get_user_position(env: Env, user: Address) -> Result<UserPosition, RouterError> {
+        Self::require_not_reentrant(&env)?;
         let shares = Self::get_shares(&env, &user);
         let pending_redeem_shares = Self::get_pending_redeem(&env, &user);
         let cost_basis_assets = Self::get_cost_basis(&env, &user);
@@ -2857,6 +2873,7 @@ impl VaneRouter {
     }
 
     pub fn get_vault_state(env: Env) -> Result<VaultState, RouterError> {
+        Self::require_not_reentrant(&env)?;
         let total_assets = Self::compute_total_assets(&env)?;
         let effective_assets = Self::effective_total_assets(&env)?;
         let idle_assets = Self::idle_balance(&env)?;
@@ -3278,6 +3295,7 @@ impl VaneRouter {
     }
 
     pub fn preview_deposit(env: Env, assets: i128) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
         if assets <= 0 {
             return Err(RouterError::InvalidAmount);
         }
@@ -3287,6 +3305,7 @@ impl VaneRouter {
     }
 
     pub fn preview_redeem(env: Env, shares: i128) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
         if shares <= 0 {
             return Err(RouterError::InvalidAmount);
         }

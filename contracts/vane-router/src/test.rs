@@ -1310,6 +1310,13 @@ impl ReentrantMockAdapter {
                 .instance()
                 .set(&Symbol::new(&env, "blocked"), &true);
         }
+        let ro_price = router_client.try_share_price();
+        let ro_total = router_client.try_total_assets();
+        if ro_price.is_err() && ro_total.is_err() {
+            env.storage()
+                .instance()
+                .set(&Symbol::new(&env, "ro_blocked"), &true);
+        }
         amount
     }
 
@@ -1346,6 +1353,13 @@ impl ReentrantMockAdapter {
         env.storage()
             .instance()
             .get(&Symbol::new(&env, "blocked"))
+            .unwrap_or(false)
+    }
+
+    pub fn read_only_reentrancy_blocked(env: Env) -> bool {
+        env.storage()
+            .instance()
+            .get(&Symbol::new(&env, "ro_blocked"))
             .unwrap_or(false)
     }
 }
@@ -2418,4 +2432,76 @@ fn test_cap87_forged_ml_dsa_65_signature_panics() {
     let forged_sig = BytesN::from_array(&h.env, &forged);
     h.router
         .pq_emergency_pause(&true, &0u64, &deadline, &forged_sig);
+}
+
+#[test]
+fn test_security_add_adapter_rejects_max_util_above_90_percent() {
+    let h = setup();
+    let new_adapter = Address::generate(&h.env);
+    assert_eq!(
+        h.router.try_add_adapter(&new_adapter, &1u32, &9_001u32),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    assert_eq!(
+        h.router.try_add_adapter(&new_adapter, &1u32, &9_900u32),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    h.router.add_adapter(&new_adapter, &1u32, &9_000u32);
+}
+
+#[test]
+fn test_security_read_only_reentrancy_blocked_on_nav_views() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    let attacker = Address::generate(&h.env);
+    h.token_admin.mint(&user, &200_0000000);
+    h.token_admin.mint(&attacker, &100_0000000);
+
+    let reent_id = h.env.register(ReentrantMockAdapter, ());
+    let reent_client = ReentrantMockAdapterClient::new(&h.env, &reent_id);
+    reent_client.init(&h._asset, &h.router_id, &attacker);
+
+    h.router.add_adapter(&reent_id, &1u32, &9_000u32);
+    h.router
+        .set_adapter_caps(&reent_id, &5_000u32, &500_000_0000000, &AdapterStatus::Active);
+
+    h.router.deposit(&user, &100_0000000);
+    assert!(reent_client.read_only_reentrancy_blocked());
+    // Normal view calls succeed cleanly once lock is released
+    assert!(h.router.share_price() > 0);
+    assert!(h.router.total_assets() > 0);
+}
+
+#[test]
+fn test_security_balancer_style_micro_rounding_cannot_drain_vault() {
+    let h = setup();
+    let lp = Address::generate(&h.env);
+    let attacker = Address::generate(&h.env);
+    let initial_lp = 1_000_0000000i128;
+    let initial_attacker = 50_0000000i128;
+    h.token_admin.mint(&lp, &initial_lp);
+    h.token_admin.mint(&attacker, &initial_attacker);
+
+    h.router.deposit(&lp, &initial_lp);
+    // Accrue non-integer yield so share_price != 1.0000000
+    h.token_admin.mint(&lp, &73_1234567);
+    h.blend.fund_yield(&lp, &73_1234567);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp += 86_400;
+    });
+    h.router.harvest_and_accrue();
+    let price_before = h.router.share_price();
+
+    // Attacker attempts 60 micro deposit/withdraw cycles (1..=60 stroops)
+    for step in 1i128..=60 {
+        let amt = 10 + step;
+        if let Ok(Ok(shares)) = h.router.try_deposit(&attacker, &amt) {
+            if shares > 0 {
+                let _ = h.router.try_withdraw(&attacker, &shares);
+            }
+        }
+    }
+
+    assert!(h.token.balance(&attacker) <= initial_attacker);
+    assert!(h.router.share_price() >= price_before);
 }
