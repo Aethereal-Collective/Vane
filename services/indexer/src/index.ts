@@ -59,12 +59,9 @@ export function computeWeightedApyBps(
   return Math.round(weighted / totalAssetsRaw);
 }
 
-export function isValidPaymentProof(header: string | null, networkMode = "testnet"): boolean {
+export function isValidPaymentProof(header: string | null): boolean {
   if (!header) return false;
-  const trimmed = header.trim();
-  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) return true;
-  if (networkMode === "testnet" && trimmed === "stellar-usdc-testnet-proof") return true;
-  return false;
+  return /^[0-9a-fA-F]{64}$/.test(header.trim());
 }
 
 export async function runIndexerSnapshot(env: IndexerEnv, store: SnapshotStore): Promise<void> {
@@ -218,13 +215,19 @@ export async function handleIndexerRequest(
     const tvl = await store.getVenueTvl();
     const recent = await store.getHistory(0, 1);
     const latest = recent[recent.length - 1];
+    if (!latest) {
+      return Response.json(
+        { error: "No live vault snapshot indexed yet", routerId },
+        { status: 503, headers: CORS_HEADERS }
+      );
+    }
     return Response.json(
       {
         vault: "Vane USDC Vault",
         network: `stellar:${networkMode}`,
         routerId,
-        totalAssetsUsd: latest?.totalAssetsUsd ?? 3500.0,
-        blendedApyBps: latest?.blendedApyBps ?? 0,
+        totalAssetsUsd: latest.totalAssetsUsd,
+        blendedApyBps: latest.blendedApyBps,
         exposures: tvl,
       },
       { headers: CORS_HEADERS }
@@ -233,7 +236,7 @@ export async function handleIndexerRequest(
 
   if (url.pathname === "/api/v1/agent/risk-graph") {
     const proof = request.headers.get("X-PAYMENT");
-    if (!isValidPaymentProof(proof, networkMode)) {
+    if (!isValidPaymentProof(proof)) {
       const challenge = {
         x402Version: 1,
         scheme: "exact",

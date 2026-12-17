@@ -86,7 +86,10 @@ export function VenueRiskTable({
                         <div>
                           <div className="font-semibold text-[var(--fg)]">{venue.name}</div>
                           <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
-                            {venue.protocolTag} / {venue.exitProfile}
+                            {venue.protocolTag === "blend"
+                              ? "Live Blend V2 CPI"
+                              : "Testnet Sandbox"}{" "}
+                            / {venue.exitProfile}
                             {(() => {
                               const tvl = getPoolTvlUsd(venue.protocolTag);
                               return tvl !== null ? ` / ${formatCompactUsd(tvl)} TVL` : "";

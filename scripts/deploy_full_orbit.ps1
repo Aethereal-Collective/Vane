@@ -6,8 +6,10 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $wasmDir = Join-Path $repoRoot "contracts\target\wasm32v1-none\release"
 $routerWasm = Join-Path $wasmDir "vane_router.wasm"
 $adapterWasm = Join-Path $wasmDir "vane_adapter.wasm"
+$blendAdapterWasm = Join-Path $wasmDir "vane_adapter_blend.wasm"
+$liveBlendPoolId = "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF"
 
-if (-not (Test-Path $routerWasm) -or -not (Test-Path $adapterWasm)) {
+if (-not (Test-Path $routerWasm) -or -not (Test-Path $adapterWasm) -or -not (Test-Path $blendAdapterWasm)) {
   throw "WASM artifacts not found in $wasmDir. Run 'stellar contract build' first."
 }
 
@@ -50,9 +52,9 @@ $routerId = (& $stellar contract deploy `
 Remove-Item -Path $rolesFile -ErrorAction SilentlyContinue
 Write-Host "VaneRouter deployed: $routerId"
 
-Write-Host "`n=== 3. Deploying & Configuring 10 Yield Venue Adapters ==="
+Write-Host "`n=== 3. Deploying & Configuring 10 Yield Venue Adapters (Slot #1 = Live Blend V2 CPI) ==="
 $specs = @(
-  @{ env="VITE_ADAPTER_BLEND_ID";    name="Blend FixedV2 Pool";           tag="blend";    tier=1; apy=720;  util=6400; backstop=1850; maxAlloc=2500; maxCap="250000000000"; maxUtil=9000 },
+  @{ env="VITE_ADAPTER_BLEND_ID";    name="Blend FixedV2 Pool";           tag="blend";    tier=1; apy=720;  util=6400; backstop=1850; maxAlloc=2500; maxCap="250000000000"; maxUtil=9900 },
   @{ env="VITE_ADAPTER_DEFINDEX_ID"; name="DeFindex Autocompound Vault";  tag="defindex"; tier=1; apy=580;  util=5100; backstop=2400; maxAlloc=1500; maxCap="150000000000"; maxUtil=9000 },
   @{ env="VITE_ADAPTER_SPECTRA_ID";  name="Spectra Fixed-Rate RWA";       tag="spectra";  tier=2; apy=840;  util=4200; backstop=1500; maxAlloc=1200; maxCap="120000000000"; maxUtil=8500 },
   @{ env="VITE_ADAPTER_CURVE_ID";    name="Curve Stable Pool";            tag="curve";    tier=1; apy=640;  util=4800; backstop=2200; maxAlloc=2000; maxCap="200000000000"; maxUtil=9000 },
@@ -66,20 +68,39 @@ $specs = @(
 
 $deployed = @{}
 foreach ($s in $specs) {
-  $id = (& $stellar contract deploy `
-    --wasm $adapterWasm `
-    --source vane-deployer `
-    --network testnet `
-    -- `
-    --admin $deployer `
-    --router $routerId `
-    --asset $assetId `
-    --name $s.name `
-    --protocol_tag $s.tag `
-    --risk_tier $s.tier `
-    --apy_bps $s.apy `
-    --utilization_bps $s.util `
-    --backstop_bps $s.backstop).Trim()
+  if ($s.tag -eq "blend") {
+    $id = (& $stellar contract deploy `
+      --wasm $blendAdapterWasm `
+      --source vane-deployer `
+      --network testnet `
+      -- `
+      --admin $deployer `
+      --router $routerId `
+      --asset $assetId `
+      --blend_pool $liveBlendPoolId `
+      --reserve_index 0 `
+      --name $s.name `
+      --protocol_tag $s.tag `
+      --risk_tier $s.tier `
+      --apy_bps $s.apy `
+      --utilization_bps $s.util `
+      --backstop_bps $s.backstop).Trim()
+  } else {
+    $id = (& $stellar contract deploy `
+      --wasm $adapterWasm `
+      --source vane-deployer `
+      --network testnet `
+      -- `
+      --admin $deployer `
+      --router $routerId `
+      --asset $assetId `
+      --name $s.name `
+      --protocol_tag $s.tag `
+      --risk_tier $s.tier `
+      --apy_bps $s.apy `
+      --utilization_bps $s.util `
+      --backstop_bps $s.backstop).Trim()
+  }
   $deployed[$s.env] = $id
   & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- add_adapter --adapter $id --risk_tier $s.tier --max_util_bps $s.maxUtil | Out-Null
   & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $id --max_allocation_bps $s.maxAlloc --max_absolute_cap $s.maxCap --status 0 | Out-Null
@@ -119,8 +140,8 @@ foreach ($m in $moves) {
   Write-Host "Rebalanced: $($m.label)"
 }
 
-# Fund small yield reserve on Blend so harvest has real backed yield
-& $stellar contract invoke --id $blendId --source vane-deployer --network testnet -- fund_yield --funder $deployer --amount 100000000 | Out-Null
+# Fund small yield reserve on DeFindex sandbox adapter so harvest has backed sandbox yield alongside live Blend b_rate
+& $stellar contract invoke --id $defindexId --source vane-deployer --network testnet -- fund_yield --funder $deployer --amount 50000000 | Out-Null
 
 Write-Host "`n=== 5. Activating Institutional Safeguards (Timelock + Profit Unlocking + Price Anchor) ==="
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_profit_unlock_period --seconds 21600 | Out-Null

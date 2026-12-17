@@ -3,15 +3,54 @@ import { GET as getRiskGraph } from "../../../api/v1/agent/risk-graph";
 import { handleRiskGraphRequest } from "../apiHandlers";
 
 const VALID_TX_HASH = "a".repeat(64);
+const PAY_TO = "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
+
+function makeExposurePayload() {
+  return {
+    status: 200 as const,
+    body: {
+      vault: "Vane USDC Vault",
+      network: "stellar:testnet",
+      routerId: "CCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276MQC",
+      latestLedger: 6265001,
+      protocolVersion: 30,
+      paused: false,
+      totalAssetsUsd: 3500,
+      idleAssetsUsd: 350,
+      idleBufferPct: 10,
+      sharePrice: 1,
+      highWaterMark: 1,
+      blendedApyBps: 683,
+      exposures: [
+        {
+          protocol: "Blend FixedV2 Pool",
+          tag: "blend",
+          executionMode: "live-cpi" as const,
+          tier: "TIER A" as const,
+          grade: "A-",
+          status: "Active",
+          apyBps: 720,
+          utilizationBps: 9766,
+          backstopBps: 458,
+          allocationPct: 25,
+          capPct: 25,
+          realAssetsUsd: 900,
+          poolTvlUsd: 20_000_000,
+          adapterId: "CD3ULDMBUDKXQLSRXPI3HJVAX576DCYZD4HNWCZKU7ZBR2Y3BJPQBJLQ",
+        },
+      ],
+    },
+  };
+}
 
 describe("Vane Live x402 & Horizon Verification Handlers", () => {
   it("returns HTTP 402 without X-PAYMENT header", async () => {
     const res = await handleRiskGraphRequest(null);
     expect(res.status).toBe(402);
     expect(res.headers["X-Payment-Required"]).toBeTruthy();
-    const body = res.body as { x402Version: number; asset: string };
+    const body = res.body as { x402Version: number; payTo: string };
     expect(body.x402Version).toBe(1);
-    expect(body.asset).toBe("USDC");
+    expect(body.payTo).toBe(PAY_TO);
 
     const vercelRes = await getRiskGraph(
       new Request("https://vane.aethereal.top/api/v1/agent/risk-graph")
@@ -28,64 +67,99 @@ describe("Vane Live x402 & Horizon Verification Handlers", () => {
     }
   });
 
-  it("rejects unconfirmed or failed Horizon transactions with HTTP 402", async () => {
+  it("rejects unconfirmed, failed, or non-paying Horizon transactions with HTTP 402", async () => {
     const notFound = await handleRiskGraphRequest(VALID_TX_HASH, {}, {
+      spentSet: new Set(),
       fetchFn: async () => new Response("Not Found", { status: 404 }),
     });
     expect(notFound.status).toBe(402);
 
     const failedTx = await handleRiskGraphRequest(VALID_TX_HASH, {}, {
+      spentSet: new Set(),
       fetchFn: async () =>
         new Response(JSON.stringify({ successful: false, ledger: 123 }), { status: 200 }),
     });
     expect(failedTx.status).toBe(402);
-  });
 
-  it("returns HTTP 200 with verified ledger metadata when Horizon confirms a valid TX", async () => {
-    const res = await handleRiskGraphRequest(
-      VALID_TX_HASH,
-      {},
-      {
-        fetchFn: async () =>
-          new Response(
+    const wrongRecipient = await handleRiskGraphRequest(VALID_TX_HASH, {}, {
+      spentSet: new Set(),
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/operations?limit=20")) {
+          return new Response(
             JSON.stringify({
-              successful: true,
-              ledger: 6265001,
-              created_at: "2026-12-17T03:00:00Z",
-              source_account: "GABC123",
+              _embedded: {
+                records: [
+                  { type: "payment", to: "GOTHER", amount: "1.0", asset_type: "native" },
+                ],
+              },
             }),
             { status: 200 }
-          ),
-        loadExposureFn: async () => ({
-          status: 200,
-          body: {
-            vault: "Vane USDC Vault",
-            network: "stellar:testnet",
-            routerId: "CDHAACJ53BR2Y7AAOM77HACJYKCQULQHDCX6WIJRRGQ2JAV4A6DBDP63",
-            latestLedger: 6265001,
-            protocolVersion: 30,
-            paused: false,
-            totalAssetsUsd: 3500,
-            idleAssetsUsd: 350,
-            idleBufferPct: 10,
-            sharePrice: 1,
-            highWaterMark: 1,
-            blendedApyBps: 683,
-            exposures: [],
-          },
-        }),
-      }
-    );
+          );
+        }
+        return new Response(JSON.stringify({ successful: true, ledger: 6265001 }), { status: 200 });
+      },
+    });
+    expect(wrongRecipient.status).toBe(402);
+    expect((wrongRecipient.body as { error?: string }).error).toMatch(/qualifying/i);
+  });
+
+  it("returns HTTP 200 with dynamic live profiles for qualifying payment TX and blocks replay", async () => {
+    const spentSet = new Set<string>();
+    const deps = {
+      spentSet,
+      fetchFn: async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/operations?limit=20")) {
+          return new Response(
+            JSON.stringify({
+              _embedded: {
+                records: [
+                  {
+                    type: "payment",
+                    to: PAY_TO,
+                    amount: "0.0100000",
+                    asset_type: "native",
+                  },
+                ],
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            successful: true,
+            ledger: 6265001,
+            created_at: "2026-12-17T03:00:00Z",
+            source_account: "GABC123",
+          }),
+          { status: 200 }
+        );
+      },
+      loadExposureFn: async () => makeExposurePayload(),
+    };
+
+    const res = await handleRiskGraphRequest(VALID_TX_HASH, {}, deps);
     expect(res.status).toBe(200);
     const body = res.body as {
       x402Settled: boolean;
+      paidTo: string;
+      paidAmount: string;
       verifiedOnLedger: number;
       explorerUrl: string;
-      profiles: Record<string, unknown>;
+      profiles: Record<string, { stack: Array<{ detail: string }> }>;
     };
     expect(body.x402Settled).toBe(true);
+    expect(body.paidTo).toBe(PAY_TO);
+    expect(body.paidAmount).toBe("0.0100000");
     expect(body.verifiedOnLedger).toBe(6265001);
     expect(body.explorerUrl).toContain(VALID_TX_HASH);
-    expect(Object.keys(body.profiles)).toHaveLength(10);
+    expect(body.profiles.blend.stack[2].detail).toContain("4.58% live backstop");
+
+    // Second request with the same TX hash must be rejected by replay protection
+    const replay = await handleRiskGraphRequest(VALID_TX_HASH, {}, deps);
+    expect(replay.status).toBe(402);
+    expect((replay.body as { error?: string }).error).toMatch(/replay/i);
   });
 });

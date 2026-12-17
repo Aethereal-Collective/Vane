@@ -263,6 +263,54 @@ impl VaneBlendAdapter {
             / B_RATE_SCALE;
         Ok(underlying)
     }
+
+    fn compute_live_reserve_metrics(reserve: &BlendReserve) -> Option<(u32, u32, u32)> {
+        let b_supply = reserve.data.b_supply;
+        let b_rate = reserve.data.b_rate;
+        if b_supply <= 0 || b_rate <= 0 {
+            return None;
+        }
+        let total_supplied = b_supply.checked_mul(b_rate)? / B_RATE_SCALE;
+        if total_supplied <= 0 {
+            return None;
+        }
+        let total_borrowed = if reserve.data.d_supply > 0 && reserve.data.d_rate > 0 {
+            reserve.data.d_supply.checked_mul(reserve.data.d_rate)? / B_RATE_SCALE
+        } else {
+            0
+        };
+        let util_bps_raw = (total_borrowed.saturating_mul(10_000) / total_supplied).clamp(0, 10_000);
+        let backstop_bps_raw =
+            (reserve.data.backstop_credit.saturating_mul(10_000) / total_supplied).clamp(0, 10_000);
+
+        // Compute kinked Blend V2 supply APY in bps (rates scaled 1e7)
+        let scalar: i128 = 10_000_000;
+        let u_1e7 = (total_borrowed.saturating_mul(scalar) / total_supplied).clamp(0, scalar);
+        let target_u = (reserve.config.util as i128).clamp(1, 9_499_999);
+        let kink_95: i128 = 9_500_000;
+        let r_base = reserve.config.r_base as i128;
+        let r_one = reserve.config.r_one as i128;
+        let r_two = reserve.config.r_two as i128;
+        let r_three = reserve.config.r_three as i128;
+
+        let curve_rate = if u_1e7 <= target_u {
+            r_base + (u_1e7 * r_one) / target_u
+        } else if u_1e7 <= kink_95 {
+            r_base + r_one + ((u_1e7 - target_u) * r_two) / (kink_95 - target_u)
+        } else {
+            r_base + r_one + r_two + ((u_1e7 - kink_95) * r_three) / 500_000
+        };
+        let ir_mod = if reserve.data.ir_mod > 0 {
+            reserve.data.ir_mod
+        } else {
+            scalar
+        };
+        let borrow_rate_1e7 = curve_rate.saturating_mul(ir_mod) / scalar;
+        let supply_rate_1e7 = borrow_rate_1e7.saturating_mul(u_1e7) / scalar;
+        let apy_bps = (supply_rate_1e7 / 1_000).clamp(0, MAX_APY_BPS as i128) as u32;
+
+        Some((apy_bps, util_bps_raw as u32, backstop_bps_raw as u32))
+    }
 }
 
 #[contractimpl]
@@ -543,6 +591,31 @@ impl VaneBlendAdapter {
             .instance()
             .get(&DataKey::TrackedPrincipal)
             .unwrap_or(0);
+        let pool_addr = Self::blend_pool(&env)?;
+        let asset_addr = Self::asset(&env)?;
+        let reserve = BlendPoolClient::new(&env, &pool_addr).get_reserve(&asset_addr);
+        let fallback_apy: u32 = env.storage().instance().get(&DataKey::ApyBps).unwrap_or(0);
+        let fallback_util: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::UtilizationBps)
+            .unwrap_or(0);
+        let fallback_backstop: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::BackstopBps)
+            .unwrap_or(0);
+
+        let (apy_bps, utilization_bps, backstop_bps) =
+            match Self::compute_live_reserve_metrics(&reserve) {
+                Some((live_apy, live_util, live_backstop)) => (
+                    if live_apy > 0 { live_apy } else { fallback_apy },
+                    live_util,
+                    live_backstop,
+                ),
+                None => (fallback_apy, fallback_util, fallback_backstop),
+            };
+
         Ok(VenueMetrics {
             name: env
                 .storage()
@@ -555,17 +628,9 @@ impl VaneBlendAdapter {
                 .get(&DataKey::ProtocolTag)
                 .ok_or(BlendAdapterError::NotInitialized)?,
             risk_tier: env.storage().instance().get(&DataKey::RiskTier).unwrap_or(1),
-            apy_bps: env.storage().instance().get(&DataKey::ApyBps).unwrap_or(0),
-            utilization_bps: env
-                .storage()
-                .instance()
-                .get(&DataKey::UtilizationBps)
-                .unwrap_or(0),
-            backstop_bps: env
-                .storage()
-                .instance()
-                .get(&DataKey::BackstopBps)
-                .unwrap_or(0),
+            apy_bps,
+            utilization_bps,
+            backstop_bps,
             real_assets: live,
             principal,
         })

@@ -16,3 +16,12 @@
 - **Rust Test Suite:** 62 passed; 0 failed (`59` in `vane-router` + `3` in `vane-adapter-blend`).
 - **Packages & Services:** `@vane/sdk`, `@vane/cli`, `@vane/keeper`, `@vane/indexer` implemented, tested, and typechecked.
 - **Official Links:** Website `https://aethereal.top/`, Discord `https://discord.com/aethereal`, X `https://x.com/aethereal_co`, YouTube `https://www.youtube.com/@æthereal_co`.
+
+## Protocol 30 ("Bell") Upgrade Deployment (2026-12-17)
+- **Router (`vane-router` with CAP-84 & CAP-87):** `CCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276MQC`
+- **Blend V2 Live CPI Adapter (`vane-adapter-blend`):** `CD3ULDMBUDKXQLSRXPI3HJVAX576DCYZD4HNWCZKU7ZBR2Y3BJPQBJLQ` (Pool: `CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF`)
+- **CAP-84 `W...` `deposit_muxed` TX:** `a7148a281b196af29ccede6b5a64b1e97db5c9c26b7b3269c06bb700177cd410`
+- **CAP-87 `ML-DSA-65` Key TX:** `a21b7254d00a9075835d1a5aa2380ddde810d08655ad636d0ea4f1883f7b52e2`
+- **CAP-87 `ML-DSA-65` Pause TX:** `51d2a19b4464dbd0042f087f9dbddd205f227675a8817eeaa308805c796b4a47`
+- **CAP-87 `ML-DSA-65` Unpause TX:** `b81c9c5cbc4030a974958179fd78f6e2e3e336ce649dae8764050f7610cd46eb`
+- **Live Horizon `x402` Payment TX:** `64b212aeddd9a843e07388cd4370c11e20d0f39810f9f2320cc5eddb16026188`

@@ -4,9 +4,13 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { INDEXER_URL } from "../lib/config";
-import type { VenueRiskInput } from "../lib/risk";
+import { getPoolTvlUsd, type VenueRiskInput } from "../lib/risk";
 import { getRiskProfile, type LetterGrade } from "../lib/riskGraph";
-import type { LiveVaultState } from "../lib/stellar";
+import {
+  fetchProtocol30Status,
+  type LiveVaultState,
+  type Protocol30Status,
+} from "../lib/stellar";
 import { ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 
 interface RiskGraphPanelProps {
@@ -32,6 +36,7 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
   const [apiStatus, setApiStatus] = useState<number | null>(null);
   const [apiBody, setApiBody] = useState<string>("");
   const [apiLoading, setApiLoading] = useState<boolean>(false);
+  const [p30Status, setP30Status] = useState<Protocol30Status | null>(null);
 
   useEffect(() => {
     if (latestTxHash && !txProofInput) {
@@ -39,7 +44,29 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
     }
   }, [latestTxHash, txProofInput]);
 
-  const profile = getRiskProfile(selectedTag);
+  useEffect(() => {
+    void fetchProtocol30Status("testnet").then(setP30Status);
+  }, []);
+
+  const selectedVenue = venues.find(
+    (v) => v.protocolTag.toLowerCase() === selectedTag.toLowerCase()
+  );
+  const profile = getRiskProfile(
+    selectedTag,
+    selectedVenue
+      ? {
+          protocolTag: selectedVenue.protocolTag,
+          name: selectedVenue.name,
+          riskTier: selectedVenue.riskTier,
+          utilizationBps: selectedVenue.utilizationBps,
+          maxUtilBps: selectedVenue.maxUtilBps,
+          backstopBps: selectedVenue.backstopBps,
+          maxAllocationBps: selectedVenue.maxAllocationBps,
+          status: selectedVenue.status,
+          poolTvlUsd: getPoolTvlUsd(selectedVenue.protocolTag),
+        }
+      : undefined
+  );
 
   async function callApi(
     endpoint: "exposure" | "challenge" | "paid",
@@ -86,7 +113,17 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
       {/* 10-Protocol Grade Selector Grid */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
         {venues.map((v) => {
-          const p = getRiskProfile(v.protocolTag);
+          const p = getRiskProfile(v.protocolTag, {
+            protocolTag: v.protocolTag,
+            name: v.name,
+            riskTier: v.riskTier,
+            utilizationBps: v.utilizationBps,
+            maxUtilBps: v.maxUtilBps,
+            backstopBps: v.backstopBps,
+            maxAllocationBps: v.maxAllocationBps,
+            status: v.status,
+            poolTvlUsd: getPoolTvlUsd(v.protocolTag),
+          });
           const active = p.protocolTag === profile.protocolTag;
           return (
             <button
@@ -137,7 +174,9 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
               Grade {profile.grade}
             </Badge>
             <Badge variant="outline" className="font-mono text-xs">
-              Closed-Loop Verified
+              {profile.executionMode === "live-cpi"
+                ? "Live Blend V2 CPI"
+                : "Testnet Sandbox"}
             </Badge>
           </div>
         </CardHeader>
@@ -308,6 +347,66 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
             </pre>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Protocol 30 ("Bell") Native Capabilities Live On-Chain Proof */}
+      <div className="grid grid-cols-1 gap-4 border-t border-[var(--border)] pt-5 md:grid-cols-2">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-[var(--fg)]">
+              CAP-84 Muxed Contract Sub-Accounts (W...)
+            </span>
+            <Badge variant="positive" className="font-mono text-xs">
+              {p30Status ? `$${p30Status.muxedVolumeUsd.toFixed(2)} Routed` : "Live RPC"}
+            </Badge>
+          </div>
+          <p className="font-mono text-xs text-[var(--muted)] break-all">
+            {p30Status?.muxedAddress ||
+              "WCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276AAAAAAAAAAECLIN2"}
+          </p>
+          <a
+            href="https://stellar.expert/explorer/testnet/tx/a7148a281b196af29ccede6b5a64b1e97db5c9c26b7b3269c06bb700177cd410"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-block font-mono text-xs text-[var(--accent)] hover:underline"
+          >
+            Verify deposit_muxed TX on Stellar Expert
+          </a>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-[var(--fg)]">
+              CAP-87 Post-Quantum ML-DSA-65 Guardian
+            </span>
+            <Badge variant="positive" className="font-mono text-xs">
+              {p30Status?.pqKeyConfigured
+                ? `Active / Nonce #${p30Status.pqNonce}`
+                : "FIPS-204 Ready"}
+            </Badge>
+          </div>
+          <p className="text-xs text-[var(--fg-body)]">
+            NIST FIPS-204 ML-DSA-65 emergency pause &amp; venue isolation verified natively via Soroban host crypto.
+          </p>
+          <div className="flex flex-wrap gap-4 font-mono text-xs">
+            <a
+              href="https://stellar.expert/explorer/testnet/tx/51d2a19b4464dbd0042f087f9dbddd205f227675a8817eeaa308805c796b4a47"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[var(--accent)] hover:underline"
+            >
+              PQ Pause TX
+            </a>
+            <a
+              href="https://stellar.expert/explorer/testnet/tx/b81c9c5cbc4030a974958179fd78f6e2e3e336ce649dae8764050f7610cd46eb"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[var(--accent)] hover:underline"
+            >
+              PQ Unpause TX
+            </a>
+          </div>
+        </div>
       </div>
     </div>
   );

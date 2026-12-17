@@ -4,14 +4,16 @@
   "networks": ["stellar_testnet"],
   "addresses": [
     {
-      "address": "CDHAACJ53BR2Y7AAOM77HACJYKCQULQHDCX6WIJRRGQ2JAV4A6DBDP63",
+      "address": "CCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276MQC",
       "contract_spec": []
     }
   ],
   "match_conditions": {
     "functions": [
       { "signature": "emergency_pause(bool)" },
+      { "signature": "pq_emergency_pause(bool,u64,u64,bytesN<3309>)" },
       { "signature": "force_mark_impaired(address)" },
+      { "signature": "pq_force_mark_impaired(address,u64,u64,bytesN<3309>)" },
       { "signature": "mark_impaired_and_unwind(address)" },
       { "signature": "reset_price_anchor()" },
       { "signature": "propose_owner(address)" },
@@ -20,6 +22,7 @@
     "events": [
       { "signature": "circuit_breaker_tripped" },
       { "signature": "paused_toggled" },
+      { "signature": "pq_emergency_executed" },
       { "signature": "adapter_impaired" },
       { "signature": "adapter_force_impaired" },
       { "signature": "cap_increase_submitted" },

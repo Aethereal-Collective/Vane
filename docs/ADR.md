@@ -9,13 +9,21 @@
 - **Rationale:** Prevents single-key catastrophic compromise. Even a compromised `Allocator` key can only move funds between Curator-whitelisted adapters within strict caps.
 
 ## ADR-003: Virtual Shares Offset & Explicit `Impaired` Lifecycle State
-- **Decision:** Use ERC-4626 virtual share/asset offset (`VIRTUAL_OFFSET = 1_000`) and four explicit adapter states (`Active`, `WindDown`, `Impaired`, `Removed`).
+- **Decision:** Use ERC-4626 virtual share/asset offset (`VIRTUAL_OFFSET = 1_000_000`) and four explicit adapter states (`Active`, `WindDown`, `Impaired`, `Removed`).
 - **Rationale:** Prevents first-depositor share-price inflation attacks and directly eliminates the stale-NAV offboarding flaw behind the July 2026 Lazy Summer exploit.
 
 ## ADR-004: High-Water Mark (HWM) Fee Accounting
 - **Decision:** Track `high_water_mark` (scaled `1e7`) per vault. Performance fees (default `1000 bps` = 10%, hard-capped at `2000 bps` = 20%) mint fee shares only when `share_price > high_water_mark`.
 - **Rationale:** Aligns protocol/curator revenue strictly with depositor profit (Kamino Earn model).
 
-## ADR-005: Protocol 30 Millisecond Timestamps & Self-Extending TTL
-- **Decision:** Target Soroban Rust SDK `30.0.0` (Protocol 30 "Bell") and extend instance + persistent TTL on every mutating call.
-- **Rationale:** Ensures exact settlement/rebalance telemetry and prevents Soroban state archival from interrupting vault operations.
+## ADR-005: Protocol 30 ("Bell") Target & Self-Extending TTL
+- **Decision:** Target Soroban Rust SDK `30.0.0` (Protocol 30 "Bell") using deterministic ledger timestamps (`env.ledger().timestamp()`) and extend instance + persistent TTL on every mutating call.
+- **Rationale:** Ensures deterministic timelock/profit-unlock accounting and prevents Soroban state archival from interrupting vault operations.
+
+## ADR-006: CAP-84 Muxed Contract Sub-Account Routing (`W...`)
+- **Decision:** Support Protocol 30 `MuxedAddress` (`W...`) in `deposit_muxed` and SEP-41 `transfer` so partners and institutions can route deposits into distinct sub-accounts (`muxed_id: u64`) on a single `vane-router` contract.
+- **Rationale:** Eliminates per-partner contract deployment overhead while preserving clean on-chain volume attribution (`MuxedVolume(u64)`) and event indexing.
+
+## ADR-007: CAP-87 Post-Quantum `ML-DSA-65` Guardian Kill-Switch
+- **Decision:** Allow the vault `Owner` to register a 1,952-byte NIST FIPS-204 `ML-DSA-65` public key (`set_guardian_pq_key`) and verify 3,309-byte PQ signatures on-chain via `env.crypto().ml_dsa_65_verify` for `pq_emergency_pause` and `pq_force_mark_impaired`, protected by monotonic nonces and deadlines.
+- **Rationale:** Provides quantum-resistant emergency halt and venue isolation authority without exposing depositors to Ed25519 key-compromise timelines.

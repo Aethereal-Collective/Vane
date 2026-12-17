@@ -41,12 +41,14 @@ Every yield venue adapter exposes:
 - `rebalance(from_adapter, to_adapter, amount)` (`Allocator`, enforces caps, `Active` status, and `utilization <= max_util_bps`)
 - `harvest_and_accrue() -> i128` (accrues adapter yields, enforces High-Water Mark fee split: 70% Curator / 30% Treasury)
 - `emergency_pause(paused: bool)` (`Guardian`)
+- `deposit_muxed(user, vault_subaccount: MuxedAddress, amount, min_shares_out) -> i128` (Protocol 30 CAP-84 `W...` sub-account deposit & volume attribution)
+- `pq_emergency_pause(paused, nonce, deadline, signature: BytesN<3309>)` & `pq_force_mark_impaired(adapter, nonce, deadline, signature: BytesN<3309>)` (Protocol 30 CAP-87 NIST FIPS-204 `ML-DSA-65` Guardian kill-switch)
 - `mark_impaired_and_unwind(adapter)` (`Guardian`, sets `Impaired` and unwinds liquidity safely)
 - Read getters: `total_assets()`, `total_shares()`, `share_price()`, `high_water_mark()`, `balance_of(user)`, `get_adapters()`, `get_vault_state()`
 
 ## 2. Share & High-Water Mark Math
 - Scale factor: `SCALE = 10_000_000` (`1e7`, Stellar standard 7 decimals).
-- Virtual offset: `VIRTUAL_OFFSET = 1_000`.
+- Virtual offset: `VIRTUAL_OFFSET = 1_000_000`.
 - `shares_out = amount * (total_shares + VIRTUAL_OFFSET) / (total_assets + VIRTUAL_OFFSET)`
 - `assets_out = shares * (total_assets + VIRTUAL_OFFSET) / (total_shares + VIRTUAL_OFFSET)`
 - `share_price = (total_assets + VIRTUAL_OFFSET) * SCALE / (total_shares + VIRTUAL_OFFSET)`

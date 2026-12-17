@@ -210,7 +210,8 @@ const pos = await getUserPosition(walletAddr);    // live cost basis & unrealize
     try {
       const headers: Record<string, string> = {};
       if (withPayment) {
-        headers["X-PAYMENT"] = "stellar-usdc-testnet-proof";
+        headers["X-PAYMENT"] =
+          "64b212aeddd9a843e07388cd4370c11e20d0f39810f9f2320cc5eddb16026188";
       }
       const res = await fetch(path, { headers });
       const text = await res.text();
@@ -236,9 +237,9 @@ const pos = await getUserPosition(walletAddr);    // live cost basis & unrealize
 
   const curlExposure = `curl -s http://localhost:5173/api/v1/vault/exposure | jq .`;
   const tsX402Example = `const challenge = await fetch("/api/v1/agent/risk-graph");
-// HTTP 402 Payment Required -> settle USDC payment on Stellar, then retry:
+// HTTP 402 Payment Required -> submit a >= 0.001 USDC/XLM Stellar payment to payTo, then retry:
 const paid = await fetch("/api/v1/agent/risk-graph", {
-  headers: { "X-PAYMENT": "stellar-usdc-testnet-proof" }
+  headers: { "X-PAYMENT": "<CONFIRMED_64_HEX_STELLAR_TX_HASH>" }
 });
 const riskGraph = await paid.json();`;
 

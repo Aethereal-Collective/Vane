@@ -308,3 +308,15 @@ fn test_blend_adapter_unauthorized_accrue_yield_panics() {
         }])
         .accrue_yield();
 }
+
+#[test]
+fn test_blend_adapter_derives_live_utilization_and_backstop_from_reserve() {
+    let (_env, _asset, _token_admin, _token, _admin, _router, _pool_id, _pool, _aid, adapter) =
+        setup_blend();
+    // Constructor seeded util=6400, backstop=1850, apy=720, while MockBlendPool has:
+    // b_supply=1_000_000, d_supply=640_000, backstop_credit=10_000 -> live backstop = 100 bps (1.00%)
+    let m = adapter.metrics();
+    assert_eq!(m.utilization_bps, 6_400);
+    assert_eq!(m.backstop_bps, 100);
+    assert!(m.apy_bps > 0);
+}

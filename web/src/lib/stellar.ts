@@ -747,6 +747,38 @@ export interface IndexedHistoryPoint {
   hwm: number;
 }
 
+export interface Protocol30Status {
+  pqKeyConfigured: boolean;
+  pqNonce: number;
+  muxedId: number;
+  muxedAddress: string;
+  muxedVolumeUsd: number;
+}
+
+export async function fetchProtocol30Status(
+  network: NetworkMode
+): Promise<Protocol30Status | null> {
+  if (network !== "testnet" || !VANE_CONTRACTS.routerId) return null;
+  try {
+    const [pqKey, pqNonce, muxedVol] = await Promise.all([
+      simulateRead<unknown>(network, VANE_CONTRACTS.routerId, "guardian_pq_key"),
+      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "guardian_pq_nonce"),
+      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "muxed_volume", [
+        nativeToScVal(1042, { type: "u64" }),
+      ]),
+    ]);
+    return {
+      pqKeyConfigured: pqKey !== null && pqKey !== undefined,
+      pqNonce: Number(pqNonce ?? 0),
+      muxedId: 1042,
+      muxedAddress: "WCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276AAAAAAAAAAECLIN2",
+      muxedVolumeUsd: Number(muxedVol ?? 0) / 10_000_000,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchIndexerHistory(days = 30): Promise<IndexedHistoryPoint[] | null> {
   if (!INDEXER_URL) return null;
   try {

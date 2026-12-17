@@ -79,11 +79,16 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
     expect(expBody.exposures).toHaveLength(10);
     expect(expBody.blendedApyBps).toBe(715);
 
-    // x402 gate rejects missing/invalid proof, accepts 64-hex tx hash
+    // x402 gate rejects missing/invalid/bypass proofs, accepts 64-hex tx hash
     const r402 = await handleIndexerRequest(new Request("https://idx.vane.test/api/v1/agent/risk-graph"), store);
     expect(r402.status).toBe(402);
-    expect(isValidPaymentProof("bad-proof", "mainnet")).toBe(false);
-    expect(isValidPaymentProof("a".repeat(64), "mainnet")).toBe(true);
+    expect(isValidPaymentProof("bad-proof")).toBe(false);
+    expect(isValidPaymentProof("stellar-usdc-testnet-proof")).toBe(false);
+    expect(isValidPaymentProof("a".repeat(64))).toBe(true);
+
+    const emptyStore = new MemorySnapshotStore();
+    const emptyExp = await handleIndexerRequest(new Request("https://idx.vane.test/api/v1/vault/exposure"), emptyStore);
+    expect(emptyExp.status).toBe(503);
 
     const r200 = await handleIndexerRequest(
       new Request("https://idx.vane.test/api/v1/agent/risk-graph", {

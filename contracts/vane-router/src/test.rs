@@ -2235,3 +2235,154 @@ fn test_lifecycle_fee_asymmetric_timelock_and_idle_buffer_bounds() {
     h.router.accept_fee_increase();
     assert_eq!(h.router.get_vault_state().performance_fee_bps, 1_500);
 }
+
+#[test]
+fn test_cap84_deposit_muxed_tracks_volume_and_rejects_wrong_contract() {
+    use soroban_sdk::{testutils::MuxedAddress as _, MuxedAddress};
+    use std::string::ToString;
+
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &500_0000000);
+
+    // Valid CAP-84 W... muxed contract address pointing to h.router_id with sub-account id 4242
+    let muxed_vault = MuxedAddress::new(&h.router_id, 4242u64);
+    assert!(muxed_vault.to_strkey().to_string().starts_with('W'));
+
+    let shares = h
+        .router
+        .deposit_muxed(&user, &muxed_vault, &200_0000000, &190_0000000);
+    assert!(shares > 0);
+    assert_eq!(h.router.muxed_volume(&4242u64), 200_0000000);
+    assert_eq!(h.router.balance(&user), shares);
+
+    // Unmuxed C... address (no id) must fail with InvalidConfig
+    let unmuxed_vault: MuxedAddress = h.router_id.clone().into();
+    assert_eq!(
+        h.router
+            .try_deposit_muxed(&user, &unmuxed_vault, &50_0000000, &0),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    // Muxed address pointing to a different contract must fail with InvalidConfig
+    let other_muxed = MuxedAddress::new(&h.blend_id, 99u64);
+    assert_eq!(
+        h.router
+            .try_deposit_muxed(&user, &other_muxed, &50_0000000, &0),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+}
+
+#[test]
+fn test_cap84_vusdc_transfer_to_muxed_address_succeeds() {
+    use soroban_sdk::{testutils::MuxedAddress as _, MuxedAddress};
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &100_0000000);
+
+    let alice_shares = h.router.deposit(&alice, &100_0000000);
+    let bob_muxed = MuxedAddress::new(&bob, 777u64);
+    h.router.transfer(&alice, &bob_muxed, &alice_shares);
+
+    assert_eq!(h.router.balance(&alice), 0);
+    assert_eq!(h.router.balance(&bob), alice_shares);
+}
+
+fn sign_ml_dsa_65(
+    env: &Env,
+    sk: &fips204::ml_dsa_65::PrivateKey,
+    msg: &soroban_sdk::Bytes,
+) -> soroban_sdk::BytesN<3309> {
+    use fips204::traits::Signer;
+    let mut msg_vec = std::vec![0u8; msg.len() as usize];
+    msg.copy_into_slice(&mut msg_vec);
+    let sig_bytes = sk
+        .try_sign(&msg_vec, b"VANE_PQ_GUARDIAN_V1")
+        .expect("fips204 sign");
+    soroban_sdk::BytesN::from_array(env, &sig_bytes)
+}
+
+#[test]
+fn test_cap87_ml_dsa_65_pq_emergency_pause_and_replay_protection() {
+    use fips204::traits::SerDes;
+    use soroban_sdk::{xdr::ToXdr, Bytes, BytesN};
+
+    let h = setup();
+    let (pk, sk) = fips204::ml_dsa_65::try_keygen().expect("ml_dsa_65 keygen");
+    let pk_bytes = BytesN::from_array(&h.env, &pk.into_bytes());
+
+    h.router.set_guardian_pq_key(&pk_bytes);
+    assert_eq!(h.router.guardian_pq_key(), Some(pk_bytes));
+    assert_eq!(h.router.guardian_pq_nonce(), 0);
+
+    let deadline = h.env.ledger().timestamp() + 300;
+    let mut msg = Bytes::from_slice(&h.env, b"pause:");
+    msg.push_back(1u8);
+    msg.extend_from_slice(&0u64.to_be_bytes());
+    msg.extend_from_slice(&deadline.to_be_bytes());
+    msg.append(&h.router_id.clone().to_xdr(&h.env));
+    let sig = sign_ml_dsa_65(&h.env, &sk, &msg);
+
+    // Valid ML-DSA-65 signature pauses vault & increments nonce
+    h.router.pq_emergency_pause(&true, &0u64, &deadline, &sig);
+    assert!(h.router.get_vault_state().paused);
+    assert_eq!(h.router.guardian_pq_nonce(), 1);
+
+    // Replay with nonce 0 must fail
+    assert_eq!(
+        h.router
+            .try_pq_emergency_pause(&true, &0u64, &deadline, &sig),
+        Err(Ok(RouterError::InvalidPqNonce))
+    );
+
+    // Expired deadline must fail
+    let expired = h.env.ledger().timestamp().saturating_sub(1);
+    assert_eq!(
+        h.router
+            .try_pq_emergency_pause(&false, &1u64, &expired, &sig),
+        Err(Ok(RouterError::SignatureExpired))
+    );
+
+    // Valid nonce 1 unpauses
+    let mut msg2 = Bytes::from_slice(&h.env, b"pause:");
+    msg2.push_back(0u8);
+    msg2.extend_from_slice(&1u64.to_be_bytes());
+    msg2.extend_from_slice(&deadline.to_be_bytes());
+    msg2.append(&h.router_id.to_xdr(&h.env));
+    let sig2 = sign_ml_dsa_65(&h.env, &sk, &msg2);
+    h.router
+        .pq_emergency_pause(&false, &1u64, &deadline, &sig2);
+    assert!(!h.router.get_vault_state().paused);
+    assert_eq!(h.router.guardian_pq_nonce(), 2);
+}
+
+#[test]
+fn test_cap87_ml_dsa_65_pq_force_mark_impaired_isolates_venue() {
+    use fips204::traits::SerDes;
+    use soroban_sdk::{xdr::ToXdr, Bytes, BytesN};
+
+    let h = setup();
+    let (pk, sk) = fips204::ml_dsa_65::try_keygen().expect("ml_dsa_65 keygen");
+    let pk_bytes = BytesN::from_array(&h.env, &pk.into_bytes());
+    h.router.set_guardian_pq_key(&pk_bytes);
+
+    let deadline = h.env.ledger().timestamp() + 300;
+    let mut msg = Bytes::from_slice(&h.env, b"impair:");
+    msg.append(&h.blend_id.clone().to_xdr(&h.env));
+    msg.extend_from_slice(&0u64.to_be_bytes());
+    msg.extend_from_slice(&deadline.to_be_bytes());
+    msg.append(&h.router_id.clone().to_xdr(&h.env));
+    let sig = sign_ml_dsa_65(&h.env, &sk, &msg);
+
+    h.router
+        .pq_force_mark_impaired(&h.blend_id, &0u64, &deadline, &sig);
+    let adapters = h.router.get_adapters();
+    let blend_cfg = (0..adapters.len())
+        .map(|i| adapters.get(i).unwrap())
+        .find(|c| c.adapter == h.blend_id)
+        .unwrap();
+    assert_eq!(blend_cfg.status, AdapterStatus::Impaired);
+    assert_eq!(blend_cfg.max_allocation_bps, 0);
+    assert_eq!(h.router.guardian_pq_nonce(), 1);
+}

@@ -6,10 +6,12 @@ import {
   rpc as SorobanRpc,
   scValToNative,
 } from "@stellar/stellar-sdk";
-import { RISK_GRAPH_PROFILES } from "./riskGraph.js";
+import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID =
-  "CDHAACJ53BR2Y7AAOM77HACJYKCQULQHDCX6WIJRRGQ2JAV4A6DBDP63";
+  "CCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276MQC";
+const DEFAULT_X402_PAY_TO =
+  "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
 const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
 const DEFAULT_HORIZON_URL = "https://horizon-testnet.stellar.org";
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -122,11 +124,13 @@ export interface LiveExposurePayload {
   exposures: Array<{
     protocol: string;
     tag: string;
+    executionMode: "live-cpi" | "testnet-sandbox";
     tier: "TIER A" | "TIER B" | "TIER C";
     grade: string;
     status: string;
     apyBps: number;
     utilizationBps: number;
+    backstopBps: number;
     allocationPct: number;
     capPct: number;
     realAssetsUsd: number;
@@ -175,21 +179,36 @@ export async function fetchLiveOnChainExposure(
           totalAssetsRaw > 0
             ? Number(((realAssetsRaw / totalAssetsRaw) * 100).toFixed(2))
             : 0;
-        const profile = RISK_GRAPH_PROFILES[tag];
         const tierNum = Number(cfg.risk_tier || 2);
+        const utilizationBps = Number(m.utilization_bps || 0);
+        const backstopBps = Number(m.backstop_bps || 0);
+        const status = parseStatus(cfg.status);
+        const poolTvlUsd = tvlMap[tag] ?? null;
+        const liveProfile = buildLiveRiskProfile({
+          protocolTag: tag,
+          name: String(m.name || adapterId.slice(0, 10)),
+          riskTier: tierNum,
+          utilizationBps,
+          backstopBps,
+          maxAllocationBps: Number(cfg.max_allocation_bps || 0),
+          status,
+          poolTvlUsd,
+        });
 
         return {
-          protocol: String(m.name || adapterId.slice(0, 10)),
+          protocol: liveProfile.name,
           tag,
+          executionMode: liveProfile.executionMode,
           tier: tierLabelFromNum(tierNum),
-          grade: profile?.grade || (tierNum === 1 ? "A" : tierNum === 2 ? "B+" : "C+"),
-          status: parseStatus(cfg.status),
+          grade: liveProfile.grade,
+          status,
           apyBps: Number(m.apy_bps || 0),
-          utilizationBps: Number(m.utilization_bps || 0),
+          utilizationBps,
+          backstopBps,
           allocationPct,
           capPct: Number(cfg.max_allocation_bps || 0) / 100,
           realAssetsUsd,
-          poolTvlUsd: tvlMap[tag] ?? null,
+          poolTvlUsd,
           adapterId,
         };
       })
@@ -238,6 +257,7 @@ export async function fetchLiveOnChainExposure(
 
 export interface RiskGraphDeps {
   fetchFn?: typeof fetch;
+  spentSet?: Set<string>;
   loadExposureFn?: (
     env: Record<string, string | undefined>
   ) => Promise<
@@ -247,6 +267,15 @@ export interface RiskGraphDeps {
 }
 
 const TX_HASH_RE = /^[0-9a-fA-F]{64}$/;
+const SPENT_TX_HASHES = new Set<string>();
+
+interface HorizonOp {
+  type?: string;
+  to?: string;
+  amount?: string;
+  asset_type?: string;
+  asset_code?: string;
+}
 
 export async function handleRiskGraphRequest(
   paymentHeader: string | null | undefined,
@@ -254,22 +283,26 @@ export async function handleRiskGraphRequest(
   deps: RiskGraphDeps = {}
 ) {
   const routerId = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
+  const payTo = env.X402_PAY_TO || DEFAULT_X402_PAY_TO;
   const horizonUrl = (env.STELLAR_HORIZON_URL || DEFAULT_HORIZON_URL).replace(/\/+$/, "");
   const fetchFn = deps.fetchFn || fetch;
+  const spentSet = deps.spentSet || SPENT_TX_HASHES;
   const loadExposureFn = deps.loadExposureFn || fetchLiveOnChainExposure;
 
   const challenge = {
     x402Version: 1,
     scheme: "exact",
     network: "stellar:testnet",
-    asset: "USDC",
+    asset: "USDC/XLM",
+    minAmountDecimal: "0.001",
     maxAmountRequired: "10000",
-    payTo: routerId,
-    verifyVia: `${horizonUrl}/transactions/{txHash}`,
+    payTo,
+    routerId,
+    verifyVia: `${horizonUrl}/transactions/{txHash}/operations`,
     description: "Vane Risk Graph A-F dependency grades & contagion map",
   };
 
-  const txHash = paymentHeader?.trim() || "";
+  const txHash = (paymentHeader?.trim() || "").toLowerCase();
   if (!txHash) {
     return {
       status: 402,
@@ -286,6 +319,18 @@ export async function handleRiskGraphRequest(
         ...challenge,
         error:
           "Invalid X-PAYMENT header: expected a confirmed 64-hex Stellar Testnet transaction hash.",
+      },
+    };
+  }
+
+  if (spentSet.has(txHash)) {
+    return {
+      status: 402,
+      headers: { "X-Payment-Required": JSON.stringify(challenge) },
+      body: {
+        ...challenge,
+        txHash,
+        error: "Payment proof already redeemed (replay protection).",
       },
     };
   }
@@ -321,20 +366,79 @@ export async function handleRiskGraphRequest(
       };
     }
 
+    const opsRes = await fetchFn(`${horizonUrl}/transactions/${txHash}/operations?limit=20`);
+    if (!opsRes.ok) {
+      return {
+        status: 402,
+        headers: { "X-Payment-Required": JSON.stringify(challenge) },
+        body: {
+          ...challenge,
+          txHash,
+          error: `Unable to inspect Horizon transaction operations (HTTP ${opsRes.status}).`,
+        },
+      };
+    }
+    const opsData = (await opsRes.json()) as {
+      _embedded?: { records?: HorizonOp[] };
+    };
+    const records = opsData._embedded?.records ?? [];
+    const matchingOp = records.find((op) => {
+      const isPay =
+        op.type === "payment" ||
+        op.type === "path_payment_strict_receive" ||
+        op.type === "path_payment_strict_send";
+      if (!isPay || op.to !== payTo) return false;
+      const amt = Number(op.amount ?? 0);
+      if (!Number.isFinite(amt) || amt < 0.001) return false;
+      return op.asset_type === "native" || op.asset_code === "USDC";
+    });
+
+    if (!matchingOp) {
+      return {
+        status: 402,
+        headers: { "X-Payment-Required": JSON.stringify(challenge) },
+        body: {
+          ...challenge,
+          txHash,
+          error: `Transaction does not contain a qualifying >= 0.001 USDC/XLM payment operation to ${payTo}.`,
+        },
+      };
+    }
+
+    spentSet.add(txHash);
     const exposureRes = await loadExposureFn(env);
+    const profiles: Record<string, ProtocolRiskProfile> = {};
+    if (exposureRes.status === 200) {
+      for (const exp of exposureRes.body.exposures) {
+        profiles[exp.tag] = buildLiveRiskProfile({
+          protocolTag: exp.tag,
+          name: exp.protocol,
+          riskTier: exp.tier === "TIER A" ? 1 : exp.tier === "TIER B" ? 2 : 3,
+          utilizationBps: exp.utilizationBps,
+          backstopBps: exp.backstopBps,
+          maxAllocationBps: Math.round(exp.capPct * 100),
+          status: exp.status,
+          poolTvlUsd: exp.poolTvlUsd,
+        });
+      }
+    }
+
     return {
       status: 200,
       headers: {},
       body: {
         x402Settled: true,
         txHash,
+        paidTo: payTo,
+        paidAmount: matchingOp.amount,
+        paidAsset: matchingOp.asset_code || "XLM",
         verifiedOnLedger: txData.ledger ?? null,
         verifiedAt: txData.created_at ?? null,
         sourceAccount: txData.source_account ?? null,
         explorerUrl: `https://stellar.expert/explorer/testnet/tx/${txHash}`,
         routerId,
         liveVault: exposureRes.status === 200 ? exposureRes.body : null,
-        profiles: RISK_GRAPH_PROFILES,
+        profiles,
       },
     };
   } catch (err) {

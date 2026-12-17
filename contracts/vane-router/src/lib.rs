@@ -2,7 +2,8 @@
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
-    token, vec, Address, Env, IntoVal, String, Symbol, Vec,
+    token, vec, xdr::ToXdr, Address, Bytes, BytesN, Env, IntoVal, MuxedAddress, String, Symbol,
+    Vec,
 };
 
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280 * 30;
@@ -155,6 +156,9 @@ pub enum DataKey {
     LastAccountedTotalAssets,
     PendingFeeBps,
     PendingFeeExecutableAt,
+    MuxedVolume(u64),
+    GuardianPqKey,
+    GuardianPqNonce,
 }
 
 #[contracterror]
@@ -187,6 +191,9 @@ pub enum RouterError {
     NoPendingOwner = 24,
     NoPendingTimelock = 25,
     NoPendingFee = 26,
+    PqKeyNotConfigured = 27,
+    InvalidPqNonce = 28,
+    SignatureExpired = 29,
 }
 
 #[contractevent]
@@ -283,6 +290,7 @@ pub struct Transferred {
     pub from: Address,
     #[topic]
     pub to: Address,
+    pub to_muxed_id: Option<u64>,
     pub amount: i128,
 }
 
@@ -426,6 +434,31 @@ pub struct FeeChangeAccepted {
 
 #[contractevent]
 pub struct FeeChangeRevoked {}
+
+#[contractevent]
+pub struct MuxedDeposited {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub vault_contract: Address,
+    pub muxed_id: u64,
+    pub assets: i128,
+    pub shares: i128,
+}
+
+#[contractevent]
+pub struct GuardianPqKeyUpdated {
+    #[topic]
+    pub owner: Address,
+    pub key_len: u32,
+}
+
+#[contractevent]
+pub struct PqEmergencyExecuted {
+    #[topic]
+    pub action: Symbol,
+    pub nonce: u64,
+}
 
 #[contract]
 pub struct VaneRouter;
@@ -1782,6 +1815,41 @@ impl VaneRouter {
         Ok(shares)
     }
 
+    /// Protocol 30 CAP-84: Deposit attributed to a Muxed Contract Sub-Account (`W...`) with zero extra contract deployment.
+    pub fn deposit_muxed(
+        env: Env,
+        user: Address,
+        vault_subaccount: MuxedAddress,
+        amount: i128,
+        min_shares_out: i128,
+    ) -> Result<i128, RouterError> {
+        if min_shares_out < 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        let vault_contract = vault_subaccount.address();
+        if vault_contract != env.current_contract_address() {
+            return Err(RouterError::InvalidConfig);
+        }
+        let muxed_id = vault_subaccount.id().ok_or(RouterError::InvalidConfig)?;
+        let shares = Self::deposit_core(&env, user.clone(), amount, min_shares_out)?;
+
+        let key = DataKey::MuxedVolume(muxed_id);
+        let prev: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        let next = prev.checked_add(amount).ok_or(RouterError::Overflow)?;
+        env.storage().persistent().set(&key, &next);
+        Self::bump_persistent(&env, &key);
+
+        MuxedDeposited {
+            user,
+            vault_contract,
+            muxed_id,
+            assets: amount,
+            shares,
+        }
+        .publish(&env);
+        Ok(shares)
+    }
+
     fn deposit_core(
         env: &Env,
         user: Address,
@@ -2253,12 +2321,12 @@ impl VaneRouter {
         })
     }
 
-    /// Guardian emergency isolation without any external adapter calls (un-brickable if adapter panics/reverts).
-    pub fn force_mark_impaired(env: Env, adapter: Address) -> Result<(), RouterError> {
-        let roles = Self::roles(&env)?;
-        roles.guardian.require_auth();
-
-        let mut list = Self::adapters(&env);
+    fn apply_force_mark_impaired(
+        env: &Env,
+        guardian: Address,
+        adapter: Address,
+    ) -> Result<(), RouterError> {
+        let mut list = Self::adapters(env);
         let mut found = false;
         for i in 0..list.len() {
             let mut cfg = list.get(i).unwrap();
@@ -2274,17 +2342,143 @@ impl VaneRouter {
         if !found {
             return Err(RouterError::AdapterNotFound);
         }
-        Self::set_adapters(&env, &list);
+        Self::set_adapters(env, &list);
         env.storage()
             .instance()
             .remove(&DataKey::PendingCap(adapter.clone()));
-        let ta = Self::compute_total_assets(&env)?;
-        Self::set_last_accounted(&env, ta);
+        let ta = Self::compute_total_assets(env)?;
+        Self::set_last_accounted(env, ta);
+        Self::bump_instance(env);
+
+        AdapterForceImpaired { guardian, adapter }.publish(env);
+        Ok(())
+    }
+
+    fn build_pq_pause_message(env: &Env, paused: bool, nonce: u64, deadline: u64) -> Bytes {
+        let mut msg = Bytes::from_slice(env, b"pause:");
+        msg.push_back(if paused { 1u8 } else { 0u8 });
+        msg.extend_from_slice(&nonce.to_be_bytes());
+        msg.extend_from_slice(&deadline.to_be_bytes());
+        msg.append(&env.current_contract_address().to_xdr(env));
+        msg
+    }
+
+    fn build_pq_impair_message(
+        env: &Env,
+        adapter: &Address,
+        nonce: u64,
+        deadline: u64,
+    ) -> Bytes {
+        let mut msg = Bytes::from_slice(env, b"impair:");
+        msg.append(&adapter.to_xdr(env));
+        msg.extend_from_slice(&nonce.to_be_bytes());
+        msg.extend_from_slice(&deadline.to_be_bytes());
+        msg.append(&env.current_contract_address().to_xdr(env));
+        msg
+    }
+
+    fn verify_and_consume_pq_sig(
+        env: &Env,
+        msg: &Bytes,
+        nonce: u64,
+        deadline: u64,
+        signature: &BytesN<3309>,
+    ) -> Result<(), RouterError> {
+        let pk: BytesN<1952> = env
+            .storage()
+            .instance()
+            .get(&DataKey::GuardianPqKey)
+            .ok_or(RouterError::PqKeyNotConfigured)?;
+        let current_nonce: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::GuardianPqNonce)
+            .unwrap_or(0);
+        if nonce != current_nonce {
+            return Err(RouterError::InvalidPqNonce);
+        }
+        if env.ledger().timestamp() > deadline {
+            return Err(RouterError::SignatureExpired);
+        }
+        let ctx = Bytes::from_slice(env, b"VANE_PQ_GUARDIAN_V1");
+        env.crypto().ml_dsa_65_verify(&pk, msg, signature, &ctx);
+        let next_nonce = current_nonce
+            .checked_add(1)
+            .ok_or(RouterError::Overflow)?;
+        env.storage()
+            .instance()
+            .set(&DataKey::GuardianPqNonce, &next_nonce);
+        Ok(())
+    }
+
+    /// Guardian emergency isolation without any external adapter calls (un-brickable if adapter panics/reverts).
+    pub fn force_mark_impaired(env: Env, adapter: Address) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.guardian.require_auth();
+        Self::apply_force_mark_impaired(&env, roles.guardian, adapter)
+    }
+
+    /// Protocol 30 CAP-87: Owner configures a NIST FIPS-204 ML-DSA-65 post-quantum public key for the Guardian kill-switch.
+    pub fn set_guardian_pq_key(
+        env: Env,
+        pq_public_key: BytesN<1952>,
+    ) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.owner.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::GuardianPqKey, &pq_public_key);
+        Self::bump_instance(&env);
+        GuardianPqKeyUpdated {
+            owner: roles.owner,
+            key_len: 1952,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Protocol 30 CAP-87: Post-Quantum ML-DSA-65 emergency pause toggle (permissionless relay with valid PQ signature).
+    pub fn pq_emergency_pause(
+        env: Env,
+        paused: bool,
+        nonce: u64,
+        deadline: u64,
+        signature: BytesN<3309>,
+    ) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        let msg = Self::build_pq_pause_message(&env, paused, nonce, deadline);
+        Self::verify_and_consume_pq_sig(&env, &msg, nonce, deadline, &signature)?;
+        env.storage().instance().set(&DataKey::Paused, &paused);
         Self::bump_instance(&env);
 
-        AdapterForceImpaired {
+        PausedToggled {
             guardian: roles.guardian,
-            adapter,
+            paused,
+        }
+        .publish(&env);
+        PqEmergencyExecuted {
+            action: Symbol::new(&env, "pause"),
+            nonce,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Protocol 30 CAP-87: Post-Quantum ML-DSA-65 emergency adapter impairment isolation.
+    pub fn pq_force_mark_impaired(
+        env: Env,
+        adapter: Address,
+        nonce: u64,
+        deadline: u64,
+        signature: BytesN<3309>,
+    ) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        let msg = Self::build_pq_impair_message(&env, &adapter, nonce, deadline);
+        Self::verify_and_consume_pq_sig(&env, &msg, nonce, deadline, &signature)?;
+        Self::apply_force_mark_impaired(&env, roles.guardian, adapter)?;
+        PqEmergencyExecuted {
+            action: Symbol::new(&env, "impair"),
+            nonce,
         }
         .publish(&env);
         Ok(())
@@ -2327,6 +2521,26 @@ impl VaneRouter {
             Self::bump_persistent(&env, &key);
         }
         vol
+    }
+
+    pub fn muxed_volume(env: Env, muxed_id: u64) -> i128 {
+        let key = DataKey::MuxedVolume(muxed_id);
+        let vol: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        if vol > 0 {
+            Self::bump_persistent(&env, &key);
+        }
+        vol
+    }
+
+    pub fn guardian_pq_key(env: Env) -> Option<BytesN<1952>> {
+        env.storage().instance().get(&DataKey::GuardianPqKey)
+    }
+
+    pub fn guardian_pq_nonce(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::GuardianPqNonce)
+            .unwrap_or(0)
     }
 
     pub fn get_user_position(env: Env, user: Address) -> Result<UserPosition, RouterError> {
@@ -3012,13 +3226,21 @@ impl VaneRouter {
     pub fn transfer(
         env: Env,
         from: Address,
-        to: Address,
+        to: MuxedAddress,
         amount: i128,
     ) -> Result<(), RouterError> {
         from.require_auth();
-        Self::move_shares(&env, &from, &to, amount)?;
+        let to_addr = to.address();
+        let to_muxed_id = to.id();
+        Self::move_shares(&env, &from, &to_addr, amount)?;
         Self::bump_instance(&env);
-        Transferred { from, to, amount }.publish(&env);
+        Transferred {
+            from,
+            to: to_addr,
+            to_muxed_id,
+            amount,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -3041,7 +3263,13 @@ impl VaneRouter {
         Self::set_allowance_entry(&env, &from, &spender, next_allowance, entry.expiration_ledger);
         Self::move_shares(&env, &from, &to, amount)?;
         Self::bump_instance(&env);
-        Transferred { from, to, amount }.publish(&env);
+        Transferred {
+            from,
+            to,
+            to_muxed_id: None,
+            amount,
+        }
+        .publish(&env);
         Ok(())
     }
 
