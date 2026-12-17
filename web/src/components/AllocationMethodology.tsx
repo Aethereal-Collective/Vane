@@ -237,7 +237,7 @@ export function AllocationMethodology({
                     </TableCell>
 
                     <TableCell className="font-mono text-xs text-[var(--fg)] tabular-nums whitespace-nowrap">
-                      {formatCompactUsd(entry.poolTvlUsd)}
+                      {entry.poolTvlUsd !== null ? formatCompactUsd(entry.poolTvlUsd) : "Unindexed"}
                     </TableCell>
 
                     <TableCell className="font-mono text-xs tabular-nums whitespace-nowrap">

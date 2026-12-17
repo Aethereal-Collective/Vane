@@ -52,7 +52,6 @@ import {
   fetchVaultActivity,
   fetchVaultSnapshot,
   fundTestnetAccount,
-  getInitialSnapshot,
   type IndexedHistoryPoint,
   type LiveVaultState,
   type VaultActivityEvent,
@@ -70,8 +69,6 @@ import {
   disconnectStellarWallet,
   getActiveWalletAddress,
 } from "./lib/wallet";
-
-const INITIAL_SNAPSHOT = getInitialSnapshot();
 
 export default function App() {
   const [initialRoute] = useState<ParsedRoute>(() =>
@@ -127,9 +124,9 @@ export default function App() {
     );
   }, [hideBalances, compactNumbers]);
   const [network, setNetwork] = useState<NetworkMode>("testnet");
-  const [vault, setVault] = useState<LiveVaultState | null>(INITIAL_SNAPSHOT.vault);
-  const [venues, setVenues] = useState<VenueRiskInput[]>(INITIAL_SNAPSHOT.venues);
-  const [loading, setLoading] = useState(false);
+  const [vault, setVault] = useState<LiveVaultState | null>(null);
+  const [venues, setVenues] = useState<VenueRiskInput[]>([]);
+  const [loading, setLoading] = useState(true);
   const [walletAddr, setWalletAddr] = useState<string>("");
   const [userShares, setUserShares] = useState<number>(0);
   const [userAssetBal, setUserAssetBal] = useState<number>(0);
@@ -872,7 +869,7 @@ export default function App() {
                       {securityView === "firewall" ? (
                         <InteractiveSecurityPipeline />
                       ) : (
-                        <AnimatedHwmChart />
+                        <AnimatedHwmChart vault={vault} />
                       )}
                     </div>
 
@@ -925,7 +922,7 @@ export default function App() {
                   </p>
                 </div>
 
-                <RiskGraphPanel venues={venues} vault={vault} />
+                <RiskGraphPanel venues={venues} vault={vault} latestTxHash={txHash} />
 
                 <VenueRiskTable
                   vault={vault}

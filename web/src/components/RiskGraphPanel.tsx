@@ -4,7 +4,6 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { INDEXER_URL } from "../lib/config";
-import { buildExposureResponse, buildRiskGraphResponse } from "../lib/apiHandlers";
 import type { VenueRiskInput } from "../lib/risk";
 import { getRiskProfile, type LetterGrade } from "../lib/riskGraph";
 import type { LiveVaultState } from "../lib/stellar";
@@ -13,6 +12,7 @@ import { ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 interface RiskGraphPanelProps {
   venues: VenueRiskInput[];
   vault: LiveVaultState | null;
+  latestTxHash?: string;
 }
 
 function gradeBadgeVariant(grade: LetterGrade): "positive" | "warning" | "danger" {
@@ -21,23 +21,30 @@ function gradeBadgeVariant(grade: LetterGrade): "positive" | "warning" | "danger
   return "danger";
 }
 
-export function RiskGraphPanel({ venues, vault }: RiskGraphPanelProps) {
+export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPanelProps) {
   const [selectedTag, setSelectedTag] = useState<string>(
     venues[0]?.protocolTag || "blend"
   );
   const [activeEndpoint, setActiveEndpoint] = useState<"exposure" | "challenge" | "paid">(
     "exposure"
   );
+  const [txProofInput, setTxProofInput] = useState<string>(latestTxHash);
   const [apiStatus, setApiStatus] = useState<number | null>(null);
   const [apiBody, setApiBody] = useState<string>("");
   const [apiLoading, setApiLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (latestTxHash && !txProofInput) {
+      setTxProofInput(latestTxHash);
+    }
+  }, [latestTxHash, txProofInput]);
 
   const profile = getRiskProfile(selectedTag);
 
   async function callApi(
     endpoint: "exposure" | "challenge" | "paid",
     path: string,
-    withPaymentProof = false
+    txProof?: string
   ) {
     setActiveEndpoint(endpoint);
     setApiLoading(true);
@@ -46,38 +53,32 @@ export function RiskGraphPanel({ venues, vault }: RiskGraphPanelProps) {
         ? `${INDEXER_URL.replace(/\/+$/, "")}${path}`
         : path;
       const headers: Record<string, string> = {};
-      if (withPaymentProof) {
-        headers["X-PAYMENT"] = "stellar-usdc-testnet-proof";
+      if (txProof !== undefined) {
+        headers["X-PAYMENT"] = txProof.trim();
       }
       const res = await fetch(targetUrl, { headers });
-      const contentType = res.headers.get("content-type") || "";
-      if (!INDEXER_URL && !contentType.includes("application/json")) {
-        // Static production preview without Indexer configured: serve deterministic fallback
-        const fallback =
-          endpoint === "exposure"
-            ? buildExposureResponse()
-            : buildRiskGraphResponse(withPaymentProof ? "stellar-usdc-testnet-proof" : null);
-        setApiStatus(fallback.status);
-        setApiBody(JSON.stringify(fallback.body, null, 2));
-        return;
-      }
       const text = await res.text();
       setApiStatus(res.status);
       setApiBody(text);
-    } catch {
-      const fallback =
-        endpoint === "exposure"
-          ? buildExposureResponse()
-          : buildRiskGraphResponse(withPaymentProof ? "stellar-usdc-testnet-proof" : null);
-      setApiStatus(fallback.status);
-      setApiBody(JSON.stringify(fallback.body, null, 2));
+    } catch (err) {
+      setApiStatus(503);
+      setApiBody(
+        JSON.stringify(
+          {
+            error: "Live API request failed",
+            detail: err instanceof Error ? err.message : String(err),
+          },
+          null,
+          2
+        )
+      );
     } finally {
       setApiLoading(false);
     }
   }
 
   useEffect(() => {
-    void callApi("exposure", "/api/v1/vault/exposure", false);
+    void callApi("exposure", "/api/v1/vault/exposure");
   }, []);
 
   return (
@@ -265,30 +266,40 @@ export function RiskGraphPanel({ venues, vault }: RiskGraphPanelProps) {
                 size="sm"
                 variant={activeEndpoint === "exposure" ? "accent" : "outline"}
                 disabled={apiLoading}
-                onClick={() => void callApi("exposure", "/api/v1/vault/exposure", false)}
+                onClick={() => void callApi("exposure", "/api/v1/vault/exposure")}
                 className="font-mono text-xs"
               >
-                Free Exposure
+                Free Exposure (Live RPC)
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant={activeEndpoint === "challenge" ? "accent" : "outline"}
                 disabled={apiLoading}
-                onClick={() => void callApi("challenge", "/api/v1/agent/risk-graph", false)}
+                onClick={() => void callApi("challenge", "/api/v1/agent/risk-graph")}
                 className="font-mono text-xs"
               >
                 x402 Challenge (402)
               </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={txProofInput}
+                onChange={(e) => setTxProofInput(e.target.value)}
+                placeholder="Paste 64-hex Stellar Testnet TX hash for X-PAYMENT"
+                className="h-9 min-w-[260px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--fg)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+              />
               <Button
                 type="button"
                 size="sm"
                 variant={activeEndpoint === "paid" ? "default" : "outline"}
-                disabled={apiLoading}
-                onClick={() => void callApi("paid", "/api/v1/agent/risk-graph", true)}
+                disabled={apiLoading || !txProofInput.trim()}
+                onClick={() => void callApi("paid", "/api/v1/agent/risk-graph", txProofInput)}
                 className="font-mono text-xs"
               >
-                x402 Paid (200)
+                Verify TX (x402)
               </Button>
             </div>
 

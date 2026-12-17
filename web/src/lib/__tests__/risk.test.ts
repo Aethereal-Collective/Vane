@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   computeWaterFillingAllocation,
   evaluateVenueRisk,
@@ -7,19 +7,109 @@ import {
 } from "../risk";
 import { RISK_GRAPH_PROFILES } from "../riskGraph";
 
-vi.mock("../wallet", () => ({
-  connectStellarWallet: vi.fn(),
-  signTransactionXdr: vi.fn(),
-}));
-
-import { getInitialSnapshot } from "../stellar";
+const SAMPLE_VENUES: VenueRiskInput[] = [
+  {
+    id: "C_BLEND",
+    name: "Blend FixedV2 Pool",
+    protocolTag: "blend",
+    status: "Active",
+    apyBps: 720,
+    utilizationBps: 6400,
+    maxUtilBps: 9000,
+    backstopBps: 1850,
+    maxAllocationBps: 2500,
+    maxAbsoluteCap: 250_000_0000000,
+    realAssets: 525_0000000,
+    riskTier: 1,
+    exitProfile: "Instant",
+    hasClawbackFlag: false,
+  },
+  {
+    id: "C_CURVE",
+    name: "Curve Stable Pool",
+    protocolTag: "curve",
+    status: "Active",
+    apyBps: 640,
+    utilizationBps: 4800,
+    maxUtilBps: 9000,
+    backstopBps: 2200,
+    maxAllocationBps: 2000,
+    maxAbsoluteCap: 200_000_0000000,
+    realAssets: 350_0000000,
+    riskTier: 1,
+    exitProfile: "Instant",
+    hasClawbackFlag: false,
+  },
+  {
+    id: "C_TEMPLAR",
+    name: "Templar Precept Lending",
+    protocolTag: "templar",
+    status: "Active",
+    apyBps: 750,
+    utilizationBps: 5800,
+    maxUtilBps: 9000,
+    backstopBps: 1900,
+    maxAllocationBps: 2000,
+    maxAbsoluteCap: 200_000_0000000,
+    realAssets: 490_0000000,
+    riskTier: 1,
+    exitProfile: "Instant",
+    hasClawbackFlag: false,
+  },
+  {
+    id: "C_SPECTRA",
+    name: "Spectra Fixed-Rate RWA",
+    protocolTag: "spectra",
+    status: "Active",
+    apyBps: 840,
+    utilizationBps: 4200,
+    maxUtilBps: 8500,
+    backstopBps: 1500,
+    maxAllocationBps: 1200,
+    maxAbsoluteCap: 120_000_0000000,
+    realAssets: 315_0000000,
+    riskTier: 2,
+    exitProfile: "Fixed-Term",
+    hasClawbackFlag: false,
+  },
+  {
+    id: "C_SOROSWAP",
+    name: "Soroswap Stable LP",
+    protocolTag: "soroswap",
+    status: "Active",
+    apyBps: 810,
+    utilizationBps: 6300,
+    maxUtilBps: 8500,
+    backstopBps: 1350,
+    maxAllocationBps: 1200,
+    maxAbsoluteCap: 120_000_0000000,
+    realAssets: 280_0000000,
+    riskTier: 2,
+    exitProfile: "Instant",
+    hasClawbackFlag: false,
+  },
+  {
+    id: "C_ZENEX",
+    name: "Zenex Perps Vault",
+    protocolTag: "zenex",
+    status: "Active",
+    apyBps: 1120,
+    utilizationBps: 7100,
+    maxUtilBps: 8000,
+    backstopBps: 1100,
+    maxAllocationBps: 600,
+    maxAbsoluteCap: 60_000_0000000,
+    realAssets: 192_5000000,
+    riskTier: 3,
+    exitProfile: "Queued",
+    hasClawbackFlag: false,
+  },
+];
 
 describe("Vane Water-Filling & Risk Engine", () => {
-  const { venues } = getInitialSnapshot();
-
   it("conserves 100% of deposit across idle buffer and venues from $100 to $10M", () => {
     for (const depositUsd of [100, 1000, 10_000, 100_000, 500_000, 10_000_000]) {
-      const res = computeWaterFillingAllocation(venues, depositUsd, 1000);
+      const res = computeWaterFillingAllocation(SAMPLE_VENUES, depositUsd, 1000);
       const sumVenues = res.entries.reduce((acc, e) => acc + e.allocatedUsd, 0);
       expect(res.idleUsd + sumVenues).toBeCloseTo(depositUsd, 4);
       expect(res.idlePct).toBeCloseTo(10, 2);
@@ -27,7 +117,7 @@ describe("Vane Water-Filling & Risk Engine", () => {
   });
 
   it("strictly enforces per-venue hard allocation caps", () => {
-    const res = computeWaterFillingAllocation(venues, 100_000, 1000);
+    const res = computeWaterFillingAllocation(SAMPLE_VENUES, 100_000, 1000);
     for (const entry of res.entries) {
       const maxPct = entry.venue.maxAllocationBps / 100;
       expect(entry.allocatedPct).toBeLessThanOrEqual(maxPct + 0.05);
@@ -35,7 +125,7 @@ describe("Vane Water-Filling & Risk Engine", () => {
   });
 
   it("routes zero capital to impaired or over-utilized venues", () => {
-    const stressed: VenueRiskInput[] = venues.map((v, i) => {
+    const stressed: VenueRiskInput[] = SAMPLE_VENUES.map((v, i) => {
       if (i === 0) return { ...v, status: "Impaired" };
       if (i === 1) return { ...v, utilizationBps: 9500, maxUtilBps: 9000 };
       return v;
@@ -49,7 +139,7 @@ describe("Vane Water-Filling & Risk Engine", () => {
 
   it("handles zero, negative, NaN, and empty venue inputs without throwing or returning NaN", () => {
     for (const bad of [0, -100, Number.NaN]) {
-      const res = computeWaterFillingAllocation(venues, bad, 1000);
+      const res = computeWaterFillingAllocation(SAMPLE_VENUES, bad, 1000);
       expect(Number.isNaN(res.idleUsd)).toBe(false);
       expect(res.idleUsd).toBe(0);
       for (const e of res.entries) {

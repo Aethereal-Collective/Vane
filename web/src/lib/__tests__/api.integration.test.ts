@@ -1,52 +1,91 @@
 import { describe, expect, it } from "vitest";
-import { GET as getExposure } from "../../../api/v1/vault/exposure";
 import { GET as getRiskGraph } from "../../../api/v1/agent/risk-graph";
-import { buildExposureResponse, buildRiskGraphResponse } from "../apiHandlers";
+import { handleRiskGraphRequest } from "../apiHandlers";
 
-describe("Vane REST & x402 API Handlers (CI-Safe + Vercel Functions)", () => {
-  it("exposure handler & Vercel GET function return HTTP 200 with 10 exposures and zero XLM", async () => {
-    const res = buildExposureResponse();
-    expect(res.status).toBe(200);
-    expect(res.body.vault).toBe("Vane USDC Vault");
-    expect(res.body.totalAssetsUsd).toBeGreaterThan(0);
-    expect(Array.isArray(res.body.exposures)).toBe(true);
-    expect(res.body.exposures).toHaveLength(10);
-    expect(JSON.stringify(res.body)).not.toMatch(/\b(v?xlm)\b/i);
+const VALID_TX_HASH = "a".repeat(64);
 
-    const vercelRes = getExposure();
-    expect(vercelRes.status).toBe(200);
-    const vercelBody = await vercelRes.json();
-    expect(vercelBody.exposures).toHaveLength(10);
-  });
-
-  it("risk-graph handler & Vercel GET function return HTTP 402 without X-PAYMENT proof", () => {
-    const res = buildRiskGraphResponse(null);
+describe("Vane Live x402 & Horizon Verification Handlers", () => {
+  it("returns HTTP 402 without X-PAYMENT header", async () => {
+    const res = await handleRiskGraphRequest(null);
     expect(res.status).toBe(402);
     expect(res.headers["X-Payment-Required"]).toBeTruthy();
     const body = res.body as { x402Version: number; asset: string };
     expect(body.x402Version).toBe(1);
     expect(body.asset).toBe("USDC");
 
-    const vercelRes = getRiskGraph(new Request("https://vane.vercel.app/api/v1/agent/risk-graph"));
+    const vercelRes = await getRiskGraph(
+      new Request("https://vane.aethereal.top/api/v1/agent/risk-graph")
+    );
     expect(vercelRes.status).toBe(402);
     expect(vercelRes.headers.get("X-Payment-Required")).toBeTruthy();
   });
 
-  it("risk-graph handler & Vercel GET function return HTTP 200 when X-PAYMENT is provided", async () => {
-    const res = buildRiskGraphResponse("stellar-usdc-testnet-proof");
-    expect(res.status).toBe(200);
-    expect((res.body as { x402Settled: boolean }).x402Settled).toBe(true);
-    expect(Object.keys((res.body as { profiles: Record<string, unknown> }).profiles)).toHaveLength(
-      10
-    );
+  it("rejects arbitrary or fake non-hex X-PAYMENT proofs with HTTP 402", async () => {
+    for (const fake of ["asal123", "stellar-usdc-testnet-proof", "0x1234"]) {
+      const res = await handleRiskGraphRequest(fake);
+      expect(res.status).toBe(402);
+      expect((res.body as { error?: string }).error).toMatch(/64-hex/i);
+    }
+  });
 
-    const vercelRes = getRiskGraph(
-      new Request("https://vane.vercel.app/api/v1/agent/risk-graph", {
-        headers: { "X-PAYMENT": "stellar-usdc-testnet-proof" },
-      })
+  it("rejects unconfirmed or failed Horizon transactions with HTTP 402", async () => {
+    const notFound = await handleRiskGraphRequest(VALID_TX_HASH, {}, {
+      fetchFn: async () => new Response("Not Found", { status: 404 }),
+    });
+    expect(notFound.status).toBe(402);
+
+    const failedTx = await handleRiskGraphRequest(VALID_TX_HASH, {}, {
+      fetchFn: async () =>
+        new Response(JSON.stringify({ successful: false, ledger: 123 }), { status: 200 }),
+    });
+    expect(failedTx.status).toBe(402);
+  });
+
+  it("returns HTTP 200 with verified ledger metadata when Horizon confirms a valid TX", async () => {
+    const res = await handleRiskGraphRequest(
+      VALID_TX_HASH,
+      {},
+      {
+        fetchFn: async () =>
+          new Response(
+            JSON.stringify({
+              successful: true,
+              ledger: 6265001,
+              created_at: "2026-12-17T03:00:00Z",
+              source_account: "GABC123",
+            }),
+            { status: 200 }
+          ),
+        loadExposureFn: async () => ({
+          status: 200,
+          body: {
+            vault: "Vane USDC Vault",
+            network: "stellar:testnet",
+            routerId: "CDHAACJ53BR2Y7AAOM77HACJYKCQULQHDCX6WIJRRGQ2JAV4A6DBDP63",
+            latestLedger: 6265001,
+            protocolVersion: 30,
+            paused: false,
+            totalAssetsUsd: 3500,
+            idleAssetsUsd: 350,
+            idleBufferPct: 10,
+            sharePrice: 1,
+            highWaterMark: 1,
+            blendedApyBps: 683,
+            exposures: [],
+          },
+        }),
+      }
     );
-    expect(vercelRes.status).toBe(200);
-    const vercelBody = await vercelRes.json();
-    expect(vercelBody.x402Settled).toBe(true);
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      x402Settled: boolean;
+      verifiedOnLedger: number;
+      explorerUrl: string;
+      profiles: Record<string, unknown>;
+    };
+    expect(body.x402Settled).toBe(true);
+    expect(body.verifiedOnLedger).toBe(6265001);
+    expect(body.explorerUrl).toContain(VALID_TX_HASH);
+    expect(Object.keys(body.profiles)).toHaveLength(10);
   });
 });

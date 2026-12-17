@@ -29,28 +29,16 @@ export interface RiskEvaluation {
   }[];
 }
 
-export const POOL_TVL_USD: Record<string, number> = {
-  blend: 18_500_000,
-  curve: 12_000_000,
-  templar: 9_500_000,
-  defindex: 8_000_000,
-  aquarius: 7_500_000,
-  xoxno: 6_500_000,
-  spectra: 5_000_000,
-  soroswap: 4_500_000,
-  zenex: 1_800_000,
-  axis: 1_400_000,
-};
-
 let livePoolTvlMap: Record<string, number> = {};
 
 export function setLivePoolTvlMap(map: Record<string, number>) {
   livePoolTvlMap = { ...map };
 }
 
-export function getPoolTvlUsd(protocolTag: string): number {
+export function getPoolTvlUsd(protocolTag: string): number | null {
   const key = protocolTag.toLowerCase();
-  return livePoolTvlMap[key] ?? POOL_TVL_USD[key] ?? 5_000_000;
+  const val = livePoolTvlMap[key];
+  return typeof val === "number" && Number.isFinite(val) && val > 0 ? val : null;
 }
 
 export function getTierWeight(riskTier: number): number {
@@ -137,8 +125,14 @@ export function evaluateVenueRisk(v: VenueRiskInput): RiskEvaluation {
       },
       {
         label: "Pool Depth",
-        value: formatCompactUsd(getPoolTvlUsd(v.protocolTag)),
-        ok: getPoolTvlUsd(v.protocolTag) >= 4_000_000,
+        value: (() => {
+          const tvl = getPoolTvlUsd(v.protocolTag);
+          return tvl !== null ? formatCompactUsd(tvl) : "On-chain cap";
+        })(),
+        ok: (() => {
+          const tvl = getPoolTvlUsd(v.protocolTag);
+          return tvl !== null ? tvl >= 4_000_000 : v.maxAbsoluteCap > 0;
+        })(),
       },
     ],
   };
@@ -148,7 +142,7 @@ export interface WaterFillEntry {
   venue: VenueRiskInput;
   supplyQueueRank: number;
   withdrawQueueRank: number;
-  poolTvlUsd: number;
+  poolTvlUsd: number | null;
   baseRiskAdjApyBps: number;
   marginalApyBps: number;
   allocatedUsd: number;
@@ -175,12 +169,14 @@ export function computeWaterFillingAllocation(
 
   const state = venues.map((v) => {
     const poolTvlUsd = getPoolTvlUsd(v.protocolTag);
+    const depthAnchor = poolTvlUsd ?? Math.max(100_000, v.maxAbsoluteCap / 10_000_000);
     const baseRiskAdjApyBps = Math.round(v.apyBps * getTierWeight(v.riskTier));
     const eligible = v.status === "Active" && v.utilizationBps <= v.maxUtilBps && v.maxAllocationBps > 0;
     const capUsd = eligible ? (safeTotal * v.maxAllocationBps) / 10_000 : 0;
     return {
       venue: v,
       poolTvlUsd,
+      depthAnchor,
       baseRiskAdjApyBps,
       allocatedUsd: 0,
       capUsd,
@@ -202,7 +198,7 @@ export function computeWaterFillingAllocation(
       for (let i = 0; i < state.length; i++) {
         const s = state[i];
         if (!s.eligible || s.allocatedUsd >= s.capUsd - 1e-6) continue;
-        const marginal = s.baseRiskAdjApyBps * (s.poolTvlUsd / (s.poolTvlUsd + s.allocatedUsd * 18));
+        const marginal = s.baseRiskAdjApyBps * (s.depthAnchor / (s.depthAnchor + s.allocatedUsd * 18));
         if (marginal > bestMarginal) {
           bestMarginal = marginal;
           bestIdx = i;
@@ -219,12 +215,12 @@ export function computeWaterFillingAllocation(
     }
   }
 
-  // Supply Queue rank: descending baseRiskAdjApyBps, tie-broken by higher Pool TVL
+  // Supply Queue rank: descending baseRiskAdjApyBps, tie-broken by higher depthAnchor
   const supplyOrder = [...state]
     .sort((a, b) =>
       b.baseRiskAdjApyBps !== a.baseRiskAdjApyBps
         ? b.baseRiskAdjApyBps - a.baseRiskAdjApyBps
-        : b.poolTvlUsd - a.poolTvlUsd
+        : b.depthAnchor - a.depthAnchor
     )
     .map((s) => s.venue.id);
 
@@ -235,14 +231,14 @@ export function computeWaterFillingAllocation(
     .sort((a, b) => {
       const ep = exitPriority(a.venue.exitProfile) - exitPriority(b.venue.exitProfile);
       if (ep !== 0) return ep;
-      if (b.poolTvlUsd !== a.poolTvlUsd) return b.poolTvlUsd - a.poolTvlUsd;
+      if (b.depthAnchor !== a.depthAnchor) return b.depthAnchor - a.depthAnchor;
       return a.baseRiskAdjApyBps - b.baseRiskAdjApyBps;
     })
     .map((s) => s.venue.id);
 
   const entries: WaterFillEntry[] = state.map((s) => {
     const marginalApyBps = Math.round(
-      s.baseRiskAdjApyBps * (s.poolTvlUsd / (s.poolTvlUsd + s.allocatedUsd * 18))
+      s.baseRiskAdjApyBps * (s.depthAnchor / (s.depthAnchor + s.allocatedUsd * 18))
     );
     const allocatedPct = safeTotal > 0 ? (s.allocatedUsd / safeTotal) * 100 : 0;
     return {

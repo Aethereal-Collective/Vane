@@ -1,7 +1,7 @@
-import { buildExposureResponse } from "../../../src/lib/apiHandlers.js";
+import { fetchLiveOnChainExposure } from "../../../src/lib/apiHandlers.js";
 
-export function GET(): Response {
-  const out = buildExposureResponse(
+export async function GET(): Promise<Response> {
+  const out = await fetchLiveOnChainExposure(
     typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {}
   );
   return new Response(JSON.stringify(out.body, null, 2), {
@@ -9,7 +9,7 @@ export function GET(): Response {
     headers: {
       "Content-Type": "application/json",
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": "s-maxage=30, stale-while-revalidate=60",
+      "Cache-Control": out.status === 200 ? "s-maxage=15, stale-while-revalidate=30" : "no-store",
     },
   });
 }

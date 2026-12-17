@@ -472,7 +472,10 @@ const riskGraph = await paid.json();`;
                             {formatApy(v.apyBps)}
                           </TableCell>
                           <TableCell className="font-mono text-xs tabular-nums">
-                            {formatCompactUsd(getPoolTvlUsd(v.protocolTag))}
+                            {(() => {
+                              const tvl = getPoolTvlUsd(v.protocolTag);
+                              return tvl !== null ? formatCompactUsd(tvl) : "Unindexed";
+                            })()}
                           </TableCell>
                           <TableCell className="font-mono text-xs tabular-nums">
                             {(v.maxAllocationBps / 100).toFixed(0)}%

@@ -1,16 +1,16 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { buildExposureResponse, buildRiskGraphResponse } from "./src/lib/apiHandlers";
+import { fetchLiveOnChainExposure, handleRiskGraphRequest } from "./src/lib/apiHandlers";
 
 function vaneApiPlugin(env: Record<string, string>): Plugin {
   return {
     name: "vane-api-middleware",
     configureServer(server) {
-      server.middlewares.use((req, res, next) => {
+      server.middlewares.use(async (req, res, next) => {
         const url = req.url?.split("?")[0];
         if (url === "/api/v1/vault/exposure") {
-          const out = buildExposureResponse(env);
+          const out = await fetchLiveOnChainExposure(env);
           res.statusCode = out.status;
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(out.body, null, 2));
@@ -18,14 +18,14 @@ function vaneApiPlugin(env: Record<string, string>): Plugin {
         }
 
         if (url === "/api/v1/agent/risk-graph") {
-          const out = buildRiskGraphResponse(
+          const out = await handleRiskGraphRequest(
             req.headers["x-payment"] ? String(req.headers["x-payment"]) : null,
             env
           );
           res.statusCode = out.status;
           res.setHeader("Content-Type", "application/json");
           for (const [k, v] of Object.entries(out.headers)) {
-            res.setHeader(k, v);
+            if (typeof v === "string") res.setHeader(k, v);
           }
           res.end(JSON.stringify(out.body, null, 2));
           return;

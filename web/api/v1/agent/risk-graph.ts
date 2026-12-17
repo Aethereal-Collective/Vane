@@ -1,8 +1,8 @@
-import { buildRiskGraphResponse } from "../../../src/lib/apiHandlers.js";
+import { handleRiskGraphRequest } from "../../../src/lib/apiHandlers.js";
 
-export function GET(request: Request): Response {
+export async function GET(request: Request): Promise<Response> {
   const paymentHeader = request.headers.get("x-payment");
-  const out = buildRiskGraphResponse(
+  const out = await handleRiskGraphRequest(
     paymentHeader,
     typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {}
   );

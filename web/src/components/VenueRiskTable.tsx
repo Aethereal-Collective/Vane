@@ -86,8 +86,11 @@ export function VenueRiskTable({
                         <div>
                           <div className="font-semibold text-[var(--fg)]">{venue.name}</div>
                           <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
-                            {venue.protocolTag} / {venue.exitProfile} /{" "}
-                            {formatCompactUsd(getPoolTvlUsd(venue.protocolTag))} TVL
+                            {venue.protocolTag} / {venue.exitProfile}
+                            {(() => {
+                              const tvl = getPoolTvlUsd(venue.protocolTag);
+                              return tvl !== null ? ` / ${formatCompactUsd(tvl)} TVL` : "";
+                            })()}
                           </div>
                         </div>
                       </div>

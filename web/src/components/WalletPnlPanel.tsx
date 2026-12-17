@@ -1,4 +1,3 @@
-import { useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -39,25 +38,15 @@ export function WalletPnlPanel({
   onSwitchWallet,
   hideBalances = false,
 }: WalletPnlPanelProps) {
-  const [previewSample, setPreviewSample] = useState(false);
-
   const totalUserSharesRaw = userShares + pendingRedeem;
   const hasLivePosition = Boolean(walletAddr && totalUserSharesRaw > 0);
-  const usingSample = !hasLivePosition && previewSample;
 
-  const currentValueRaw = hasLivePosition
-    ? totalUserSharesRaw * sharePrice
-    : usingSample
-      ? 10_000 * 10_000_000 * sharePrice
-      : 0;
-
+  const currentValueRaw = hasLivePosition ? totalUserSharesRaw * sharePrice : 0;
   const principalRaw = hasLivePosition
     ? costBasisUsd != null && costBasisUsd > 0
       ? costBasisUsd * 10_000_000
       : totalUserSharesRaw
-    : usingSample
-      ? 10_000 * 10_000_000
-      : 0;
+    : 0;
 
   const netProfitRaw = currentValueRaw - principalRaw;
   const pnlPct = principalRaw > 0 ? (netProfitRaw / principalRaw) * 100 : 0;
@@ -65,23 +54,7 @@ export function WalletPnlPanel({
   const projected30dRaw = currentValueRaw * (apyDec * (30 / 365));
   const projected1yRaw = currentValueRaw * apyDec;
 
-  const trajectory = useMemo(() => {
-    if (historyPoints && historyPoints.length >= 2) {
-      return historyPoints;
-    }
-    const dailyRate = apyDec / 365;
-    const baseAnchor = sharePrice > 1 ? Math.max(1.0, sharePrice - dailyRate * 30) : 1.0;
-    const pts: { day: string; price: number; hwm: number }[] = [];
-    for (let d = 0; d <= 30; d += 3) {
-      const p = Number((baseAnchor + (sharePrice > 1 ? (sharePrice - baseAnchor) * (d / 30) : d * dailyRate)).toFixed(5));
-      pts.push({
-        day: d === 0 ? "T-30d" : d === 30 ? "Today" : `D${d}`,
-        price: p,
-        hwm: Number(Math.max(highWaterMark, p).toFixed(5)),
-      });
-    }
-    return pts;
-  }, [apyDec, sharePrice, highWaterMark, historyPoints]);
+  const hasRealHistory = Boolean(historyPoints && historyPoints.length >= 2);
 
   return (
     <div className="space-y-4">
@@ -100,25 +73,14 @@ export function WalletPnlPanel({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {!walletAddr && (
-              <>
-                {onConnect && (
-                  <button
-                    type="button"
-                    onClick={onConnect}
-                    className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90"
-                  >
-                    Connect Wallet
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setPreviewSample((v) => !v)}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 font-mono text-xs font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)]"
-                >
-                  {previewSample ? "Hide Sample" : "Preview $10,000"}
-                </button>
-              </>
+            {!walletAddr && onConnect && (
+              <button
+                type="button"
+                onClick={onConnect}
+                className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90"
+              >
+                Connect Wallet
+              </button>
             )}
             {walletAddr && (
               <>
@@ -187,9 +149,9 @@ export function WalletPnlPanel({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between border-b border-[var(--border)] pb-3">
           <div>
-            <CardTitle className="text-sm">30-Day vUSDC Share Price Trajectory</CardTitle>
+            <CardTitle className="text-sm">On-Chain vUSDC Share Price</CardTitle>
             <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
-              Live NAV: ${sharePrice.toFixed(4)} · HWM: ${highWaterMark.toFixed(4)}
+              Live NAV: ${sharePrice.toFixed(6)} · HWM: ${highWaterMark.toFixed(6)}
             </div>
           </div>
           <Badge variant="outline" className="font-mono text-xs">
@@ -197,55 +159,78 @@ export function WalletPnlPanel({
           </Badge>
         </CardHeader>
         <CardContent className="pt-4">
-          <div className="h-[220px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={trajectory} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="vaneShareFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#E4F222" stopOpacity={0.32} />
-                    <stop offset="95%" stopColor="#E4F222" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                <XAxis
-                  dataKey="day"
-                  tick={{ fontSize: 11, fill: "var(--muted)" }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  domain={["auto", "auto"]}
-                  tickFormatter={(v: number) => `$${v.toFixed(4)}`}
-                  tick={{ fontSize: 11, fill: "var(--muted)" }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={68}
-                />
-                <Tooltip
-                  wrapperStyle={{ zIndex: 30 }}
-                  contentStyle={{
-                    backgroundColor: "var(--surface)",
-                    color: "var(--fg)",
-                    border: "1px solid var(--border-strong)",
-                    borderRadius: "10px",
-                    fontSize: "12px",
-                    fontFamily: "JetBrains Mono, monospace",
-                    boxShadow: "0 10px 30px rgba(0, 0, 0, 0.35)",
-                  }}
-                  itemStyle={{ color: "var(--fg)", fontWeight: 600 }}
-                  labelStyle={{ color: "var(--muted)", marginBottom: "2px" }}
-                  formatter={(value: unknown) => [`$${Number(value).toFixed(5)}`, "vUSDC Price"]}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="price"
-                  stroke="#E4F222"
-                  strokeWidth={2}
-                  fill="url(#vaneShareFill)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {hasRealHistory && historyPoints ? (
+            <div className="h-[220px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={historyPoints} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="vaneShareFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#E4F222" stopOpacity={0.32} />
+                      <stop offset="95%" stopColor="#E4F222" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <XAxis
+                    dataKey="day"
+                    tick={{ fontSize: 11, fill: "var(--muted)" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={["auto", "auto"]}
+                    tickFormatter={(v: number) => `$${v.toFixed(4)}`}
+                    tick={{ fontSize: 11, fill: "var(--muted)" }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={68}
+                  />
+                  <Tooltip
+                    wrapperStyle={{ zIndex: 30 }}
+                    contentStyle={{
+                      backgroundColor: "var(--surface)",
+                      color: "var(--fg)",
+                      border: "1px solid var(--border-strong)",
+                      borderRadius: "10px",
+                      fontSize: "12px",
+                      fontFamily: "JetBrains Mono, monospace",
+                      boxShadow: "0 10px 30px rgba(0, 0, 0, 0.35)",
+                    }}
+                    itemStyle={{ color: "var(--fg)", fontWeight: 600 }}
+                    labelStyle={{ color: "var(--muted)", marginBottom: "2px" }}
+                    formatter={(value: unknown) => [`$${Number(value).toFixed(5)}`, "vUSDC Price"]}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="price"
+                    stroke="#E4F222"
+                    strokeWidth={2}
+                    fill="url(#vaneShareFill)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-lg border border-[var(--border)] font-mono tabular-nums">
+              <div className="p-3.5">
+                <div className="text-[11px] text-[var(--muted)]">Live Share Price</div>
+                <div className="mt-1 text-base font-semibold text-[var(--fg)]">
+                  ${sharePrice.toFixed(6)}
+                </div>
+              </div>
+              <div className="p-3.5">
+                <div className="text-[11px] text-[var(--muted)]">High-Water Mark</div>
+                <div className="mt-1 text-base font-semibold text-[var(--fg)]">
+                  ${highWaterMark.toFixed(6)}
+                </div>
+              </div>
+              <div className="p-3.5">
+                <div className="text-[11px] text-[var(--muted)]">Blended Net APY</div>
+                <div className="mt-1 text-base font-semibold text-[var(--accent)]">
+                  {formatApy(blendedApyBps)}
+                </div>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

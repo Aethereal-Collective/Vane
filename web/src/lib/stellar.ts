@@ -86,193 +86,6 @@ function getExitProfile(tag: string): "Instant" | "Queued" | "Fixed-Term" {
   return "Instant";
 }
 
-export function getInitialSnapshot(): { vault: LiveVaultState; venues: VenueRiskInput[] } {
-  const a = VANE_CONTRACTS.adapters;
-  const venues: VenueRiskInput[] = [
-    {
-      id: a.blend || "CAGSCL4ZUWGUES65AEAOVNCSWP2CITMJFZK2GO6IMJZKF2PPGZSELJDM",
-      name: "Blend FixedV2 Pool",
-      protocolTag: "blend",
-      status: "Active",
-      apyBps: 720,
-      utilizationBps: 6400,
-      maxUtilBps: 9000,
-      backstopBps: 1850,
-      maxAllocationBps: 2500,
-      maxAbsoluteCap: 250_000_0000000,
-      realAssets: 525_0000000,
-      riskTier: 1,
-      exitProfile: "Instant",
-      hasClawbackFlag: false,
-    },
-    {
-      id: a.defindex || "CCGIKWUGWL5BMNQHZ4PYCAHG4F3IXXT355W73TV2MMPRJR3QFXREPIZS",
-      name: "DeFindex Autocompound Vault",
-      protocolTag: "defindex",
-      status: "Active",
-      apyBps: 580,
-      utilizationBps: 5100,
-      maxUtilBps: 9000,
-      backstopBps: 2400,
-      maxAllocationBps: 1500,
-      maxAbsoluteCap: 150_000_0000000,
-      realAssets: 280_0000000,
-      riskTier: 1,
-      exitProfile: "Instant",
-      hasClawbackFlag: false,
-    },
-    {
-      id: a.spectra || "CDV54YZRQNDP77DDHCAQ6U4NCJPIMG7OINGVPRIZM2VF5CDPYV3KHVQE",
-      name: "Spectra Fixed-Rate RWA",
-      protocolTag: "spectra",
-      status: "Active",
-      apyBps: 840,
-      utilizationBps: 4200,
-      maxUtilBps: 8500,
-      backstopBps: 1500,
-      maxAllocationBps: 1200,
-      maxAbsoluteCap: 120_000_0000000,
-      realAssets: 315_0000000,
-      riskTier: 2,
-      exitProfile: "Fixed-Term",
-      hasClawbackFlag: false,
-    },
-    {
-      id: a.curve || "CBJ27SQBBWW4CWIBVX52S2C33U3JHBOPNQCRYO7NG66XTW5ODY6U2KCK",
-      name: "Curve Stable Pool",
-      protocolTag: "curve",
-      status: "Active",
-      apyBps: 640,
-      utilizationBps: 4800,
-      maxUtilBps: 9000,
-      backstopBps: 2200,
-      maxAllocationBps: 2000,
-      maxAbsoluteCap: 200_000_0000000,
-      realAssets: 350_0000000,
-      riskTier: 1,
-      exitProfile: "Instant",
-      hasClawbackFlag: false,
-    },
-    {
-      id: a.templar || "CAPSK3SR3YV2VBQ5JZLEXFFMEXMFL42T35S7HC3GYSRT6KPQVHNYDCNX",
-      name: "Templar Precept Lending",
-      protocolTag: "templar",
-      status: "Active",
-      apyBps: 750,
-      utilizationBps: 5800,
-      maxUtilBps: 9000,
-      backstopBps: 1900,
-      maxAllocationBps: 2000,
-      maxAbsoluteCap: 200_000_0000000,
-      realAssets: 490_0000000,
-      riskTier: 1,
-      exitProfile: "Instant",
-      hasClawbackFlag: false,
-    },
-    {
-      id: a.xoxno || "CDPTSDY5M7GJCTVZIS5GANSQSW766WEKQDVBHM6IYDN6JTKUG33TXNH5",
-      name: "XOXNO Lending Hub",
-      protocolTag: "xoxno",
-      status: "Active",
-      apyBps: 690,
-      utilizationBps: 5500,
-      maxUtilBps: 9000,
-      backstopBps: 1750,
-      maxAllocationBps: 1500,
-      maxAbsoluteCap: 150_000_0000000,
-      realAssets: 350_0000000,
-      riskTier: 1,
-      exitProfile: "Instant",
-      hasClawbackFlag: false,
-    },
-    {
-      id: a.aquarius || "CDGJZPU5335CX7GQAD5YJNLCOPZ3RIAHXPDU6KDGOVV5M7NR562G6RSS",
-      name: "Aquarius Stable LP",
-      protocolTag: "aquarius",
-      status: "Active",
-      apyBps: 780,
-      utilizationBps: 6100,
-      maxUtilBps: 8500,
-      backstopBps: 1400,
-      maxAllocationBps: 1200,
-      maxAbsoluteCap: 120_000_0000000,
-      realAssets: 245_0000000,
-      riskTier: 2,
-      exitProfile: "Instant",
-      hasClawbackFlag: false,
-    },
-    {
-      id: a.soroswap || "CAJGYJGIXL3U4OOULVT22EF42UWBHM2RT7RP62WUH7S5F4HRBTG5KMSS",
-      name: "Soroswap Stable LP",
-      protocolTag: "soroswap",
-      status: "Active",
-      apyBps: 810,
-      utilizationBps: 6300,
-      maxUtilBps: 8500,
-      backstopBps: 1350,
-      maxAllocationBps: 1200,
-      maxAbsoluteCap: 120_000_0000000,
-      realAssets: 280_0000000,
-      riskTier: 2,
-      exitProfile: "Instant",
-      hasClawbackFlag: false,
-    },
-    {
-      id: a.zenex || "CAOZGXRAWPHGQKWXFQ7WYF2EVS2FFT3PMXXP5W3KI22ZGX22CL4VSVQ5",
-      name: "Zenex Perps Vault",
-      protocolTag: "zenex",
-      status: "Active",
-      apyBps: 1120,
-      utilizationBps: 7100,
-      maxUtilBps: 8000,
-      backstopBps: 1100,
-      maxAllocationBps: 600,
-      maxAbsoluteCap: 60_000_0000000,
-      realAssets: 192_5000000,
-      riskTier: 3,
-      exitProfile: "Queued",
-      hasClawbackFlag: false,
-    },
-    {
-      id: a.axis || "CAGCJTBAH6K6AE75556VYJ7MT6C3F5D7RGU5T3NTYBOKB565K3LE5FWC",
-      name: "AXIS Orderbook Vault",
-      protocolTag: "axis",
-      status: "Active",
-      apyBps: 960,
-      utilizationBps: 6600,
-      maxUtilBps: 8000,
-      backstopBps: 1200,
-      maxAllocationBps: 500,
-      maxAbsoluteCap: 50_000_0000000,
-      realAssets: 122_5000000,
-      riskTier: 3,
-      exitProfile: "Queued",
-      hasClawbackFlag: false,
-    },
-  ];
-
-  return {
-    vault: {
-      asset: VANE_CONTRACTS.assetId || NETWORK_CONFIG.testnet.usdcContract,
-      paused: false,
-      totalAssets: 3500_0000000,
-      idleAssets: 350_0000000,
-      totalShares: 3500_0000000,
-      sharePrice: 10_000_000,
-      highWaterMark: 10_000_000,
-      performanceFeeBps: 1000,
-      idleBufferBps: 1000,
-      adapterCount: 10,
-      totalFeesMinted: 24847,
-      lastRebalanceTs: 1797351873,
-      latestLedger: 6263385,
-      protocolVersion: 30,
-      isLiveOnChain: true,
-    },
-    venues,
-  };
-}
-
 export async function fetchLiveNetworkInfo(network: NetworkMode) {
   const server = getServer(network);
   const latest = await server.getLatestLedger();
@@ -287,143 +100,70 @@ export async function fetchVaultSnapshot(
 ): Promise<{ vault: LiveVaultState; venues: VenueRiskInput[] }> {
   const netInfo = await fetchLiveNetworkInfo(network);
 
-  if (network === "testnet" && VANE_CONTRACTS.routerId) {
-    try {
-      const rawState = await simulateRead<Record<string, unknown>>(
-        "testnet",
-        VANE_CONTRACTS.routerId,
-        "get_vault_state"
-      );
-      const rawAdapters = await simulateRead<Array<Record<string, unknown>>>(
-        "testnet",
-        VANE_CONTRACTS.routerId,
-        "get_adapters"
-      );
-
-      const venues: VenueRiskInput[] = await Promise.all(
-        rawAdapters.map(async (cfg) => {
-          const adapterAddr = String(cfg.adapter);
-          const m = await simulateRead<Record<string, unknown>>(
-            "testnet",
-            adapterAddr,
-            "metrics"
-          );
-          const tag = String(m.protocol_tag || "stellar");
-          return {
-            id: adapterAddr,
-            name: String(m.name || adapterAddr.slice(0, 10)),
-            protocolTag: tag,
-            status: parseAdapterStatus(cfg.status),
-            apyBps: Number(m.apy_bps || 0),
-            utilizationBps: Number(m.utilization_bps || 0),
-            maxUtilBps: Number(cfg.max_util_bps || 9000),
-            backstopBps: Number(m.backstop_bps || 0),
-            maxAllocationBps: Number(cfg.max_allocation_bps || 0),
-            maxAbsoluteCap: Number(cfg.max_absolute_cap || 0),
-            realAssets: Number(m.real_assets || 0),
-            riskTier: Number(cfg.risk_tier || 2),
-            exitProfile: getExitProfile(tag),
-            hasClawbackFlag: false,
-          };
-        })
-      );
-
-      return {
-        vault: {
-          asset: String(rawState.asset || VANE_CONTRACTS.assetId),
-          paused: Boolean(rawState.paused),
-          totalAssets: Number(rawState.total_assets || 0),
-          idleAssets: Number(rawState.idle_assets || 0),
-          totalShares: Number(rawState.total_shares || 0),
-          sharePrice: Number(rawState.share_price || 10_000_000),
-          highWaterMark: Number(rawState.high_water_mark || 10_000_000),
-          performanceFeeBps: Number(rawState.performance_fee_bps || 1000),
-          idleBufferBps: Number(rawState.idle_buffer_bps || 1000),
-          adapterCount: Number(rawState.adapter_count || venues.length),
-          totalFeesMinted: Number(rawState.total_fees_minted || 0),
-          lastRebalanceTs: Number(rawState.last_rebalance_ts || 0),
-          latestLedger: netInfo.latestLedger,
-          protocolVersion: netInfo.protocolVersion,
-          isLiveOnChain: true,
-        },
-        venues,
-      };
-    } catch (err) {
-      console.warn("Live router read fallback:", err);
-    }
+  if (network !== "testnet" || !VANE_CONTRACTS.routerId) {
+    throw new Error(
+      "Mainnet router is not deployed yet. Switch to Stellar Testnet for live on-chain state."
+    );
   }
 
-  // Mainnet live reference matrix (read-only benchmark using verified Blend/DeFindex/Spectra Stellar venues)
-  const fallbackVenues: VenueRiskInput[] = [
-    {
-      id: NETWORK_CONFIG[network].blendPool,
-      name: "Blend FixedV2 USDC",
-      protocolTag: "blend",
-      status: "Active",
-      apyBps: 720,
-      utilizationBps: 6400,
-      maxUtilBps: 9000,
-      backstopBps: 1850,
-      maxAllocationBps: 5000,
-      maxAbsoluteCap: 50_000_0000000,
-      realAssets: 500_0000000,
-      riskTier: 1,
-      exitProfile: "Instant",
-      hasClawbackFlag: false,
-    },
-    {
-      id: NETWORK_CONFIG[network].defindexVault,
-      name: "DeFindex Autocompound USDC",
-      protocolTag: "defindex",
-      status: "Active",
-      apyBps: 580,
-      utilizationBps: 5100,
-      maxUtilBps: 9000,
-      backstopBps: 2400,
-      maxAllocationBps: 4000,
-      maxAbsoluteCap: 40_000_0000000,
-      realAssets: 100_0000000,
-      riskTier: 1,
-      exitProfile: "Instant",
-      hasClawbackFlag: false,
-    },
-    {
-      id: VANE_CONTRACTS.adapters.spectra || "SPECTRA_DEJTRSY_STELLAR",
-      name: "Spectra Fixed-Rate deJTRSY",
-      protocolTag: "spectra",
-      status: "Active",
-      apyBps: 840,
-      utilizationBps: 4200,
-      maxUtilBps: 8500,
-      backstopBps: 1500,
-      maxAllocationBps: 3000,
-      maxAbsoluteCap: 30_000_0000000,
-      realAssets: 300_0000000,
-      riskTier: 2,
-      exitProfile: "Fixed-Term",
-      hasClawbackFlag: false,
-    },
-  ];
+  const rawState = await simulateRead<Record<string, unknown>>(
+    "testnet",
+    VANE_CONTRACTS.routerId,
+    "get_vault_state"
+  );
+  const rawAdapters = await simulateRead<Array<Record<string, unknown>>>(
+    "testnet",
+    VANE_CONTRACTS.routerId,
+    "get_adapters"
+  );
+
+  const venues: VenueRiskInput[] = await Promise.all(
+    rawAdapters.map(async (cfg) => {
+      const adapterAddr = String(cfg.adapter);
+      const m = await simulateRead<Record<string, unknown>>(
+        "testnet",
+        adapterAddr,
+        "metrics"
+      );
+      const tag = String(m.protocol_tag || "stellar");
+      return {
+        id: adapterAddr,
+        name: String(m.name || adapterAddr.slice(0, 10)),
+        protocolTag: tag,
+        status: parseAdapterStatus(cfg.status),
+        apyBps: Number(m.apy_bps || 0),
+        utilizationBps: Number(m.utilization_bps || 0),
+        maxUtilBps: Number(cfg.max_util_bps || 9000),
+        backstopBps: Number(m.backstop_bps || 0),
+        maxAllocationBps: Number(cfg.max_allocation_bps || 0),
+        maxAbsoluteCap: Number(cfg.max_absolute_cap || 0),
+        realAssets: Number(m.real_assets || 0),
+        riskTier: Number(cfg.risk_tier || 2),
+        exitProfile: getExitProfile(tag),
+        hasClawbackFlag: false,
+      };
+    })
+  );
 
   return {
     vault: {
-      asset: NETWORK_CONFIG[network].usdcContract,
-      paused: false,
-      totalAssets: 1000_0000000,
-      idleAssets: 100_0000000,
-      totalShares: 1000_0000000,
-      sharePrice: 10_000_000,
-      highWaterMark: 10_000_000,
-      performanceFeeBps: 1000,
-      idleBufferBps: 1000,
-      adapterCount: fallbackVenues.length,
-      totalFeesMinted: 0,
-      lastRebalanceTs: Math.floor(Date.now() / 1000),
+      asset: String(rawState.asset || VANE_CONTRACTS.assetId),
+      paused: Boolean(rawState.paused),
+      totalAssets: Number(rawState.total_assets || 0),
+      idleAssets: Number(rawState.idle_assets || 0),
+      totalShares: Number(rawState.total_shares || 0),
+      sharePrice: Number(rawState.share_price || 10_000_000),
+      highWaterMark: Number(rawState.high_water_mark || 10_000_000),
+      performanceFeeBps: Number(rawState.performance_fee_bps || 1000),
+      idleBufferBps: Number(rawState.idle_buffer_bps || 1000),
+      adapterCount: Number(rawState.adapter_count || venues.length),
+      totalFeesMinted: Number(rawState.total_fees_minted || 0),
+      lastRebalanceTs: Number(rawState.last_rebalance_ts || 0),
       latestLedger: netInfo.latestLedger,
       protocolVersion: netInfo.protocolVersion,
-      isLiveOnChain: false,
+      isLiveOnChain: true,
     },
-    venues: fallbackVenues,
+    venues,
   };
 }
 
@@ -866,21 +606,28 @@ export async function fundTestnetAccount(
 }
 
 export async function fetchLivePoolTvl(): Promise<Record<string, number> | null> {
-  if (!INDEXER_URL) return null;
   try {
-    const res = await fetch(`${INDEXER_URL.replace(/\/+$/, "")}/v1/venues/tvl`);
+    const endpoint = INDEXER_URL
+      ? `${INDEXER_URL.replace(/\/+$/, "")}/v1/venues/tvl`
+      : "/api/v1/vault/exposure";
+    const res = await fetch(endpoint);
     if (!res.ok) return null;
     const body = (await res.json()) as {
-      venues?: Array<{ protocolTag: string; poolTvlUsd: number }>;
+      venues?: Array<{ protocolTag: string; poolTvlUsd: number | null }>;
+      exposures?: Array<{ tag: string; poolTvlUsd: number | null }>;
     };
-    if (!body.venues) return null;
     const out: Record<string, number> = {};
-    for (const v of body.venues) {
-      if (v.protocolTag && Number.isFinite(v.poolTvlUsd) && v.poolTvlUsd > 0) {
+    for (const v of body.venues || []) {
+      if (v.protocolTag && typeof v.poolTvlUsd === "number" && Number.isFinite(v.poolTvlUsd) && v.poolTvlUsd > 0) {
         out[v.protocolTag.toLowerCase()] = v.poolTvlUsd;
       }
     }
-    return out;
+    for (const e of body.exposures || []) {
+      if (e.tag && typeof e.poolTvlUsd === "number" && Number.isFinite(e.poolTvlUsd) && e.poolTvlUsd > 0) {
+        out[e.tag.toLowerCase()] = e.poolTvlUsd;
+      }
+    }
+    return Object.keys(out).length > 0 ? out : null;
   } catch {
     return null;
   }
