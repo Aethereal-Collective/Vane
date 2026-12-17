@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /ops
 
-Sitemap: https://aethereal.top/sitemap.xml
+Sitemap: https://vane.aethereal.top/sitemap.xml
