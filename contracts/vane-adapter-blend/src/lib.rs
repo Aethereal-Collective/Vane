@@ -305,8 +305,13 @@ impl VaneBlendAdapter {
         } else {
             scalar
         };
+        const BACKSTOP_TAKE_RATE_1E7: i128 = 1_000_000; // 10% Blend V2 pool backstop take rate
         let borrow_rate_1e7 = curve_rate.saturating_mul(ir_mod) / scalar;
-        let supply_rate_1e7 = borrow_rate_1e7.saturating_mul(u_1e7) / scalar;
+        let supply_rate_1e7 = borrow_rate_1e7
+            .saturating_mul(u_1e7)
+            / scalar
+            * (scalar - BACKSTOP_TAKE_RATE_1E7)
+            / scalar;
         let apy_bps = (supply_rate_1e7 / 1_000).clamp(0, MAX_APY_BPS as i128) as u32;
 
         Some((apy_bps, util_bps_raw as u32, backstop_bps_raw as u32))

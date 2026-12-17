@@ -102,6 +102,35 @@ describe("Vane Live x402 & Horizon Verification Handlers", () => {
     });
     expect(wrongRecipient.status).toBe(402);
     expect((wrongRecipient.body as { error?: string }).error).toMatch(/qualifying/i);
+
+    const spoofedUsdc = await handleRiskGraphRequest(VALID_TX_HASH, {}, {
+      spentSet: new Set(),
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/operations?limit=20")) {
+          return new Response(
+            JSON.stringify({
+              _embedded: {
+                records: [
+                  {
+                    type: "payment",
+                    to: PAY_TO,
+                    amount: "5.0",
+                    asset_type: "credit_alphanum4",
+                    asset_code: "USDC",
+                    asset_issuer: "GFAKEISSUER00000000000000000000000000000000000000000000",
+                  },
+                ],
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ successful: true, ledger: 6265001 }), { status: 200 });
+      },
+    });
+    expect(spoofedUsdc.status).toBe(402);
+    expect((spoofedUsdc.body as { error?: string }).error).toMatch(/qualifying/i);
   });
 
   it("returns HTTP 200 with dynamic live profiles for qualifying payment TX and blocks replay", async () => {

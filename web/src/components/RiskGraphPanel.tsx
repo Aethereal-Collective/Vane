@@ -362,10 +362,10 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
           </div>
           <p className="font-mono text-xs text-[var(--muted)] break-all">
             {p30Status?.muxedAddress ||
-              "WCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276AAAAAAAAAAECLIN2"}
+              "WA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NIAAAAAAAAAAECJPRA"}
           </p>
           <a
-            href="https://stellar.expert/explorer/testnet/tx/a7148a281b196af29ccede6b5a64b1e97db5c9c26b7b3269c06bb700177cd410"
+            href="https://stellar.expert/explorer/testnet/tx/0a0a26781fafed733081c3bf3b9d36cbe40e1cf1e08a1346b71f1418ce528e92"
             target="_blank"
             rel="noreferrer"
             className="inline-block font-mono text-xs text-[var(--accent)] hover:underline"
@@ -390,7 +390,7 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
           </p>
           <div className="flex flex-wrap gap-4 font-mono text-xs">
             <a
-              href="https://stellar.expert/explorer/testnet/tx/51d2a19b4464dbd0042f087f9dbddd205f227675a8817eeaa308805c796b4a47"
+              href="https://stellar.expert/explorer/testnet/tx/e80f2e7cd23882dff143a87b2a0552b69ff322907c9556408d444f511a702bb2"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
@@ -398,7 +398,7 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
               PQ Pause TX
             </a>
             <a
-              href="https://stellar.expert/explorer/testnet/tx/b81c9c5cbc4030a974958179fd78f6e2e3e336ce649dae8764050f7610cd46eb"
+              href="https://stellar.expert/explorer/testnet/tx/115fa827b930d117513e7639e55aeac011c893c750360da9ac15dbfada5fcd4a"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"

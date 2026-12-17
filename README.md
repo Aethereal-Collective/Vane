@@ -19,12 +19,12 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 
 | Capability | Proof Detail | Stellar Expert |
 |---|---|---|
-| **CAP-84 `W...` Muxed Contract Sub-Account** | `deposit_muxed` (`muxed_id: 1042`, `WCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276AAAAAAAAAAECLIN2`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/a7148a281b196af29ccede6b5a64b1e97db5c9c26b7b3269c06bb700177cd410) |
-| **CAP-87 `ML-DSA-65` PQ Key Registration** | `set_guardian_pq_key` (`1,952`-byte NIST FIPS-204 verifying key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/a21b7254d00a9075835d1a5aa2380ddde810d08655ad636d0ea4f1883f7b52e2) |
-| **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` verified by `env.crypto().ml_dsa_65_verify` | [Verify TX](https://stellar.expert/explorer/testnet/tx/51d2a19b4464dbd0042f087f9dbddd205f227675a8817eeaa308805c796b4a47) |
-| **CAP-87 `ML-DSA-65` PQ Unpause (Nonce #1)** | `pq_emergency_pause(false)` with replay-protected nonce increment | [Verify TX](https://stellar.expert/explorer/testnet/tx/b81c9c5cbc4030a974958179fd78f6e2e3e336ce649dae8764050f7610cd46eb) |
-| **Live Blend V2 CPI Supply & Accrual** | `vane-adapter-blend` supplies to live Blend V2 pool `CCEBVD...4HGF` (`b_rate` `1e12` + live `get_reserve` metrics) | [Verify TX](https://stellar.expert/explorer/testnet/tx/a7148a281b196af29ccede6b5a64b1e97db5c9c26b7b3269c06bb700177cd410) |
-| **Live Horizon `x402` Payment Proof** | Confirmed Horizon payment to `GDKGQ63Q...GFXBCL` (`0.01 XLM`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/64b212aeddd9a843e07388cd4370c11e20d0f39810f9f2320cc5eddb16026188) |
+| **CAP-84 `W...` Muxed Contract Sub-Account** | `deposit_muxed` (`muxed_id: 1042`, `WA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NIAAAAAAAAAAECJPRA`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/0a0a26781fafed733081c3bf3b9d36cbe40e1cf1e08a1346b71f1418ce528e92) |
+| **CAP-87 `ML-DSA-65` PQ Key Registration** | `set_guardian_pq_key` (`1,952`-byte NIST FIPS-204 verifying key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/692eb19722e992ba8772d45c125b7638a3502b4506fb87d1c67f312a5b143911) |
+| **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` verified by `env.crypto().ml_dsa_65_verify` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/e80f2e7cd23882dff143a87b2a0552b69ff322907c9556408d444f511a702bb2) |
+| **CAP-87 `ML-DSA-65` PQ Unpause (Nonce #1)** | `pq_emergency_pause(false)` with replay-protected nonce increment | [Verify TX](https://stellar.expert/explorer/testnet/tx/115fa827b930d117513e7639e55aeac011c893c750360da9ac15dbfada5fcd4a) |
+| **Live Blend V2 CPI Supply & Accrual** | `vane-adapter-blend` supplies to live Blend V2 pool `CCEBVD...4HGF` (`b_rate` `1e12` + live `get_reserve` metrics) | [Verify TX](https://stellar.expert/explorer/testnet/tx/0a0a26781fafed733081c3bf3b9d36cbe40e1cf1e08a1346b71f1418ce528e92) |
+| **Live Horizon `x402` Payment Proof** | Confirmed Horizon payment to `GDKGQ63Q...GFXBCL` (`0.01 XLM`, issuer-checked) | [Verify TX](https://stellar.expert/explorer/testnet/tx/84000c09f02a11cca4236c97832e1966ffe57534d5d0a531c0af18f657f79be5) |
 
 ## Architecture & Security Design
 
@@ -38,17 +38,17 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 
 | Component | Mode | Contract ID |
 |---|---|---|
-| `vane-router` | Core Vault (`CAP-84` + `CAP-87`) | `CCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276MQC` |
-| `Blend FixedV2 Pool` | **Live Blend V2 CPI** (`vane-adapter-blend`) | `CD3ULDMBUDKXQLSRXPI3HJVAX576DCYZD4HNWCZKU7ZBR2Y3BJPQBJLQ` |
-| `DeFindex Autocompound Vault` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CCU4CILCHHEG5X6NRDXGDZH7JVDXQYSHJQEUPABA35XXTNCRHEXEHOYY` |
-| `Spectra Fixed-Rate RWA` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CCOQP3IEKMME2ZNJTHYHOZGWBHX5PGL2XW4Y6ACRMKO3DB4RGLOEB5MM` |
-| `Curve Stable Pool` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CB3SPRLZLE3STLGE2SX6JATNYD5FQXVW62HAEK25Y7D4KNC75ZLS2OC2` |
-| `Templar Precept Lending` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CCPBFD4V6HB6MPSTANSUYGVNCUXQUCYA3UPACYFGOLZDRTSSGMGUWDPY` |
-| `XOXNO Lending Hub` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CBJQXU6LBLGWCNVGYAPQ2DWLO7PUNPKGP3AU5O7PFAFT67RG72EPG6QE` |
-| `Aquarius Stable LP` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CDB6U6KOQEOF42WDHXDOIL4GOZEZ2QYK7V2ZL7ARVKIQCN6Q3KFVELCG` |
-| `Soroswap Stable LP` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CCI4PJVMSBFYIADXV2QW3ZREUBOF6BDPHIS6VZXFPTKV2VSNBACRYO4I` |
-| `Zenex Perps Vault` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CAH6PKOGTXZ3LBWLKZ7OJN5YHS55CGG3EGRURLNGON2Y2YESOTXRB6JG` |
-| `AXIS Orderbook Vault` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CBDD73FQOHVYVHEM6QPANTA55PXMPC6BEFUXABZWCFTEIEPVSEA73G3B` |
+| `vane-router` | Core Vault (`CAP-84` + `CAP-87`) | `CA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NJDDE` |
+| `Blend FixedV2 Pool` | **Live Blend V2 CPI** (`vane-adapter-blend`) | `CDJNLQCUBBNR3O7UVAVK4K4WQRO3YHY6UCZ3V5KSA3PFI3PV2DTADWVT` |
+| `DeFindex Autocompound Vault` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CAQZUIC5GRYDPJUYCJHV7EM6JKDDXW4AXLJ4XKAKCM462OZLRC7EKDY7` |
+| `Spectra Fixed-Rate RWA` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CB66LATS23LVSLQP75CBUDBBGED56WSWNG4GCB72TMPBVF34EBUQATLY` |
+| `Curve Stable Pool` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CBHMTABOYEL3TAWQC3EORWDYPNG4LHB7IVBJJ5SP36T57GYESMCROPNS` |
+| `Templar Precept Lending` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CCDFEBGXJRPSX2FQJYBC6UWPENM3DWDJFEFGHUC67UZFYBNAOVD5QXLQ` |
+| `XOXNO Lending Hub` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CDSSIOCJA7GG6ND72EXCYS5Y7RKORSJLGYDGYNBZXO43I2K3FKWEUPCI` |
+| `Aquarius Stable LP` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CAOQJQGS6AIIUT5GUHHXC6L76ZWGCRVCSM5L5GLXYNJWGJJFGIFW7ISB` |
+| `Soroswap Stable LP` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CBIJLVAOYXNLJDMIZHN7EMQRJ43VOIRS5LZQ6RXIDPR45N6S772B2WLK` |
+| `Zenex Perps Vault` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CA2VAZWPVBBPGFSXDHV2OTCYIEA4GSKZI7L5OJ6OFTYWLG4YIHCP6RIV` |
+| `AXIS Orderbook Vault` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CA7GPZX35ON65XMIQUV2TNVQUFL5JWY5K4IOCZ57HVJXYDYHKN7AFKUF` |
 
 *(Honest Deployment Disclosure: Slot #1 `Blend FixedV2 Pool` executes real live Soroban CPI calls against Blend V2 Testnet pool `CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF`. Slots #2 to #10 use `vane-adapter` testnet sandbox reserve contracts to demonstrate multi-venue water-filling rebalancing and risk isolation prior to SCF Mainnet Milestone 1 production CPI audits.)*
 

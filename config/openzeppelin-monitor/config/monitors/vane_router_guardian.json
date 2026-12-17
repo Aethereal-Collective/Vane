@@ -4,7 +4,7 @@
   "networks": ["stellar_testnet"],
   "addresses": [
     {
-      "address": "CCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276MQC",
+      "address": "CA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NJDDE",
       "contract_spec": []
     }
   ],

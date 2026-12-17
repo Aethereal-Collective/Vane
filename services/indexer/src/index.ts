@@ -12,10 +12,18 @@ import { D1SnapshotStore, type IndexedEventRow, type SnapshotStore } from "./sto
 export interface IndexerEnv {
   DB: D1Database;
   STELLAR_RPC_URL: string;
+  STELLAR_HORIZON_URL?: string;
   STELLAR_NETWORK_PASSPHRASE: string;
   VANE_ROUTER_ID?: string;
+  X402_PAY_TO?: string;
+  X402_USDC_ISSUER?: string;
   NETWORK_MODE?: string;
 }
+
+const DEFAULT_HORIZON_URL = "https://horizon-testnet.stellar.org";
+const DEFAULT_PAY_TO = "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
+const DEFAULT_TESTNET_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+const SPENT_PROOF_HASHES = new Set<string>();
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -178,11 +186,83 @@ export async function runIndexerSnapshot(env: IndexerEnv, store: SnapshotStore):
   }
 }
 
+export interface IndexerRequestOptions {
+  horizonUrl?: string;
+  payTo?: string;
+  usdcIssuer?: string;
+  fetchFn?: typeof fetch;
+  spentSet?: Set<string>;
+}
+
+export async function verifyHorizonPaymentProof(
+  txHash: string,
+  horizonUrl: string,
+  payTo: string,
+  usdcIssuer: string,
+  fetchFn: typeof fetch = fetch,
+  spentSet: Set<string> = SPENT_PROOF_HASHES
+): Promise<{ ok: true; amount?: string; asset?: string } | { ok: false; error: string }> {
+  const normalized = txHash.trim().toLowerCase();
+  if (!isValidPaymentProof(normalized)) {
+    return { ok: false, error: "Invalid X-PAYMENT header: expected 64-hex Stellar TX hash." };
+  }
+  if (spentSet.has(normalized)) {
+    return { ok: false, error: "Payment proof already redeemed (replay protection)." };
+  }
+  const base = horizonUrl.replace(/\/+$/, "");
+  const txRes = await fetchFn(`${base}/transactions/${normalized}`);
+  if (!txRes.ok) {
+    return { ok: false, error: `Transaction not found on Horizon (HTTP ${txRes.status}).` };
+  }
+  const txData = (await txRes.json()) as { successful?: boolean };
+  if (txData.successful !== true) {
+    return { ok: false, error: "Transaction was not successful on Horizon." };
+  }
+  const opsRes = await fetchFn(`${base}/transactions/${normalized}/operations?limit=20`);
+  if (!opsRes.ok) {
+    return { ok: false, error: `Unable to inspect Horizon operations (HTTP ${opsRes.status}).` };
+  }
+  const opsJson = (await opsRes.json()) as {
+    _embedded?: {
+      records?: Array<{
+        type?: string;
+        to?: string;
+        amount?: string;
+        asset_type?: string;
+        asset_code?: string;
+        asset_issuer?: string;
+      }>;
+    };
+  };
+  const match = (opsJson._embedded?.records ?? []).find((op) => {
+    const isPay =
+      op.type === "payment" ||
+      op.type === "path_payment_strict_receive" ||
+      op.type === "path_payment_strict_send";
+    if (!isPay || op.to !== payTo) return false;
+    const amt = Number(op.amount ?? 0);
+    if (!Number.isFinite(amt) || amt < 0.001) return false;
+    return (
+      op.asset_type === "native" ||
+      (op.asset_code === "USDC" && op.asset_issuer === usdcIssuer)
+    );
+  });
+  if (!match) {
+    return {
+      ok: false,
+      error: `Transaction lacks a qualifying >= 0.001 USDC/XLM payment operation to ${payTo}.`,
+    };
+  }
+  spentSet.add(normalized);
+  return { ok: true, amount: match.amount, asset: match.asset_code || "XLM" };
+}
+
 export async function handleIndexerRequest(
   request: Request,
   store: SnapshotStore,
   routerId = "",
-  networkMode = "testnet"
+  networkMode = "testnet",
+  opts: IndexerRequestOptions = {}
 ): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -236,16 +316,22 @@ export async function handleIndexerRequest(
 
   if (url.pathname === "/api/v1/agent/risk-graph") {
     const proof = request.headers.get("X-PAYMENT");
-    if (!isValidPaymentProof(proof)) {
-      const challenge = {
-        x402Version: 1,
-        scheme: "exact",
-        network: `stellar:${networkMode}`,
-        asset: "USDC",
-        maxAmountRequired: "10000",
-        payTo: routerId,
-        description: "Vane Risk Graph A-F dependency grades & contagion map",
-      };
+    const payTo = opts.payTo || DEFAULT_PAY_TO;
+    const usdcIssuer = opts.usdcIssuer || DEFAULT_TESTNET_USDC_ISSUER;
+    const horizonUrl = opts.horizonUrl || DEFAULT_HORIZON_URL;
+    const challenge = {
+      x402Version: 1,
+      scheme: "exact",
+      network: `stellar:${networkMode}`,
+      asset: "USDC/XLM",
+      usdcIssuer,
+      minAmountDecimal: "0.001",
+      maxAmountRequired: "10000",
+      payTo,
+      routerId,
+      description: "Vane Risk Graph A-F dependency grades & contagion map",
+    };
+    if (!proof) {
       return Response.json(challenge, {
         status: 402,
         headers: {
@@ -254,11 +340,33 @@ export async function handleIndexerRequest(
         },
       });
     }
+    const verified = await verifyHorizonPaymentProof(
+      proof,
+      horizonUrl,
+      payTo,
+      usdcIssuer,
+      opts.fetchFn ?? fetch,
+      opts.spentSet ?? SPENT_PROOF_HASHES
+    );
+    if (!verified.ok) {
+      return Response.json(
+        { ...challenge, error: verified.error },
+        {
+          status: 402,
+          headers: {
+            ...CORS_HEADERS,
+            "X-Payment-Required": JSON.stringify(challenge),
+          },
+        }
+      );
+    }
     const tvl = await store.getVenueTvl();
     return Response.json(
       {
         x402Settled: true,
         paymentReceipt: proof,
+        paidAmount: verified.amount,
+        paidAsset: verified.asset,
         routerId,
         venues: tvl,
       },
@@ -276,7 +384,12 @@ export default {
       request,
       store,
       env.VANE_ROUTER_ID ?? "",
-      env.NETWORK_MODE ?? "testnet"
+      env.NETWORK_MODE ?? "testnet",
+      {
+        horizonUrl: env.STELLAR_HORIZON_URL,
+        payTo: env.X402_PAY_TO,
+        usdcIssuer: env.X402_USDC_ISSUER,
+      }
     );
   },
 

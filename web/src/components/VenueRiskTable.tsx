@@ -114,6 +114,7 @@ export function VenueRiskTable({
                       </div>
                       <div className="text-xs text-[var(--muted)]">
                         Adj {formatApy(risk.riskAdjustedApyBps)}
+                        {venue.utilizationBps > 9500 ? " / Kink >95% util" : ""}
                       </div>
                     </TableCell>
 

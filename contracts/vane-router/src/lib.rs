@@ -2360,6 +2360,8 @@ impl VaneRouter {
         msg.extend_from_slice(&nonce.to_be_bytes());
         msg.extend_from_slice(&deadline.to_be_bytes());
         msg.append(&env.current_contract_address().to_xdr(env));
+        let net_id: Bytes = env.ledger().network_id().into();
+        msg.append(&net_id);
         msg
     }
 
@@ -2374,6 +2376,8 @@ impl VaneRouter {
         msg.extend_from_slice(&nonce.to_be_bytes());
         msg.extend_from_slice(&deadline.to_be_bytes());
         msg.append(&env.current_contract_address().to_xdr(env));
+        let net_id: Bytes = env.ledger().network_id().into();
+        msg.append(&net_id);
         msg
     }
 

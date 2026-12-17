@@ -771,7 +771,7 @@ export async function fetchProtocol30Status(
       pqKeyConfigured: pqKey !== null && pqKey !== undefined,
       pqNonce: Number(pqNonce ?? 0),
       muxedId: 1042,
-      muxedAddress: "WCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276AAAAAAAAAAECLIN2",
+      muxedAddress: "WA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NIAAAAAAAAAAECJPRA",
       muxedVolumeUsd: Number(muxedVol ?? 0) / 10_000_000,
     };
   } catch {

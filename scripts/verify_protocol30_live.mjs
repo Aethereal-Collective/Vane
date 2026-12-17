@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,8 +23,8 @@ const { ml_dsa65 } = require("../web/node_modules/@noble/post-quantum/ml-dsa.js"
 
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const HORIZON_URL = "https://horizon-testnet.stellar.org";
-const ROUTER_ID = "CCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276MQC";
-const BLEND_ADAPTER_ID = "CD3ULDMBUDKXQLSRXPI3HJVAX576DCYZD4HNWCZKU7ZBR2Y3BJPQBJLQ";
+const ROUTER_ID = "CA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NJDDE";
+const BLEND_ADAPTER_ID = "CDJNLQCUBBNR3O7UVAVK4K4WQRO3YHY6UCZ3V5KSA3PFI3PV2DTADWVT";
 
 const stellarExe = path.join(process.env.USERPROFILE || "", ".cargo", "bin", "stellar.exe");
 const secret = execSync(`"${stellarExe}" keys secret vane-deployer`, { encoding: "utf8" }).trim();
@@ -90,7 +91,8 @@ function buildPqPauseMessage(routerId, paused, nonce, deadline) {
   const deadlineBuf = Buffer.alloc(8);
   deadlineBuf.writeBigUInt64BE(BigInt(deadline));
   const addrXdr = Address.fromString(routerId).toScVal().toXDR();
-  return Buffer.concat([prefix, flag, nonceBuf, deadlineBuf, addrXdr]);
+  const networkId = crypto.createHash("sha256").update(Networks.TESTNET).digest();
+  return Buffer.concat([prefix, flag, nonceBuf, deadlineBuf, addrXdr, networkId]);
 }
 
 async function main() {
@@ -98,7 +100,7 @@ async function main() {
   console.log("Router:", ROUTER_ID);
 
   // 1. CAP-84 W... Muxed Contract Sub-Account Volume Check
-  const muxedStrkey = "WCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276AAAAAAAAAAECLIN2";
+  const muxedStrkey = "WA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NIAAAAAAAAAAECJPRA";
   const muxedVol = await readContract(ROUTER_ID, "muxed_volume", [
     nativeToScVal(1042, { type: "u64" }),
   ]);
@@ -176,7 +178,7 @@ async function main() {
     cap84: {
       muxedAddress: muxedStrkey,
       muxedId: 1042,
-      txHash: "a7148a281b196af29ccede6b5a64b1e97db5c9c26b7b3269c06bb700177cd410",
+      txHash: "0a0a26781fafed733081c3bf3b9d36cbe40e1cf1e08a1346b71f1418ce528e92",
       muxedVolumeStroops: String(muxedVol),
     },
     cap87: {

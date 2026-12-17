@@ -169,6 +169,7 @@ export function DocsPortal({
   const [apiStatus, setApiStatus] = useState<number | null>(null);
   const [apiBody, setApiBody] = useState<string>("");
   const [apiLoading, setApiLoading] = useState<boolean>(false);
+  const [x402TxInput, setX402TxInput] = useState<string>("");
   const [partnerIdInput, setPartnerIdInput] = useState<string>("1042");
   const cleanPartnerId = partnerIdInput.replace(/[^0-9]/g, "") || "1042";
 
@@ -203,15 +204,14 @@ const pos = await getUserPosition(walletAddr);    // live cost basis & unrealize
   async function runApiTest(
     endpoint: "exposure" | "challenge" | "paid",
     path: string,
-    withPayment = false
+    txProof?: string
   ) {
     setApiEndpoint(endpoint);
     setApiLoading(true);
     try {
       const headers: Record<string, string> = {};
-      if (withPayment) {
-        headers["X-PAYMENT"] =
-          "64b212aeddd9a843e07388cd4370c11e20d0f39810f9f2320cc5eddb16026188";
+      if (txProof !== undefined) {
+        headers["X-PAYMENT"] = txProof.trim();
       }
       const res = await fetch(path, { headers });
       const text = await res.text();
@@ -227,7 +227,7 @@ const pos = await getUserPosition(walletAddr);    // live cost basis & unrealize
 
   useEffect(() => {
     if (activeChapter === "api" && apiStatus === null) {
-      void runApiTest("exposure", "/api/v1/vault/exposure", false);
+      void runApiTest("exposure", "/api/v1/vault/exposure");
     }
   }, [activeChapter, apiStatus]);
 
@@ -235,10 +235,10 @@ const pos = await getUserPosition(walletAddr);    // live cost basis & unrealize
     VANE_CONTRACTS.routerId || "<ROUTER_CONTRACT_ID>"
   } --network testnet -- get_vault_state`;
 
-  const curlExposure = `curl -s http://localhost:5173/api/v1/vault/exposure | jq .`;
-  const tsX402Example = `const challenge = await fetch("/api/v1/agent/risk-graph");
+  const curlExposure = `curl -s https://vane.aethereal.top/api/v1/vault/exposure | jq .`;
+  const tsX402Example = `const challenge = await fetch("https://vane.aethereal.top/api/v1/agent/risk-graph");
 // HTTP 402 Payment Required -> submit a >= 0.001 USDC/XLM Stellar payment to payTo, then retry:
-const paid = await fetch("/api/v1/agent/risk-graph", {
+const paid = await fetch("https://vane.aethereal.top/api/v1/agent/risk-graph", {
   headers: { "X-PAYMENT": "<CONFIRMED_64_HEX_STELLAR_TX_HASH>" }
 });
 const riskGraph = await paid.json();`;
@@ -383,19 +383,19 @@ const riskGraph = await paid.json();`;
                   <div>
                     <div className="text-[var(--muted)]">Total Assets</div>
                     <div className="mt-1 text-base font-semibold text-[var(--fg)] tabular-nums">
-                      {vault ? formatUsd(vault.totalAssets) : "$3,500.02"}
+                      {vault ? formatUsd(vault.totalAssets) : "Syncing RPC..."}
                     </div>
                   </div>
                   <div>
                     <div className="text-[var(--muted)]">Active Adapters</div>
                     <div className="mt-1 text-base font-semibold text-[var(--fg)] tabular-nums">
-                      {vault ? vault.adapterCount : 10} venues
+                      {vault ? `${vault.adapterCount} venues` : "--"}
                     </div>
                   </div>
                   <div>
                     <div className="text-[var(--muted)]">Idle Buffer</div>
                     <div className="mt-1 text-base font-semibold text-[var(--fg)] tabular-nums">
-                      {vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "10%"}
+                      {vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "--"}
                     </div>
                   </div>
                   <div>
@@ -908,7 +908,7 @@ const riskGraph = await paid.json();`;
                       variant={apiEndpoint === "exposure" ? "accent" : "outline"}
                       disabled={apiLoading}
                       onClick={() =>
-                        void runApiTest("exposure", "/api/v1/vault/exposure", false)
+                        void runApiTest("exposure", "/api/v1/vault/exposure")
                       }
                       className="font-mono text-xs"
                     >
@@ -920,23 +920,33 @@ const riskGraph = await paid.json();`;
                       variant={apiEndpoint === "challenge" ? "accent" : "outline"}
                       disabled={apiLoading}
                       onClick={() =>
-                        void runApiTest("challenge", "/api/v1/agent/risk-graph", false)
+                        void runApiTest("challenge", "/api/v1/agent/risk-graph")
                       }
                       className="font-mono text-xs"
                     >
                       x402 Challenge (402)
                     </Button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={x402TxInput}
+                      onChange={(e) => setX402TxInput(e.target.value)}
+                      placeholder="Paste confirmed 64-hex Stellar payment TX hash"
+                      className="h-9 min-w-[260px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--fg)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                    />
                     <Button
                       type="button"
                       size="sm"
                       variant={apiEndpoint === "paid" ? "default" : "outline"}
-                      disabled={apiLoading}
+                      disabled={apiLoading || !x402TxInput.trim()}
                       onClick={() =>
-                        void runApiTest("paid", "/api/v1/agent/risk-graph", true)
+                        void runApiTest("paid", "/api/v1/agent/risk-graph", x402TxInput)
                       }
                       className="font-mono text-xs"
                     >
-                      x402 Paid (200)
+                      Verify TX (x402)
                     </Button>
                   </div>
 

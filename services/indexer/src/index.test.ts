@@ -90,12 +90,49 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
     const emptyExp = await handleIndexerRequest(new Request("https://idx.vane.test/api/v1/vault/exposure"), emptyStore);
     expect(emptyExp.status).toBe(503);
 
+    const spentSet = new Set<string>();
+    const fakeHorizon = async (input: RequestInfo | URL) => {
+      const u = String(input);
+      if (u.endsWith("/operations?limit=20")) {
+        return new Response(
+          JSON.stringify({
+            _embedded: {
+              records: [
+                {
+                  type: "payment",
+                  to: "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL",
+                  amount: "0.0100000",
+                  asset_type: "native",
+                },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ successful: true }), { status: 200 });
+    };
+
     const r200 = await handleIndexerRequest(
       new Request("https://idx.vane.test/api/v1/agent/risk-graph", {
         headers: { "X-PAYMENT": "a".repeat(64) },
       }),
-      store
+      store,
+      "",
+      "testnet",
+      { fetchFn: fakeHorizon, spentSet }
     );
     expect(r200.status).toBe(200);
+
+    const rReplay = await handleIndexerRequest(
+      new Request("https://idx.vane.test/api/v1/agent/risk-graph", {
+        headers: { "X-PAYMENT": "a".repeat(64) },
+      }),
+      store,
+      "",
+      "testnet",
+      { fetchFn: fakeHorizon, spentSet }
+    );
+    expect(rReplay.status).toBe(402);
   });
 });

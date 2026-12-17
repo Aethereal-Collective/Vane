@@ -25,3 +25,12 @@
 - **CAP-87 `ML-DSA-65` Pause TX:** `51d2a19b4464dbd0042f087f9dbddd205f227675a8817eeaa308805c796b4a47`
 - **CAP-87 `ML-DSA-65` Unpause TX:** `b81c9c5cbc4030a974958179fd78f6e2e3e336ce649dae8764050f7610cd46eb`
 - **Live Horizon `x402` Payment TX:** `64b212aeddd9a843e07388cd4370c11e20d0f39810f9f2320cc5eddb16026188`
+
+## Protocol 30 Security & Hardening Deployment (2026-12-17)
+- **Router (`vane-router` with `network_id` CAP-87 & CAP-84):** `CA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NJDDE`
+- **Blend V2 Live CPI Adapter (`vane-adapter-blend` with `backstop_take_rate`):** `CDJNLQCUBBNR3O7UVAVK4K4WQRO3YHY6UCZ3V5KSA3PFI3PV2DTADWVT`
+- **CAP-84 `W...` `deposit_muxed` TX:** `0a0a26781fafed733081c3bf3b9d36cbe40e1cf1e08a1346b71f1418ce528e92`
+- **CAP-87 `ML-DSA-65` Key TX:** `692eb19722e992ba8772d45c125b7638a3502b4506fb87d1c67f312a5b143911`
+- **CAP-87 `ML-DSA-65` Pause TX:** `e80f2e7cd23882dff143a87b2a0552b69ff322907c9556408d444f511a702bb2`
+- **CAP-87 `ML-DSA-65` Unpause TX:** `115fa827b930d117513e7639e55aeac011c893c750360da9ac15dbfada5fcd4a`
+- **Live Horizon `x402` Payment TX:** `84000c09f02a11cca4236c97832e1966ffe57534d5d0a531c0af18f657f79be5`

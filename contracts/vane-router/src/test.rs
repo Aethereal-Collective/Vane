@@ -2317,11 +2317,13 @@ fn test_cap87_ml_dsa_65_pq_emergency_pause_and_replay_protection() {
     assert_eq!(h.router.guardian_pq_nonce(), 0);
 
     let deadline = h.env.ledger().timestamp() + 300;
+    let net_id: Bytes = h.env.ledger().network_id().into();
     let mut msg = Bytes::from_slice(&h.env, b"pause:");
     msg.push_back(1u8);
     msg.extend_from_slice(&0u64.to_be_bytes());
     msg.extend_from_slice(&deadline.to_be_bytes());
     msg.append(&h.router_id.clone().to_xdr(&h.env));
+    msg.append(&net_id);
     let sig = sign_ml_dsa_65(&h.env, &sk, &msg);
 
     // Valid ML-DSA-65 signature pauses vault & increments nonce
@@ -2350,6 +2352,7 @@ fn test_cap87_ml_dsa_65_pq_emergency_pause_and_replay_protection() {
     msg2.extend_from_slice(&1u64.to_be_bytes());
     msg2.extend_from_slice(&deadline.to_be_bytes());
     msg2.append(&h.router_id.to_xdr(&h.env));
+    msg2.append(&net_id);
     let sig2 = sign_ml_dsa_65(&h.env, &sk, &msg2);
     h.router
         .pq_emergency_pause(&false, &1u64, &deadline, &sig2);
@@ -2368,11 +2371,13 @@ fn test_cap87_ml_dsa_65_pq_force_mark_impaired_isolates_venue() {
     h.router.set_guardian_pq_key(&pk_bytes);
 
     let deadline = h.env.ledger().timestamp() + 300;
+    let net_id: Bytes = h.env.ledger().network_id().into();
     let mut msg = Bytes::from_slice(&h.env, b"impair:");
     msg.append(&h.blend_id.clone().to_xdr(&h.env));
     msg.extend_from_slice(&0u64.to_be_bytes());
     msg.extend_from_slice(&deadline.to_be_bytes());
     msg.append(&h.router_id.clone().to_xdr(&h.env));
+    msg.append(&net_id);
     let sig = sign_ml_dsa_65(&h.env, &sk, &msg);
 
     h.router
@@ -2385,4 +2390,32 @@ fn test_cap87_ml_dsa_65_pq_force_mark_impaired_isolates_venue() {
     assert_eq!(blend_cfg.status, AdapterStatus::Impaired);
     assert_eq!(blend_cfg.max_allocation_bps, 0);
     assert_eq!(h.router.guardian_pq_nonce(), 1);
+}
+
+#[test]
+#[should_panic]
+fn test_cap87_forged_ml_dsa_65_signature_panics() {
+    use fips204::traits::SerDes;
+    use soroban_sdk::{xdr::ToXdr, Bytes, BytesN};
+
+    let h = setup();
+    let (pk, sk) = fips204::ml_dsa_65::try_keygen().expect("ml_dsa_65 keygen");
+    let pk_bytes = BytesN::from_array(&h.env, &pk.into_bytes());
+    h.router.set_guardian_pq_key(&pk_bytes);
+
+    let deadline = h.env.ledger().timestamp() + 300;
+    let net_id: Bytes = h.env.ledger().network_id().into();
+    let mut msg = Bytes::from_slice(&h.env, b"pause:");
+    msg.push_back(1u8);
+    msg.extend_from_slice(&0u64.to_be_bytes());
+    msg.extend_from_slice(&deadline.to_be_bytes());
+    msg.append(&h.router_id.clone().to_xdr(&h.env));
+    msg.append(&net_id);
+    let sig = sign_ml_dsa_65(&h.env, &sk, &msg);
+
+    let mut forged = sig.to_array();
+    forged[0] ^= 0xFF;
+    let forged_sig = BytesN::from_array(&h.env, &forged);
+    h.router
+        .pq_emergency_pause(&true, &0u64, &deadline, &forged_sig);
 }

@@ -9,9 +9,11 @@ import {
 import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID =
-  "CCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276MQC";
+  "CA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NJDDE";
 const DEFAULT_X402_PAY_TO =
   "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
+const DEFAULT_TESTNET_USDC_ISSUER =
+  "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
 const DEFAULT_HORIZON_URL = "https://horizon-testnet.stellar.org";
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -275,6 +277,7 @@ interface HorizonOp {
   amount?: string;
   asset_type?: string;
   asset_code?: string;
+  asset_issuer?: string;
 }
 
 export async function handleRiskGraphRequest(
@@ -284,6 +287,7 @@ export async function handleRiskGraphRequest(
 ) {
   const routerId = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
   const payTo = env.X402_PAY_TO || DEFAULT_X402_PAY_TO;
+  const usdcIssuer = env.X402_USDC_ISSUER || DEFAULT_TESTNET_USDC_ISSUER;
   const horizonUrl = (env.STELLAR_HORIZON_URL || DEFAULT_HORIZON_URL).replace(/\/+$/, "");
   const fetchFn = deps.fetchFn || fetch;
   const spentSet = deps.spentSet || SPENT_TX_HASHES;
@@ -294,6 +298,7 @@ export async function handleRiskGraphRequest(
     scheme: "exact",
     network: "stellar:testnet",
     asset: "USDC/XLM",
+    usdcIssuer,
     minAmountDecimal: "0.001",
     maxAmountRequired: "10000",
     payTo,
@@ -390,7 +395,10 @@ export async function handleRiskGraphRequest(
       if (!isPay || op.to !== payTo) return false;
       const amt = Number(op.amount ?? 0);
       if (!Number.isFinite(amt) || amt < 0.001) return false;
-      return op.asset_type === "native" || op.asset_code === "USDC";
+      return (
+        op.asset_type === "native" ||
+        (op.asset_code === "USDC" && op.asset_issuer === usdcIssuer)
+      );
     });
 
     if (!matchingOp) {
