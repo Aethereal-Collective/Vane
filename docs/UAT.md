@@ -1,7 +1,7 @@
 # UAT: Vane Verification Checklist
 
 ## Smart Contracts (`contracts/`)
-- [x] `cargo test` passes all 71 Rust tests (`67` in `vane-router` including CAP-84 `MuxedAddress`, CAP-87 FIPS-204 `ML-DSA-65` with `network_id` binding, forged-sig negative test, `90%` max-util hard cap, read-only reentrancy NAV view guard, and micro-rounding drain test + `4` in `vane-adapter-blend`).
+- [x] `cargo test` passes all 76 Rust tests (`72` in `vane-router` including CAP-84 `MuxedAddress`, CAP-87 FIPS-204 `ML-DSA-65` with `network_id` binding, forged-sig negative test, `90%` max-util hard cap, read-only reentrancy NAV view guard, micro-rounding drain test, `withdraw_queue`, `deposit_limit`, `max_withdraw`, `force_deallocate`, and `group_cap` + `4` in `vane-adapter-blend`).
 - [x] Multi-user accounting invariant test passes (`sum(adapter_assets) + idle_assets == total_assets`).
 - [x] `stellar contract build` compiles optimized `wasm32v1-none` WASM cleanly (`vane_adapter.wasm` 12,359 B, `vane_adapter_blend.wasm` 16,389 B, `vane_router.wasm` 62,934 B).
 

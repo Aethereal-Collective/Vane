@@ -160,6 +160,10 @@ pub enum DataKey {
     MuxedVolume(u64),
     GuardianPqKey,
     GuardianPqNonce,
+    WithdrawQueue,
+    DepositLimit,
+    AdapterGroup(Address),
+    GroupCapBps(Symbol),
 }
 
 #[contracterror]
@@ -195,6 +199,9 @@ pub enum RouterError {
     PqKeyNotConfigured = 27,
     InvalidPqNonce = 28,
     SignatureExpired = 29,
+    DepositLimitExceeded = 30,
+    GroupCapExceeded = 31,
+    DeallocateNotPermitted = 32,
 }
 
 #[contractevent]
@@ -461,6 +468,38 @@ pub struct PqEmergencyExecuted {
     pub nonce: u64,
 }
 
+#[contractevent]
+pub struct WithdrawQueueUpdated {
+    #[topic]
+    pub curator: Address,
+    pub length: u32,
+}
+
+#[contractevent]
+pub struct DepositLimitUpdated {
+    #[topic]
+    pub curator: Address,
+    pub limit: i128,
+}
+
+#[contractevent]
+pub struct GroupCapUpdated {
+    #[topic]
+    pub curator: Address,
+    #[topic]
+    pub group: Symbol,
+    pub max_group_bps: u32,
+}
+
+#[contractevent]
+pub struct ForceDeallocated {
+    #[topic]
+    pub caller: Address,
+    #[topic]
+    pub adapter: Address,
+    pub amount: i128,
+}
+
 #[contract]
 pub struct VaneRouter;
 
@@ -509,6 +548,138 @@ impl VaneRouter {
             .instance()
             .get(&DataKey::Paused)
             .unwrap_or(false)
+    }
+
+    fn deposit_limit_val(env: &Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::DepositLimit)
+            .unwrap_or(0)
+    }
+
+    fn adapter_group_opt(env: &Env, adapter: &Address) -> Option<Symbol> {
+        env.storage()
+            .instance()
+            .get(&DataKey::AdapterGroup(adapter.clone()))
+    }
+
+    fn group_cap_bps_val(env: &Env, group: &Symbol) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::GroupCapBps(group.clone()))
+            .unwrap_or(0)
+    }
+
+    fn ordered_withdraw_adapters(env: &Env) -> Vec<AdapterConfig> {
+        let list = Self::adapters(env);
+        let queue: Vec<Address> = env
+            .storage()
+            .instance()
+            .get(&DataKey::WithdrawQueue)
+            .unwrap_or(Vec::new(env));
+        if queue.is_empty() {
+            return list;
+        }
+        let mut out = Vec::new(env);
+        for qi in 0..queue.len() {
+            let target = queue.get(qi).unwrap();
+            for li in 0..list.len() {
+                let cfg = list.get(li).unwrap();
+                if cfg.adapter == target {
+                    out.push_back(cfg);
+                    break;
+                }
+            }
+        }
+        for li in 0..list.len() {
+            let cfg = list.get(li).unwrap();
+            let mut seen = false;
+            for oi in 0..out.len() {
+                if out.get(oi).unwrap().adapter == cfg.adapter {
+                    seen = true;
+                    break;
+                }
+            }
+            if !seen {
+                out.push_back(cfg);
+            }
+        }
+        out
+    }
+
+    fn group_remaining_capacity_from_cached(
+        env: &Env,
+        adapter: &Address,
+        total_assets: i128,
+        list: &Vec<AdapterConfig>,
+        cached: &[(u32, i128, u32, u32); 12],
+        cached_len: usize,
+    ) -> Result<i128, RouterError> {
+        let Some(group) = Self::adapter_group_opt(env, adapter) else {
+            return Ok(i128::MAX);
+        };
+        let cap_bps = Self::group_cap_bps_val(env, &group);
+        if cap_bps == 0 {
+            return Ok(i128::MAX);
+        }
+        let group_cap = total_assets
+            .checked_mul(cap_bps as i128)
+            .ok_or(RouterError::Overflow)?
+            / BPS_DENOM;
+        let mut group_used: i128 = 0;
+        for pos in 0..cached_len {
+            let (idx, real_assets, _, _) = cached[pos];
+            let cfg = list.get(idx).unwrap();
+            if let Some(g) = Self::adapter_group_opt(env, &cfg.adapter) {
+                if g == group {
+                    group_used = group_used
+                        .checked_add(real_assets)
+                        .ok_or(RouterError::Overflow)?;
+                }
+            }
+        }
+        if group_cap <= group_used {
+            Ok(0)
+        } else {
+            Ok(group_cap - group_used)
+        }
+    }
+
+    fn group_remaining_capacity_live(
+        env: &Env,
+        adapter: &Address,
+        total_assets: i128,
+    ) -> Result<i128, RouterError> {
+        let Some(group) = Self::adapter_group_opt(env, adapter) else {
+            return Ok(i128::MAX);
+        };
+        let cap_bps = Self::group_cap_bps_val(env, &group);
+        if cap_bps == 0 {
+            return Ok(i128::MAX);
+        }
+        let group_cap = total_assets
+            .checked_mul(cap_bps as i128)
+            .ok_or(RouterError::Overflow)?
+            / BPS_DENOM;
+        let list = Self::adapters(env);
+        let mut group_used: i128 = 0;
+        for i in 0..list.len() {
+            let cfg = list.get(i).unwrap();
+            if cfg.status == AdapterStatus::Active || cfg.status == AdapterStatus::WindDown {
+                if let Some(g) = Self::adapter_group_opt(env, &cfg.adapter) {
+                    if g == group {
+                        let client = YieldAdapterClient::new(env, &cfg.adapter);
+                        let bal = client.real_assets();
+                        group_used = group_used.checked_add(bal).ok_or(RouterError::Overflow)?;
+                    }
+                }
+            }
+        }
+        if group_cap <= group_used {
+            Ok(0)
+        } else {
+            Ok(group_cap - group_used)
+        }
     }
 
     fn get_shares(env: &Env, user: &Address) -> i128 {
@@ -1062,7 +1233,23 @@ impl VaneRouter {
             if effective_cap <= real_assets {
                 continue;
             }
-            let cap = effective_cap - real_assets;
+            let adapter_cap = effective_cap - real_assets;
+            let group_cap = Self::group_remaining_capacity_from_cached(
+                env,
+                &cfg.adapter,
+                total_assets,
+                &list,
+                cached,
+                cached_len,
+            )?;
+            let cap = if adapter_cap < group_cap {
+                adapter_cap
+            } else {
+                group_cap
+            };
+            if cap <= 0 {
+                continue;
+            }
             let score = Self::risk_adjusted_score(apy_bps, cfg.risk_tier);
             candidates[cand_len] = (idx, cap, score);
             cand_len += 1;
@@ -1905,6 +2092,15 @@ impl VaneRouter {
             if received <= 0 {
                 return Err(RouterError::InvalidAmount);
             }
+            let dep_limit = Self::deposit_limit_val(env);
+            if dep_limit > 0 {
+                let projected = raw_total_before
+                    .checked_add(received)
+                    .ok_or(RouterError::Overflow)?;
+                if projected > dep_limit {
+                    return Err(RouterError::DepositLimitExceeded);
+                }
+            }
 
             let shares =
                 Self::convert_to_shares(received, total_assets_before, total_shares_before)?;
@@ -2063,7 +2259,7 @@ impl VaneRouter {
             let mut available = Self::idle_balance(env)?;
             if available < assets_out {
                 let mut shortfall = assets_out - available;
-                let list = Self::adapters(env);
+                let list = Self::ordered_withdraw_adapters(env);
                 for i in 0..list.len() {
                     if shortfall <= 0 {
                         break;
@@ -2186,6 +2382,23 @@ impl VaneRouter {
             let remaining_cap = Self::adapter_remaining_capacity(&env, &to, total_assets_before)?;
             if amount > remaining_cap {
                 return Err(RouterError::CapExceeded);
+            }
+            let same_group = matches!(
+                (
+                    Self::adapter_group_opt(&env, &from_adapter),
+                    Self::adapter_group_opt(&env, &to_adapter)
+                ),
+                (Some(fg), Some(tg)) if fg == tg
+            );
+            if !same_group {
+                let group_rem = Self::group_remaining_capacity_live(
+                    &env,
+                    &to_adapter,
+                    total_assets_before,
+                )?;
+                if amount > group_rem {
+                    return Err(RouterError::GroupCapExceeded);
+                }
             }
 
             let bal_before = Self::raw_token_balance(&env)?;
@@ -2805,7 +3018,7 @@ impl VaneRouter {
             let mut available = Self::idle_balance(env)?;
             if available < assets_out {
                 let mut shortfall = assets_out - available;
-                let list = Self::adapters(env);
+                let list = Self::ordered_withdraw_adapters(env);
                 for i in 0..list.len() {
                     if shortfall <= 0 {
                         break;
@@ -3312,6 +3525,228 @@ impl VaneRouter {
         let ta = Self::effective_total_assets(&env)?;
         let ts = Self::total_shares(env);
         Self::convert_to_assets(shares, ta, ts)
+    }
+
+    // --- Morpho V2 / Yearn V3 Vault Controls: Withdraw Queue, Deposit Limit, Group Caps, Force Deallocate ---
+
+    pub fn set_withdraw_queue(env: Env, queue: Vec<Address>) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.curator.require_auth();
+        let adapters = Self::adapters(&env);
+        for i in 0..queue.len() {
+            let addr = queue.get(i).unwrap();
+            let mut exists = false;
+            for j in 0..adapters.len() {
+                if adapters.get(j).unwrap().adapter == addr {
+                    exists = true;
+                    break;
+                }
+            }
+            if !exists {
+                return Err(RouterError::AdapterNotFound);
+            }
+            for k in (i + 1)..queue.len() {
+                if queue.get(k).unwrap() == addr {
+                    return Err(RouterError::InvalidConfig);
+                }
+            }
+        }
+        let len = queue.len();
+        env.storage().instance().set(&DataKey::WithdrawQueue, &queue);
+        Self::bump_instance(&env);
+        WithdrawQueueUpdated {
+            curator: roles.curator,
+            length: len,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn get_withdraw_queue(env: Env) -> Vec<Address> {
+        env.storage()
+            .instance()
+            .get(&DataKey::WithdrawQueue)
+            .unwrap_or(Vec::new(&env))
+    }
+
+    pub fn set_deposit_limit(env: Env, limit: i128) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.curator.require_auth();
+        if limit < 0 {
+            return Err(RouterError::InvalidConfig);
+        }
+        env.storage().instance().set(&DataKey::DepositLimit, &limit);
+        Self::bump_instance(&env);
+        DepositLimitUpdated {
+            curator: roles.curator,
+            limit,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn get_deposit_limit(env: Env) -> i128 {
+        Self::deposit_limit_val(&env)
+    }
+
+    pub fn max_deposit(env: Env) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
+        if Self::is_paused(&env) {
+            return Ok(0);
+        }
+        let lim = Self::deposit_limit_val(&env);
+        if lim == 0 {
+            return Ok(i128::MAX);
+        }
+        let ta = Self::compute_total_assets(&env)?;
+        if lim <= ta {
+            Ok(0)
+        } else {
+            Ok(lim - ta)
+        }
+    }
+
+    pub fn max_withdraw(env: Env, user: Address) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
+        let shares = Self::get_shares(&env, &user);
+        if shares <= 0 {
+            return Ok(0);
+        }
+        let ta = Self::effective_total_assets(&env)?;
+        let ts = Self::total_shares(env.clone());
+        let user_assets = Self::convert_to_assets(shares, ta, ts)?;
+        let liquid = Self::compute_total_assets(&env)?;
+        Ok(if user_assets < liquid {
+            user_assets
+        } else {
+            liquid
+        })
+    }
+
+    pub fn set_group_cap(
+        env: Env,
+        group: Symbol,
+        max_group_bps: u32,
+    ) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.curator.require_auth();
+        if max_group_bps > 10_000 {
+            return Err(RouterError::InvalidConfig);
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::GroupCapBps(group.clone()), &max_group_bps);
+        Self::bump_instance(&env);
+        GroupCapUpdated {
+            curator: roles.curator,
+            group,
+            max_group_bps,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn set_adapter_group(
+        env: Env,
+        adapter: Address,
+        group: Symbol,
+    ) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.curator.require_auth();
+        let adapters = Self::adapters(&env);
+        let mut found = false;
+        for i in 0..adapters.len() {
+            if adapters.get(i).unwrap().adapter == adapter {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return Err(RouterError::AdapterNotFound);
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::AdapterGroup(adapter), &group);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
+    pub fn get_group_cap(env: Env, group: Symbol) -> u32 {
+        Self::group_cap_bps_val(&env, &group)
+    }
+
+    /// Morpho-V2-style permissionless deallocation from WindDown, over-utilized, or buffer-starved adapters back into vault idle.
+    pub fn force_deallocate(
+        env: Env,
+        caller: Address,
+        adapter: Address,
+        amount: i128,
+    ) -> Result<i128, RouterError> {
+        caller.require_auth();
+        if amount <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        Self::run_nonreentrant(&env, || {
+            let list = Self::adapters(&env);
+            let mut target_cfg: Option<AdapterConfig> = None;
+            for i in 0..list.len() {
+                let cfg = list.get(i).unwrap();
+                if cfg.adapter == adapter {
+                    target_cfg = Some(cfg);
+                    break;
+                }
+            }
+            let cfg = target_cfg.ok_or(RouterError::AdapterNotFound)?;
+            if cfg.status != AdapterStatus::Active && cfg.status != AdapterStatus::WindDown {
+                return Err(RouterError::AdapterNotActive);
+            }
+
+            let client = YieldAdapterClient::new(&env, &adapter);
+            let metrics = client.metrics();
+            let idle = Self::idle_balance(&env)?;
+            let ta = Self::compute_total_assets(&env)?;
+            let buffer_bps: u32 = env
+                .storage()
+                .instance()
+                .get(&DataKey::IdleBufferBps)
+                .unwrap_or(1_000);
+            let target_buffer = ta
+                .checked_mul(buffer_bps as i128)
+                .ok_or(RouterError::Overflow)?
+                / BPS_DENOM;
+
+            let allowed = cfg.status == AdapterStatus::WindDown
+                || metrics.utilization_bps > cfg.max_util_bps
+                || idle < target_buffer;
+            if !allowed {
+                return Err(RouterError::DeallocateNotPermitted);
+            }
+
+            let pull = if metrics.real_assets < amount {
+                metrics.real_assets
+            } else {
+                amount
+            };
+            if pull <= 0 {
+                return Err(RouterError::InsufficientLiquidity);
+            }
+            let bal_before = Self::raw_token_balance(&env)?;
+            client.withdraw(&pull);
+            let bal_after = Self::raw_token_balance(&env)?;
+            let received = bal_after
+                .checked_sub(bal_before)
+                .ok_or(RouterError::Overflow)?;
+            Self::add_tracked_idle(&env, received)?;
+            Self::bump_instance(&env);
+
+            ForceDeallocated {
+                caller,
+                adapter,
+                amount: received,
+            }
+            .publish(&env);
+            Ok(received)
+        })
     }
 }
 

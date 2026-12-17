@@ -43,8 +43,10 @@ Every yield venue adapter exposes:
 - `emergency_pause(paused: bool)` (`Guardian`)
 - `deposit_muxed(user, vault_subaccount: MuxedAddress, amount, min_shares_out) -> i128` (Protocol 30 CAP-84 `W...` sub-account deposit & volume attribution)
 - `pq_emergency_pause(paused, nonce, deadline, signature: BytesN<3309>)` & `pq_force_mark_impaired(adapter, nonce, deadline, signature: BytesN<3309>)` (Protocol 30 CAP-87 NIST FIPS-204 `ML-DSA-65` Guardian kill-switch)
+- `set_withdraw_queue(queue)` / `set_deposit_limit(limit)` / `set_group_cap(group, max_group_bps)` / `set_adapter_group(adapter, group)` (`Curator`, Morpho-V2/Yearn-V3 withdrawal ordering, guarded-launch TVL cap, and anti-contagion dependency caps)
+- `force_deallocate(caller, adapter, amount) -> i128` (permissionless liquidity recovery from `WindDown`, over-utilized, or buffer-starved adapters)
 - `mark_impaired_and_unwind(adapter)` (`Guardian`, sets `Impaired` and unwinds liquidity safely)
-- Read getters: `total_assets()`, `total_shares()`, `share_price()`, `high_water_mark()`, `balance_of(user)`, `get_adapters()`, `get_vault_state()`
+- Read getters: `total_assets()`, `total_shares()`, `share_price()`, `high_water_mark()`, `balance_of(user)`, `max_deposit()`, `max_withdraw(user)`, `get_adapters()`, `get_withdraw_queue()`, `get_vault_state()`
 
 ## 2. Share & High-Water Mark Math
 - Scale factor: `SCALE = 10_000_000` (`1e7`, Stellar standard 7 decimals).

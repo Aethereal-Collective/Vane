@@ -779,6 +779,59 @@ export async function fetchProtocol30Status(
   }
 }
 
+export interface PendingGovernanceAlert {
+  type: "owner" | "cap";
+  label: string;
+  executableAt: number | null;
+}
+
+export async function fetchPendingGovernance(
+  network: NetworkMode,
+  adapterIds: string[]
+): Promise<PendingGovernanceAlert[]> {
+  if (network !== "testnet" || !VANE_CONTRACTS.routerId) return [];
+  const alerts: PendingGovernanceAlert[] = [];
+  try {
+    const pendingOwner = await simulateRead<string | null>(
+      network,
+      VANE_CONTRACTS.routerId,
+      "pending_owner"
+    );
+    if (pendingOwner) {
+      alerts.push({
+        type: "owner",
+        label: `Pending Owner handoff to ${pendingOwner.slice(0, 6)}...${pendingOwner.slice(-4)}`,
+        executableAt: null,
+      });
+    }
+  } catch {
+    // ignore transient read failure
+  }
+
+  await Promise.all(
+    adapterIds.map(async (adapterId) => {
+      try {
+        const cap = await simulateRead<{
+          max_allocation_bps?: number;
+          executable_at?: number | bigint;
+        } | null>(network, VANE_CONTRACTS.routerId, "get_pending_cap", [
+          new Address(adapterId).toScVal(),
+        ]);
+        if (cap && typeof cap === "object" && cap.executable_at != null) {
+          alerts.push({
+            type: "cap",
+            label: `Cap hike queued for ${adapterId.slice(0, 6)}... (${Number(cap.max_allocation_bps ?? 0) / 100}%)`,
+            executableAt: Number(cap.executable_at),
+          });
+        }
+      } catch {
+        // ignore
+      }
+    })
+  );
+  return alerts;
+}
+
 export async function fetchIndexerHistory(days = 30): Promise<IndexedHistoryPoint[] | null> {
   if (!INDEXER_URL) return null;
   try {

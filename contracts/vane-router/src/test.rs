@@ -2505,3 +2505,133 @@ fn test_security_balancer_style_micro_rounding_cannot_drain_vault() {
     assert!(h.token.balance(&attacker) <= initial_attacker);
     assert!(h.router.share_price() >= price_before);
 }
+
+#[test]
+fn test_curator_withdraw_queue_controls_withdrawal_priority() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &1_000_0000000);
+    let shares = h.router.deposit(&user, &1_000_0000000);
+
+    // Reject duplicate or unknown adapters in withdraw queue
+    let unknown = Address::generate(&h.env);
+    assert_eq!(
+        h.router
+            .try_set_withdraw_queue(&soroban_sdk::vec![&h.env, unknown]),
+        Err(Ok(RouterError::AdapterNotFound))
+    );
+    assert_eq!(
+        h.router.try_set_withdraw_queue(&soroban_sdk::vec![
+            &h.env,
+            h.defindex_id.clone(),
+            h.defindex_id.clone()
+        ]),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    // Prioritize defindex before blend on withdrawal
+    h.router.set_withdraw_queue(&soroban_sdk::vec![
+        &h.env,
+        h.defindex_id.clone(),
+        h.blend_id.clone()
+    ]);
+    assert_eq!(h.router.get_withdraw_queue().len(), 2);
+
+    let blend_before = h.blend.real_assets();
+    let defindex_before = h.defindex.real_assets();
+    assert!(blend_before > 0 && defindex_before > 0);
+
+    // Withdraw 150 (> 100 idle buffer, 50 shortfall) -> must drain defindex before touching blend
+    h.router.withdraw(&user, &(shares * 15 / 100));
+    assert!(h.defindex.real_assets() < defindex_before);
+    assert_eq!(h.blend.real_assets(), blend_before);
+}
+
+#[test]
+fn test_global_deposit_limit_and_max_deposit_enforced() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &1_000_0000000);
+
+    h.router.set_deposit_limit(&500_0000000);
+    assert_eq!(h.router.get_deposit_limit(), 500_0000000);
+    assert_eq!(h.router.max_deposit(), 500_0000000);
+
+    h.router.deposit(&user, &300_0000000);
+    assert_eq!(h.router.max_deposit(), 200_0000000);
+
+    assert_eq!(
+        h.router.try_deposit(&user, &250_0000000),
+        Err(Ok(RouterError::DepositLimitExceeded))
+    );
+    h.router.deposit(&user, &200_0000000);
+    assert_eq!(h.router.max_deposit(), 0);
+}
+
+#[test]
+fn test_max_withdraw_reflects_instant_liquid_assets() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &400_0000000);
+    h.router.deposit(&user, &400_0000000);
+
+    let max_w = h.router.max_withdraw(&user);
+    assert!(max_w >= 399_9900000 && max_w <= 400_0000000);
+
+    h.router.force_mark_impaired(&h.blend_id);
+    assert!(h.router.max_withdraw(&user) < max_w);
+}
+
+#[test]
+fn test_permissionless_force_deallocate_on_winddown_or_high_util() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    let random_caller = Address::generate(&h.env);
+    h.token_admin.mint(&user, &1_000_0000000);
+    h.router.deposit(&user, &1_000_0000000);
+
+    // Healthy adapter with full 10% idle buffer cannot be force-deallocated
+    assert_eq!(
+        h.router
+            .try_force_deallocate(&random_caller, &h.blend_id, &50_0000000),
+        Err(Ok(RouterError::DeallocateNotPermitted))
+    );
+
+    // Once placed in WindDown, any permissionless caller can deallocate back to idle
+    h.router
+        .set_adapter_caps(&h.blend_id, &0u32, &0i128, &AdapterStatus::WindDown);
+    let idle_before = h.router.get_vault_state().idle_assets;
+    let pulled = h
+        .router
+        .force_deallocate(&random_caller, &h.blend_id, &50_0000000);
+    assert_eq!(pulled, 50_0000000);
+    assert_eq!(h.router.get_vault_state().idle_assets, idle_before + 50_0000000);
+}
+
+#[test]
+fn test_multi_dimensional_group_cap_blocks_contagion_concentration() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &1_000_0000000);
+    h.router.deposit(&user, &1_000_0000000);
+
+    // Raise individual blend cap to 70% so group cap (65% across blend+defindex) is the binding constraint
+    h.router
+        .set_adapter_caps(&h.blend_id, &7_000u32, &5_000_0000000i128, &AdapterStatus::Active);
+    let grp = Symbol::new(&h.env, "reflector");
+    h.router.set_adapter_group(&h.blend_id, &grp);
+    h.router.set_adapter_group(&h.defindex_id, &grp);
+    h.router.set_group_cap(&grp, &6_500u32);
+    assert_eq!(h.router.get_group_cap(&grp), 6_500);
+
+    // Rebalance within the SAME group ("reflector" -> "reflector") is allowed
+    h.router
+        .rebalance(&h.blend_id, &h.defindex_id, &50_0000000);
+
+    // Moving from outside group (spectra) into "reflector" above 65% fails with GroupCapExceeded
+    assert_eq!(
+        h.router
+            .try_rebalance(&h.spectra_id, &h.blend_id, &100_0000000),
+        Err(Ok(RouterError::GroupCapExceeded))
+    );
+}

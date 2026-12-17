@@ -48,6 +48,7 @@ interface VaultActionPanelProps {
   onSwitchWallet?: () => void;
   onFundTestnet?: () => void;
   hideBalances?: boolean;
+  instantFreeLiquidityUsd?: number;
 }
 
 export function VaultActionPanel({
@@ -83,6 +84,7 @@ export function VaultActionPanel({
   onSwitchWallet,
   onFundTestnet,
   hideBalances = false,
+  instantFreeLiquidityUsd,
 }: VaultActionPanelProps) {
   const [showDetails, setShowDetails] = useState(partnerId > 0);
   function applyPercent(pct: number) {
@@ -98,7 +100,10 @@ export function VaultActionPanel({
   const estAnnualYieldUsd = (amountUsd * blendedApyBps) / 10_000;
 
   const idleUsd = (vault?.idleAssets ?? 0) / 10_000_000;
-  const isSyncWithdraw = amountUsd <= idleUsd;
+  const freeLiquidityUsd =
+    instantFreeLiquidityUsd !== undefined ? Math.max(idleUsd, instantFreeLiquidityUsd) : idleUsd;
+  const isSyncWithdraw = amountUsd <= freeLiquidityUsd;
+  const isIdleOnlyWithdraw = amountUsd <= idleUsd;
   const slipFactor = 1 - slippageBps / 10_000;
   const minSharesOut = estSharesOut * slipFactor;
   const minAssetsOut = amountUsd * sharePriceRatio * slipFactor;
@@ -264,6 +269,12 @@ export function VaultActionPanel({
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Projected (1D / 30D)</span>
+                <span className="font-mono text-[var(--fg-body)] tabular-nums">
+                  +${(estAnnualYieldUsd / 365).toFixed(2)} / +${(estAnnualYieldUsd / 12).toFixed(2)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Fee</span>
                 <span className="font-mono font-medium text-[var(--fg)]">0%</span>
               </div>
@@ -279,12 +290,22 @@ export function VaultActionPanel({
                     isSyncWithdraw ? "text-[var(--positive)]" : "text-[var(--warning)]"
                   }`}
                 >
-                  {isSyncWithdraw ? "Instant (10% Buffer)" : "Async Queue"}
+                  {isIdleOnlyWithdraw
+                    ? "Instant (Idle Buffer)"
+                    : isSyncWithdraw
+                      ? "Instant (Buffer + Liquid Venues)"
+                      : "Async Queue"}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--muted)]">Available Instant</span>
+                <span className="text-[var(--muted)]">Instant Free Liquidity</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                  {formatUsd(freeLiquidityUsd * 10_000_000)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Vault Idle Buffer</span>
+                <span className="font-mono font-medium text-[var(--fg-body)] tabular-nums">
                   {formatUsd(vault?.idleAssets ?? 0)}
                 </span>
               </div>

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ArrowUpRight, Check, Copy } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowUpRight, Check, Clock, Copy } from "lucide-react";
 import { NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "../lib/config";
 import {
   formatApy,
@@ -8,7 +8,12 @@ import {
   shortAddr,
   type VenueRiskInput,
 } from "../lib/risk";
-import type { LiveVaultState, VaultActivityEvent } from "../lib/stellar";
+import {
+  fetchPendingGovernance,
+  type LiveVaultState,
+  type PendingGovernanceAlert,
+  type VaultActivityEvent,
+} from "../lib/stellar";
 import type { VaultTabId } from "../lib/router";
 import type { DocChapterId } from "./DocsPortal";
 import { PROTOCOL_LOGOS, ProtocolLogo } from "./ProtocolLogo";
@@ -121,10 +126,47 @@ export function VaultsDashboard({
   const routerId = VANE_CONTRACTS.routerId;
   const fmtUsd = (raw: number) =>
     compactNumbers ? formatCompactUsd(raw / 10_000_000) : formatUsd(raw);
+  const instantFreeLiquidityUsd =
+    ((vault?.idleAssets ?? 0) +
+      venues
+        .filter(
+          (v) =>
+            (v.status === "Active" || v.status === "WindDown") &&
+            v.utilizationBps <= v.maxUtilBps
+        )
+        .reduce((s, v) => s + v.realAssets, 0)) /
+    10_000_000;
+
+  const [pendingAlerts, setPendingAlerts] = useState<PendingGovernanceAlert[]>([]);
+  const venueIdsKey = venues.map((v) => v.id).join(",");
+  useEffect(() => {
+    const ids = venueIdsKey ? venueIdsKey.split(",") : [];
+    void fetchPendingGovernance(network, ids).then(setPendingAlerts);
+  }, [network, venueIdsKey]);
 
   return (
     <main className="animate-panel-enter mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
       {/* Clean Top Vault Header */}
+      {pendingAlerts.length > 0 && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--warning)]/35 bg-[var(--bg-2)] px-4 py-3 text-xs">
+          <div className="flex items-center gap-2 text-[var(--fg)]">
+            <Clock className="h-4 w-4 shrink-0 text-[var(--warning)]" />
+            <span className="font-semibold">Pending Timelock Change:</span>
+            <span className="font-mono text-[var(--fg-body)]">
+              {pendingAlerts.map((a) => {
+                if (!a.executableAt) return a.label;
+                const remSec = Math.max(0, a.executableAt - Math.floor(Date.now() / 1000));
+                const hrs = Math.floor(remSec / 3600);
+                const mins = Math.floor((remSec % 3600) / 60);
+                return `${a.label} (${remSec === 0 ? "Executable now" : `${hrs}h ${mins}m`})`;
+              }).join(" / ")}
+            </span>
+          </div>
+          <span className="font-mono text-[11px] text-[var(--muted)]">
+            24h Rage-Quit Window
+          </span>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-6 border-b border-[var(--border)] pb-6">
         <div className="flex items-center gap-3.5">
           <ProtocolLogo src={PROTOCOL_LOGOS.usdc} alt="USDC" size={36} />
@@ -416,6 +458,7 @@ export function VaultsDashboard({
               onSwitchWallet={onSwitchWallet}
               onFundTestnet={onFundTestnet}
               hideBalances={hideBalances}
+              instantFreeLiquidityUsd={instantFreeLiquidityUsd}
             />
           </div>
         </div>
