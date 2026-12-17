@@ -34,3 +34,5 @@
 - **CAP-87 `ML-DSA-65` Pause TX:** `e80f2e7cd23882dff143a87b2a0552b69ff322907c9556408d444f511a702bb2`
 - **CAP-87 `ML-DSA-65` Unpause TX:** `115fa827b930d117513e7639e55aeac011c893c750360da9ac15dbfada5fcd4a`
 - **Live Horizon `x402` Payment TX:** `84000c09f02a11cca4236c97832e1966ffe57534d5d0a531c0af18f657f79be5`
+- **Live Blend V2 CPI Evacuation TXs (>97% util guard -> WindDown):** `657ddfd74643a823075f7a662c925ad6176a151f3a56a1d94658df2af88dbe1d`, `a014a53e27d71544a35869bf6a10200d07aeb82135653b99dcfeebdc7334bde1`, `52be29066003eb71059b80f514c53c2db01e3fe8386dc7f9faa5c6d5baf1e1ff`
+- **Blend V2 Instant 0s `WindDown` Cap-Cut TX (`0%` cap):** `e43de9c9160f191d7f298d298920192a84de1235b6e4d294562cc09cc0ddded3`

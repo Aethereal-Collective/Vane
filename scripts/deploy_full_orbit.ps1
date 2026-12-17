@@ -54,7 +54,7 @@ Write-Host "VaneRouter deployed: $routerId"
 
 Write-Host "`n=== 3. Deploying & Configuring 10 Yield Venue Adapters (Slot #1 = Live Blend V2 CPI) ==="
 $specs = @(
-  @{ env="VITE_ADAPTER_BLEND_ID";    name="Blend FixedV2 Pool";           tag="blend";    tier=1; apy=720;  util=6400; backstop=1850; maxAlloc=2500; maxCap="250000000000"; maxUtil=9900 },
+  @{ env="VITE_ADAPTER_BLEND_ID";    name="Blend FixedV2 Pool";           tag="blend";    tier=1; apy=720;  util=6400; backstop=1850; maxAlloc=2500; maxCap="250000000000"; maxUtil=9000 },
   @{ env="VITE_ADAPTER_DEFINDEX_ID"; name="DeFindex Autocompound Vault";  tag="defindex"; tier=1; apy=580;  util=5100; backstop=2400; maxAlloc=1500; maxCap="150000000000"; maxUtil=9000 },
   @{ env="VITE_ADAPTER_SPECTRA_ID";  name="Spectra Fixed-Rate RWA";       tag="spectra";  tier=2; apy=840;  util=4200; backstop=1500; maxAlloc=1200; maxCap="120000000000"; maxUtil=8500 },
   @{ env="VITE_ADAPTER_CURVE_ID";    name="Curve Stable Pool";            tag="curve";    tier=1; apy=640;  util=4800; backstop=2200; maxAlloc=2000; maxCap="200000000000"; maxUtil=9000 },

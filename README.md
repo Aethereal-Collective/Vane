@@ -24,6 +24,7 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 | **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` verified by `env.crypto().ml_dsa_65_verify` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/e80f2e7cd23882dff143a87b2a0552b69ff322907c9556408d444f511a702bb2) |
 | **CAP-87 `ML-DSA-65` PQ Unpause (Nonce #1)** | `pq_emergency_pause(false)` with replay-protected nonce increment | [Verify TX](https://stellar.expert/explorer/testnet/tx/115fa827b930d117513e7639e55aeac011c893c750360da9ac15dbfada5fcd4a) |
 | **Live Blend V2 CPI Supply & Accrual** | `vane-adapter-blend` supplies to live Blend V2 pool `CCEBVD...4HGF` (`b_rate` `1e12` + live `get_reserve` metrics) | [Verify TX](https://stellar.expert/explorer/testnet/tx/0a0a26781fafed733081c3bf3b9d36cbe40e1cf1e08a1346b71f1418ce528e92) |
+| **Live Blend V2 CPI Evacuation & `WindDown`** | Rebalanced `$900.08` out of >97% utilized Blend Testnet pool + instant 0s `WindDown` cap cut (`0%`) | [Evacuate TX](https://stellar.expert/explorer/testnet/tx/657ddfd74643a823075f7a662c925ad6176a151f3a56a1d94658df2af88dbe1d) / [WindDown TX](https://stellar.expert/explorer/testnet/tx/e43de9c9160f191d7f298d298920192a84de1235b6e4d294562cc09cc0ddded3) |
 | **Live Horizon `x402` Payment Proof** | Confirmed Horizon payment to `GDKGQ63Q...GFXBCL` (`0.01 XLM`, issuer-checked) | [Verify TX](https://stellar.expert/explorer/testnet/tx/84000c09f02a11cca4236c97832e1966ffe57534d5d0a531c0af18f657f79be5) |
 
 ## Architecture & Security Design
