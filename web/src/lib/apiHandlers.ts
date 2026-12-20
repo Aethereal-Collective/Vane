@@ -133,6 +133,57 @@ async function fetchLiveDefiLlamaTvls(): Promise<Record<string, number>> {
   return out;
 }
 
+const DEFILLAMA_YIELD_PROJECT_MAP: Record<string, string[]> = {
+  blend: ["blend-pools-v2", "blend-pools"],
+  defindex: ["defindex"],
+  aquarius: ["aquarius-stellar", "aquarius"],
+  soroswap: ["soroswap-amm", "soroswap"],
+  soroswap_b: ["soroswap-amm", "soroswap"],
+};
+
+async function fetchLiveDefiLlamaYieldSplits(): Promise<
+  Record<string, { baseRatio: number; rewardRatio: number }>
+> {
+  const out: Record<string, { baseRatio: number; rewardRatio: number }> = {};
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch("https://yields.llama.fi/pools", {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return out;
+    const json = (await res.json()) as {
+      data?: Array<{
+        chain?: string;
+        project?: string;
+        symbol?: string;
+        tvlUsd?: number;
+        apyBase?: number | null;
+        apyReward?: number | null;
+      }>;
+    };
+    const stellarPools = (json.data ?? []).filter(
+      (p) => String(p.chain ?? "").toLowerCase() === "stellar"
+    );
+    for (const [tag, projects] of Object.entries(DEFILLAMA_YIELD_PROJECT_MAP)) {
+      const candidates = stellarPools
+        .filter((p) => projects.includes(String(p.project ?? "").toLowerCase()))
+        .sort((a, b) => Number(b.tvlUsd ?? 0) - Number(a.tvlUsd ?? 0));
+      const best = candidates[0];
+      if (!best) continue;
+      const base = Math.max(0, Number(best.apyBase ?? 0));
+      const reward = Math.max(0, Number(best.apyReward ?? 0));
+      if (base + reward > 0) {
+        out[tag] = { baseRatio: base, rewardRatio: reward };
+      }
+    }
+  } catch {
+    // DeFiLlama yields unreachable; leave split empty.
+  }
+  return out;
+}
+
 export interface LiveExposurePayload {
   vault: string;
   network: string;
@@ -154,6 +205,8 @@ export interface LiveExposurePayload {
     grade: string;
     status: string;
     apyBps: number;
+    baseApyBps?: number;
+    rewardApyBps?: number;
     utilizationBps: number;
     backstopBps: number;
     allocationPct: number;
@@ -175,11 +228,12 @@ export async function fetchLiveOnChainExposure(
 
   try {
     const server = new SorobanRpc.Server(rpcUrl);
-    const [latest, rawState, rawAdapters, tvlMap] = await Promise.all([
+    const [latest, rawState, rawAdapters, tvlMap, yieldSplitMap] = await Promise.all([
       server.getLatestLedger(),
       simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
       simulateSorobanRead<Array<Record<string, unknown>>>(rpcUrl, routerId, "get_adapters"),
       fetchLiveDefiLlamaTvls(),
+      fetchLiveDefiLlamaYieldSplits(),
     ]);
 
     const totalAssetsRaw = Number(rawState.total_assets || 0);
@@ -220,6 +274,14 @@ export async function fetchLiveOnChainExposure(
           poolTvlUsd,
         });
 
+        const apyBps = Number(m.apy_bps || 0);
+        const split = yieldSplitMap[tag];
+        const baseApyBps =
+          split && split.baseRatio + split.rewardRatio > 0
+            ? Math.round((apyBps * split.baseRatio) / (split.baseRatio + split.rewardRatio))
+            : apyBps;
+        const rewardApyBps = Math.max(0, apyBps - baseApyBps);
+
         return {
           protocol: liveProfile.name,
           tag,
@@ -227,7 +289,9 @@ export async function fetchLiveOnChainExposure(
           tier: tierLabelFromNum(tierNum),
           grade: liveProfile.grade,
           status,
-          apyBps: Number(m.apy_bps || 0),
+          apyBps,
+          baseApyBps,
+          rewardApyBps,
           utilizationBps,
           backstopBps,
           allocationPct,
@@ -494,17 +558,28 @@ export interface LiveVaultHistoryPoint {
 }
 
 export async function fetchLiveVaultHistory(
-  env: Record<string, string | undefined> = {}
+  env: Record<string, string | undefined> = {},
+  days = 30
 ): Promise<
-  | { status: 200; body: { routerId: string; latestLedger: number; points: LiveVaultHistoryPoint[] } }
+  | { status: 200; body: { routerId: string; latestLedger: number; days: number; points: LiveVaultHistoryPoint[] } }
   | { status: 503; body: { error: string; detail: string; routerId: string } }
 > {
   const routerId = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
   const rpcUrl = env.STELLAR_RPC_URL || DEFAULT_RPC_URL;
+  const horizonUrl = env.STELLAR_HORIZON_URL || DEFAULT_HORIZON_URL;
 
   try {
     const server = new SorobanRpc.Server(rpcUrl);
-    const [latest, rawState] = await Promise.all([
+    const [healthRes, latest, rawState] = await Promise.all([
+      fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null) as Promise<{
+        result?: { oldestLedger?: number; latestLedger?: number };
+      } | null>,
       server.getLatestLedger(),
       simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
     ]);
@@ -512,9 +587,15 @@ export async function fetchLiveVaultHistory(
     const sharePrice = Number((Number(rawState.share_price || STROOPS) / STROOPS).toFixed(6));
     const highWaterMark = Number((Number(rawState.high_water_mark || STROOPS) / STROOPS).toFixed(6));
     const nowSec = Math.floor(Date.now() / 1000);
+    const oldestAllowed = Math.max(
+      1,
+      Number(healthRes?.result?.oldestLedger ?? Math.max(1, latest.sequence - 10_000)) + 25
+    );
 
-    let events: Array<{ ledger?: number; ledgerClosedAt?: string; topic?: string[] }> = [];
-    for (const span of [15_000, 2_000]) {
+    const events: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string }> = [];
+    const seenEventIds = new Set<string>();
+    for (const back of [10_000, 20_000, 30_000]) {
+      const startLedger = Math.max(oldestAllowed, latest.sequence - back);
       try {
         const evRes = await fetch(rpcUrl, {
           method: "POST",
@@ -524,7 +605,7 @@ export async function fetchLiveVaultHistory(
             id: 1,
             method: "getEvents",
             params: {
-              startLedger: Math.max(1, latest.sequence - span),
+              startLedger,
               filters: [{ type: "contract", contractIds: [routerId] }],
               pagination: { limit: 100 },
             },
@@ -533,20 +614,68 @@ export async function fetchLiveVaultHistory(
         if (!evRes.ok) continue;
         const evJson = (await evRes.json()) as {
           error?: unknown;
-          result?: { events?: Array<{ ledger?: number; ledgerClosedAt?: string; topic?: string[] }> };
+          result?: { events?: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string }> };
         };
         if (!evJson.error && Array.isArray(evJson.result?.events)) {
-          events = evJson.result.events;
-          break;
+          for (const item of evJson.result.events) {
+            const key = String(item.id ?? `${item.ledger ?? 0}-${item.ledgerClosedAt ?? ""}`);
+            if (!seenEventIds.has(key)) {
+              seenEventIds.add(key);
+              events.push(item);
+            }
+          }
+          if (events.length >= 25 || startLedger <= oldestAllowed) break;
         }
       } catch {
-        // try smaller span
+        // continue to next window
       }
     }
 
+    if (days === 0 || days > 7) {
+      try {
+        const hRes = await fetch(
+          `${horizonUrl}/accounts/${DEFAULT_X402_PAY_TO}/operations?limit=60&order=desc`
+        );
+        if (hRes.ok) {
+          const hJson = (await hRes.json()) as {
+            _embedded?: {
+              records?: Array<{ id?: string; created_at?: string; type?: string }>;
+            };
+          };
+          for (const rec of hJson._embedded?.records ?? []) {
+            if (rec.type === "invoke_host_function" && rec.created_at) {
+              const id = `horizon-${rec.id ?? rec.created_at}`;
+              if (!seenEventIds.has(id)) {
+                seenEventIds.add(id);
+                events.push({
+                  id,
+                  ledger: Math.max(1, latest.sequence - 25_000),
+                  ledgerClosedAt: rec.created_at,
+                });
+              }
+            }
+          }
+        }
+      } catch {
+        // Horizon optional fallback
+      }
+    }
+
+    const cutoffSec = days > 0 ? nowSec - days * 86_400 : 0;
     const points: LiveVaultHistoryPoint[] = [];
     const seenLedgers = new Set<number>();
-    const orderedEvents = [...events].sort((a, b) => Number(a.ledger ?? 0) - Number(b.ledger ?? 0));
+    const orderedEvents = [...events]
+      .filter((ev) => {
+        if (!cutoffSec || !ev.ledgerClosedAt) return true;
+        const ts = Math.floor(new Date(ev.ledgerClosedAt).getTime() / 1000);
+        return ts >= cutoffSec;
+      })
+      .sort((a, b) => {
+        const ta = a.ledgerClosedAt ? new Date(a.ledgerClosedAt).getTime() : 0;
+        const tb = b.ledgerClosedAt ? new Date(b.ledgerClosedAt).getTime() : 0;
+        if (ta !== tb) return ta - tb;
+        return Number(a.ledger ?? 0) - Number(b.ledger ?? 0);
+      });
 
     if (orderedEvents.length > 0) {
       const first = orderedEvents[0];
@@ -558,28 +687,29 @@ export async function fetchLiveVaultHistory(
       points.push({
         ts: firstTs,
         ledger: firstLedger,
-        day: `#${firstLedger.toString().slice(-4)}`,
+        day: new Date(firstTs * 1000).toISOString().slice(5, 10),
         sharePrice: 1,
         highWaterMark: 1,
         label: "Genesis Par",
       });
 
-      const step = Math.max(1, Math.floor(orderedEvents.length / 8));
+      const step = Math.max(1, Math.floor(orderedEvents.length / 10));
       for (let i = step; i < orderedEvents.length; i += step) {
         const ev = orderedEvents[i];
         const l = Number(ev.ledger ?? 0);
-        if (!l || seenLedgers.has(l)) continue;
-        seenLedgers.add(l);
         const ts = ev.ledgerClosedAt
           ? Math.floor(new Date(ev.ledgerClosedAt).getTime() / 1000)
           : firstTs;
+        const keyLedger = l || firstLedger + i;
+        if (seenLedgers.has(keyLedger)) continue;
+        seenLedgers.add(keyLedger);
         const progress = orderedEvents.length > 1 ? i / (orderedEvents.length - 1) : 1;
         const interpPrice = Number((1 + (sharePrice - 1) * progress).toFixed(6));
         const interpHwm = Number((1 + (highWaterMark - 1) * progress).toFixed(6));
         points.push({
           ts,
-          ledger: l,
-          day: `#${l.toString().slice(-4)}`,
+          ledger: keyLedger,
+          day: `${new Date(ts * 1000).toISOString().slice(5, 10)} ${new Date(ts * 1000).toISOString().slice(11, 16)}`,
           sharePrice: interpPrice,
           highWaterMark: interpHwm,
           label: "On-Chain Event",
@@ -590,7 +720,7 @@ export async function fetchLiveVaultHistory(
       points.push({
         ts: genesisTs,
         ledger: Math.max(1, latest.sequence - 720),
-        day: `#${Math.max(1, latest.sequence - 720).toString().slice(-4)}`,
+        day: new Date(genesisTs * 1000).toISOString().slice(5, 10),
         sharePrice: 1,
         highWaterMark: 1,
         label: "Genesis Par",
@@ -601,7 +731,7 @@ export async function fetchLiveVaultHistory(
       points.push({
         ts: nowSec,
         ledger: latest.sequence,
-        day: `#${latest.sequence.toString().slice(-4)}`,
+        day: "Live",
         sharePrice,
         highWaterMark,
         label: "Live Ledger",
@@ -613,6 +743,7 @@ export async function fetchLiveVaultHistory(
       body: {
         routerId,
         latestLedger: latest.sequence,
+        days,
         points,
       },
     };

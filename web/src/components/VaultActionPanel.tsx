@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
@@ -7,10 +7,13 @@ import { TextMorph } from "@/components/motion/text-morph";
 import { SPRING_SWAP } from "@/lib/ease";
 import type { NetworkMode } from "../lib/config";
 import {
+  computeWaterFillingAllocation,
   formatApy,
   formatCompactUsd,
   formatUsd,
   shortAddr,
+  shortVenueName,
+  type VenueRiskInput,
 } from "../lib/risk";
 import { fetchLiveQuote, type LiveVaultState } from "../lib/stellar";
 import { Button } from "./ui/button";
@@ -57,6 +60,7 @@ interface VaultActionPanelProps {
   onFundTestnet?: () => void;
   hideBalances?: boolean;
   instantFreeLiquidityUsd?: number;
+  venues?: VenueRiskInput[];
 }
 
 export function VaultActionPanel({
@@ -95,12 +99,29 @@ export function VaultActionPanel({
   onFundTestnet,
   hideBalances = false,
   instantFreeLiquidityUsd,
+  venues = [],
 }: VaultActionPanelProps) {
   const [showDetails, setShowDetails] = useState(partnerId > 0);
   const [internalWithdrawUnit, setInternalWithdrawUnit] = useState<"assets" | "shares">("assets");
   const [liveQuoteOut, setLiveQuoteOut] = useState<number | null>(null);
+  const tabDraftsRef = useRef<Record<ActionTab, string>>({
+    deposit: amountInput,
+    withdraw: "",
+    transfer: "",
+  });
+  const prevTabRef = useRef<ActionTab>(tab);
   const withdrawUnit = controlledWithdrawUnit ?? internalWithdrawUnit;
   const setWithdrawUnit = controlledSetWithdrawUnit ?? setInternalWithdrawUnit;
+
+  useEffect(() => {
+    if (prevTabRef.current !== tab) {
+      tabDraftsRef.current[prevTabRef.current] = amountInput;
+      prevTabRef.current = tab;
+      setAmountInput(tabDraftsRef.current[tab] ?? "");
+    } else {
+      tabDraftsRef.current[tab] = amountInput;
+    }
+  }, [tab, amountInput, setAmountInput]);
 
   const parsedAmount = parseFloat(amountInput);
   const amountNum = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
@@ -177,6 +198,40 @@ export function VaultActionPanel({
             : amountNum
       : 0;
   const estAnnualYieldUsd = (amountNum * blendedApyBps) / 10_000;
+
+  const withdrawQueueSteps = useMemo(() => {
+    const idleUsdVal = (vault?.idleAssets ?? 0) / 10_000_000;
+    let remaining = withdrawAssetsUsd;
+    const steps: Array<{ label: string; exitProfile: string; drawnUsd: number; availableUsd: number }> = [];
+    const idleDraw = Math.min(remaining, idleUsdVal);
+    steps.push({
+      label: "Idle USDC Buffer",
+      exitProfile: "Instant",
+      drawnUsd: idleDraw,
+      availableUsd: idleUsdVal,
+    });
+    remaining = Math.max(0, remaining - idleDraw);
+
+    if (venues.length > 0) {
+      const wf = computeWaterFillingAllocation(venues, Math.max(1, withdrawAssetsUsd), vault?.idleBufferBps ?? 1000);
+      const ordered = [...wf.entries]
+        .filter((e) => e.venue.realAssets > 0)
+        .sort((a, b) => a.withdrawQueueRank - b.withdrawQueueRank);
+      for (const item of ordered) {
+        const avail = item.venue.realAssets / 10_000_000;
+        const canInstant = item.venue.exitProfile === "Instant" && item.venue.status === "Active";
+        const draw = canInstant ? Math.min(remaining, avail) : 0;
+        steps.push({
+          label: shortVenueName(item.venue.name),
+          exitProfile: canInstant ? "Instant" : item.venue.status !== "Active" ? item.venue.status : item.venue.exitProfile,
+          drawnUsd: draw,
+          availableUsd: avail,
+        });
+        remaining = Math.max(0, remaining - draw);
+      }
+    }
+    return { steps, asyncRemainderUsd: remaining };
+  }, [vault?.idleAssets, vault?.idleBufferBps, venues, withdrawAssetsUsd]);
 
   const idleUsd = (vault?.idleAssets ?? 0) / 10_000_000;
   const freeLiquidityUsd =
@@ -510,6 +565,33 @@ export function VaultActionPanel({
                   {formatUsd(vault?.idleAssets ?? 0)}
                 </span>
               </div>
+              {withdrawQueueSteps.steps.length > 0 && (
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-[var(--fg)]">Withdraw Queue (Unwind Order)</span>
+                    <span className="font-mono text-[10px] text-[var(--muted)]">
+                      {withdrawQueueSteps.asyncRemainderUsd > 0 ? "Partial Async" : "100% Sync"}
+                    </span>
+                  </div>
+                  {withdrawQueueSteps.steps.slice(0, 4).map((s, idx) => (
+                    <div key={s.label} className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                      <span className="truncate text-[var(--fg-body)]">
+                        #{idx} {s.label}{" "}
+                        <span className="text-[10px] text-[var(--muted)]">({s.exitProfile})</span>
+                      </span>
+                      <span className={s.drawnUsd > 0 ? "text-[var(--accent)] font-medium" : "text-[var(--muted)]"}>
+                        {s.drawnUsd > 0 ? `-$${s.drawnUsd.toFixed(2)}` : `$${s.availableUsd.toFixed(0)} avail`}
+                      </span>
+                    </div>
+                  ))}
+                  {withdrawQueueSteps.asyncRemainderUsd > 0 && (
+                    <div className="flex items-center justify-between border-t border-[var(--border)] pt-1 font-mono text-[11px] text-[var(--warning)] tabular-nums">
+                      <span>Async Queue Remainder</span>
+                      <span>${withdrawQueueSteps.asyncRemainderUsd.toFixed(2)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Fee</span>
                 <span className="font-mono font-medium text-[var(--fg)]">0%</span>
@@ -588,11 +670,17 @@ export function VaultActionPanel({
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[var(--muted)]">Min. Received</span>
+                      <span className="text-[var(--muted)]">
+                        {tab === "withdraw" && withdrawUnit === "assets"
+                          ? "Max Shares Burned"
+                          : "Min. Received"}
+                      </span>
                       <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
                         {tab === "deposit"
                           ? `${minSharesOut.toFixed(4)} vUSDC`
-                          : `$${minAssetsOut.toFixed(2)} USDC`}
+                          : tab === "withdraw" && withdrawUnit === "assets"
+                            ? `${(estSharesBurned * (1 + slippageBps / 10_000)).toFixed(4)} vUSDC`
+                            : `$${minAssetsOut.toFixed(2)} USDC`}
                       </span>
                     </div>
                     {partnerId > 0 && (

@@ -7,6 +7,8 @@ import {
   formatApy,
   formatCompactUsd,
   formatUsd,
+  getVenueYieldSplit,
+  shortVenueName,
   type VenueRiskInput,
 } from "../lib/risk";
 import type { LiveVaultState } from "../lib/stellar";
@@ -31,14 +33,6 @@ const SLICE_COLORS = [
   "#4B4845",
   "#2A2622",
 ];
-
-function shortVenueName(name: string): string {
-  return name
-    .replace(/\s+Pool$/i, "")
-    .replace(/\s+LP$/i, "")
-    .replace(/\s+Vault$/i, "")
-    .trim();
-}
 
 export function VaultBreakdownPanel({
   vault,
@@ -125,6 +119,22 @@ export function VaultBreakdownPanel({
   const fmtAmt = (raw: number) =>
     compactNumbers ? formatCompactUsd(raw / 10_000_000) : formatUsd(raw);
 
+  const yieldSplitSummary = useMemo(() => {
+    if (totalAssets <= 0) return { baseApyBps: 0, rewardApyBps: 0 };
+    let baseWeighted = 0;
+    let rewardWeighted = 0;
+    for (const v of venues) {
+      if (v.realAssets <= 0) continue;
+      const split = getVenueYieldSplit(v);
+      baseWeighted += split.baseApyBps * v.realAssets;
+      rewardWeighted += split.rewardApyBps * v.realAssets;
+    }
+    return {
+      baseApyBps: Math.round(baseWeighted / totalAssets),
+      rewardApyBps: Math.round(rewardWeighted / totalAssets),
+    };
+  }, [venues, totalAssets]);
+
   return (
     <div className="space-y-4">
       <Card>
@@ -136,7 +146,7 @@ export function VaultBreakdownPanel({
             </div>
           </div>
 
-          <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 font-mono text-xs">
+          <div className="inline-flex max-w-full flex-nowrap overflow-x-auto scrollbar-hide whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 font-mono text-xs">
             {(
               [
                 { id: "venue", label: "By Venue" },
@@ -148,7 +158,7 @@ export function VaultBreakdownPanel({
                 key={opt.id}
                 type="button"
                 onClick={() => setGroupBy(opt.id)}
-                className={`relative rounded-md px-2.5 py-1 transition-colors ${
+                className={`relative shrink-0 rounded-md px-2.5 py-1 transition-colors ${
                   groupBy === opt.id
                     ? "font-semibold text-[var(--fg)]"
                     : "text-[var(--muted)] hover:text-[var(--fg)]"
@@ -281,6 +291,30 @@ export function VaultBreakdownPanel({
                   );
                 })}
               </AnimatePresence>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 font-mono text-xs">
+            <span className="text-[var(--muted)]">Yield Attribution</span>
+            <div className="flex flex-wrap items-center gap-4 tabular-nums">
+              <span>
+                <span className="text-[var(--muted)]">Base APY </span>
+                <span className="font-semibold text-[var(--fg)]">
+                  {formatApy(yieldSplitSummary.baseApyBps)}
+                </span>
+              </span>
+              <span>
+                <span className="text-[var(--muted)]">Reward APY </span>
+                <span className="font-semibold text-[var(--accent)]">
+                  {formatApy(yieldSplitSummary.rewardApyBps)}
+                </span>
+              </span>
+              <span>
+                <span className="text-[var(--muted)]">Net </span>
+                <span className="font-semibold text-[var(--positive)]">
+                  {formatApy(blendedApyBps)}
+                </span>
+              </span>
             </div>
           </div>
         </CardContent>

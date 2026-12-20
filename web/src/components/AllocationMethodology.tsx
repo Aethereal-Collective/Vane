@@ -301,6 +301,15 @@ export function AllocationMethodology({
                         {" "}
                         / {capPct.toFixed(0)}%
                       </span>
+                      {capPct > 0 && livePct > capPct + 0.05 && (
+                        <Badge
+                          variant="warning"
+                          className="ml-1.5 text-[10px]"
+                          title="Allocation drifted above cap from yield accrual; rebalance eligible"
+                        >
+                          Drift &gt; cap
+                        </Badge>
+                      )}
                     </TableCell>
 
                     <TableCell className="px-3 py-2.5 text-right font-mono text-xs tabular-nums whitespace-nowrap">

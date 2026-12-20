@@ -154,6 +154,7 @@ export default function App() {
   const [userPendingRedeem, setUserPendingRedeem] = useState<number>(0);
   const [userCostBasisUsd, setUserCostBasisUsd] = useState<number | null>(null);
   const [historyPoints, setHistoryPoints] = useState<IndexedHistoryPoint[] | null>(null);
+  const [historyDays, setHistoryDays] = useState<number>(30);
   const [activityEvents, setActivityEvents] = useState<VaultActivityEvent[]>([]);
   const [activityLoading, setActivityLoading] = useState<boolean>(false);
   const [slippageBps, setSlippageBps] = useState<number>(50);
@@ -311,11 +312,14 @@ export default function App() {
   useEffect(() => {
     void loadSnapshot();
     void loadActivity();
-    void fetchIndexerHistory(30).then((pts) => setHistoryPoints(pts));
     void fetchLivePoolTvl().then((tvlMap) => {
       if (tvlMap) setLivePoolTvlMap(tvlMap);
     });
   }, [loadSnapshot, loadActivity]);
+
+  useEffect(() => {
+    void fetchIndexerHistory(historyDays).then((pts) => setHistoryPoints(pts));
+  }, [historyDays]);
 
   // Silent background polling every 25s when tab is active on Testnet
   useEffect(() => {
@@ -1443,6 +1447,8 @@ export default function App() {
                 onRefreshActivity={() => void loadActivity()}
                 userCostBasisUsd={userCostBasisUsd}
                 historyPoints={historyPoints}
+                historyDays={historyDays}
+                onSelectHistoryDays={setHistoryDays}
                 slippageBps={slippageBps}
                 setSlippageBps={setSlippageBps}
                 withdrawUnit={withdrawUnit}

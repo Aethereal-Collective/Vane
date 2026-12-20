@@ -2,7 +2,13 @@ import type { DocChapterId } from "../components/DocsPortal";
 import type { LegalDocId } from "../components/LegalPortal";
 
 export type AppView = "overview" | "vaults" | "risk" | "docs" | "legal" | "ops" | "not-found";
-export type VaultTabId = "overview" | "breakdown" | "position" | "rebalancing" | "activity";
+export type VaultTabId =
+  | "overview"
+  | "markets"
+  | "breakdown"
+  | "position"
+  | "rebalancing"
+  | "activity";
 
 export interface ParsedRoute {
   view: AppView;
@@ -13,6 +19,7 @@ export interface ParsedRoute {
 
 const VALID_VAULT_TABS: readonly VaultTabId[] = [
   "overview",
+  "markets",
   "breakdown",
   "position",
   "rebalancing",

@@ -9,7 +9,7 @@ import {
   Account,
 } from "@stellar/stellar-sdk";
 import { INDEXER_URL, NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "./config";
-import type { VenueRiskInput } from "./risk";
+import { setLiveYieldSplitMap, type VenueRiskInput } from "./risk";
 import { signTransactionXdr } from "./wallet";
 
 export interface LiveVaultState {
@@ -434,47 +434,110 @@ function fmtUsdStroops(raw: unknown): string {
   })}`;
 }
 
+const ACTIVITY_STORAGE_KEY = "vane-activity-history-v1";
+const HISTORY_STORAGE_KEY = "vane-history-cache-v1";
+
+function loadStoredActivity(): VaultActivityEvent[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = localStorage.getItem(ACTIVITY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as VaultActivityEvent[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredActivity(events: VaultActivityEvent[]) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(ACTIVITY_STORAGE_KEY, JSON.stringify(events.slice(0, 250)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export async function fetchVaultActivity(network: NetworkMode): Promise<VaultActivityEvent[]> {
   if (network !== "testnet" || !VANE_CONTRACTS.routerId) {
     return [];
   }
+  const rpcUrl = NETWORK_CONFIG[network].rpcUrl;
   try {
     const server = getServer(network);
-    const latest = await server.getLatestLedger();
-    let resp = await server.getEvents({
-      startLedger: Math.max(1, latest.sequence - 2_000),
-      filters: [
-        {
-          type: "contract",
-          contractIds: [VANE_CONTRACTS.routerId],
-        },
-      ],
-      limit: 50,
-    });
-    let rawEvents = (resp as unknown as { events?: Array<Record<string, unknown>> }).events ?? [];
-    if (rawEvents.length === 0) {
-      resp = await server.getEvents({
-        startLedger: Math.max(1, latest.sequence - 500),
-        filters: [
-          {
-            type: "contract",
-            contractIds: [VANE_CONTRACTS.routerId],
-          },
-        ],
-        limit: 50,
-      });
-      rawEvents = (resp as unknown as { events?: Array<Record<string, unknown>> }).events ?? [];
+    const [healthRes, latest] = await Promise.all([
+      fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null) as Promise<{
+        result?: { oldestLedger?: number };
+      } | null>,
+      server.getLatestLedger(),
+    ]);
+
+    const oldestAllowed = Math.max(
+      1,
+      Number(healthRes?.result?.oldestLedger ?? Math.max(1, latest.sequence - 10_000)) + 25
+    );
+
+    const rawEvents: Array<Record<string, unknown>> = [];
+    const seenIds = new Set<string>();
+
+    for (const back of [10_000, 20_000, 30_000]) {
+      const startLedger = Math.max(oldestAllowed, latest.sequence - back);
+      try {
+        const res = await fetch(rpcUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "getEvents",
+            params: {
+              startLedger,
+              filters: [{ type: "contract", contractIds: [VANE_CONTRACTS.routerId] }],
+              pagination: { limit: 60 },
+            },
+          }),
+        });
+        if (!res.ok) continue;
+        const json = (await res.json()) as {
+          error?: unknown;
+          result?: { events?: Array<Record<string, unknown>> };
+        };
+        if (!json.error && Array.isArray(json.result?.events)) {
+          for (const ev of json.result.events) {
+            const key = String(ev.id ?? `${ev.txHash ?? ""}-${ev.ledger ?? 0}`);
+            if (!seenIds.has(key)) {
+              seenIds.add(key);
+              rawEvents.push(ev);
+            }
+          }
+          if (rawEvents.length >= 40 || startLedger <= oldestAllowed) break;
+        }
+      } catch {
+        // continue to next window
+      }
     }
+
     const parsed: VaultActivityEvent[] = rawEvents.map((ev, idx) => {
       const topicArr = Array.isArray(ev.topic) ? ev.topic : [];
       let topicName = "event";
       let actor: string | undefined;
       try {
+        const decodeScVal = (raw: unknown) =>
+          typeof raw === "string"
+            ? scValToNative(xdr.ScVal.fromXDR(raw, "base64"))
+            : scValToNative(raw as xdr.ScVal);
+
         if (topicArr[0]) {
-          topicName = String(scValToNative(topicArr[0] as xdr.ScVal));
+          topicName = String(decodeScVal(topicArr[0]));
         }
         if (topicArr[1]) {
-          const decodedActor = scValToNative(topicArr[1] as xdr.ScVal);
+          const decodedActor = decodeScVal(topicArr[1]);
           if (typeof decodedActor === "string" && decodedActor.startsWith("G")) {
             actor = decodedActor;
           }
@@ -486,7 +549,10 @@ export async function fetchVaultActivity(network: NetworkMode): Promise<VaultAct
       let valObj: Record<string, unknown> = {};
       try {
         if (ev.value) {
-          const decoded = scValToNative(ev.value as xdr.ScVal);
+          const decoded =
+            typeof ev.value === "string"
+              ? scValToNative(xdr.ScVal.fromXDR(ev.value, "base64"))
+              : scValToNative(ev.value as xdr.ScVal);
           if (decoded && typeof decoded === "object") {
             valObj = decoded as Record<string, unknown>;
           }
@@ -550,9 +616,18 @@ export async function fetchVaultActivity(network: NetworkMode): Promise<VaultAct
       };
     });
 
-    return parsed.sort((a, b) => b.ledger - a.ledger);
+    const mergedMap = new Map<string, VaultActivityEvent>();
+    for (const oldEv of loadStoredActivity()) {
+      mergedMap.set(oldEv.id, oldEv);
+    }
+    for (const freshEv of parsed) {
+      mergedMap.set(freshEv.id, freshEv);
+    }
+    const merged = Array.from(mergedMap.values()).sort((a, b) => b.ledger - a.ledger);
+    saveStoredActivity(merged);
+    return merged;
   } catch {
-    return [];
+    return loadStoredActivity();
   }
 }
 
@@ -654,18 +729,36 @@ export async function fetchLivePoolTvl(): Promise<Record<string, number> | null>
     if (!res.ok) return null;
     const body = (await res.json()) as {
       venues?: Array<{ protocolTag: string; poolTvlUsd: number | null }>;
-      exposures?: Array<{ tag: string; poolTvlUsd: number | null }>;
+      exposures?: Array<{
+        tag: string;
+        poolTvlUsd: number | null;
+        baseApyBps?: number;
+        rewardApyBps?: number;
+      }>;
     };
     const out: Record<string, number> = {};
+    const splitOut: Record<string, { baseRatio: number; rewardRatio: number }> = {};
     for (const v of body.venues || []) {
       if (v.protocolTag && typeof v.poolTvlUsd === "number" && Number.isFinite(v.poolTvlUsd) && v.poolTvlUsd > 0) {
         out[v.protocolTag.toLowerCase()] = v.poolTvlUsd;
       }
     }
     for (const e of body.exposures || []) {
-      if (e.tag && typeof e.poolTvlUsd === "number" && Number.isFinite(e.poolTvlUsd) && e.poolTvlUsd > 0) {
-        out[e.tag.toLowerCase()] = e.poolTvlUsd;
+      const tagKey = e.tag?.toLowerCase();
+      if (!tagKey) continue;
+      if (typeof e.poolTvlUsd === "number" && Number.isFinite(e.poolTvlUsd) && e.poolTvlUsd > 0) {
+        out[tagKey] = e.poolTvlUsd;
       }
+      if (
+        typeof e.baseApyBps === "number" &&
+        typeof e.rewardApyBps === "number" &&
+        e.baseApyBps + e.rewardApyBps > 0
+      ) {
+        splitOut[tagKey] = { baseRatio: e.baseApyBps, rewardRatio: e.rewardApyBps };
+      }
+    }
+    if (Object.keys(splitOut).length > 0) {
+      setLiveYieldSplitMap(splitOut);
     }
     return Object.keys(out).length > 0 ? out : null;
   } catch {
@@ -1013,19 +1106,35 @@ export async function fetchIndexerHistory(days = 30): Promise<IndexedHistoryPoin
   try {
     const endpoint = INDEXER_URL
       ? `${INDEXER_URL.replace(/\/+$/, "")}/v1/history?days=${days}`
-      : "/api/v1/vault/history";
+      : `/api/v1/vault/history?days=${days}`;
     const res = await fetch(endpoint);
     if (!res.ok) return null;
     const body = (await res.json()) as {
       points?: Array<{ ts: number; day?: string; sharePrice: number; highWaterMark: number }>;
     };
     if (!body.points || body.points.length === 0) return null;
-    return body.points.map((p) => ({
+    const freshPoints = body.points.map((p) => ({
       day: p.day || new Date(p.ts * 1000).toISOString().slice(5, 10),
       price: Number(p.sharePrice.toFixed(5)),
       hwm: Number(p.highWaterMark.toFixed(5)),
     }));
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(`${HISTORY_STORAGE_KEY}-${days}`, JSON.stringify(freshPoints));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return freshPoints;
   } catch {
+    try {
+      if (typeof localStorage !== "undefined") {
+        const cached = localStorage.getItem(`${HISTORY_STORAGE_KEY}-${days}`);
+        if (cached) return JSON.parse(cached) as IndexedHistoryPoint[];
+      }
+    } catch {
+      // ignore
+    }
     return null;
   }
 }

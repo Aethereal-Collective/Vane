@@ -8,6 +8,7 @@ import {
   formatApy,
   formatCompactUsd,
   formatUsd,
+  getVenueYieldSplit,
   shortAddr,
   type VenueRiskInput,
 } from "../lib/risk";
@@ -63,6 +64,8 @@ interface VaultsDashboardProps {
   onRefreshActivity: () => void;
   userCostBasisUsd?: number | null;
   historyPoints?: { day: string; price: number; hwm: number }[] | null;
+  historyDays?: number;
+  onSelectHistoryDays?: (days: number) => void;
   slippageBps: number;
   setSlippageBps: (bps: number) => void;
   withdrawUnit: "assets" | "shares";
@@ -113,6 +116,8 @@ export function VaultsDashboard({
   onRefreshActivity,
   userCostBasisUsd,
   historyPoints,
+  historyDays = 30,
+  onSelectHistoryDays,
   slippageBps,
   setSlippageBps,
   withdrawUnit,
@@ -302,6 +307,7 @@ export function VaultsDashboard({
           <Tabs value={leftTab} onValueChange={(v) => setLeftTab(v as VaultTabId)}>
             <TabsList className="max-w-full flex-nowrap justify-start overflow-x-auto scrollbar-hide">
               <TabsTrigger value="overview" className="shrink-0">Overview</TabsTrigger>
+              <TabsTrigger value="markets" className="shrink-0">Markets</TabsTrigger>
               <TabsTrigger value="breakdown" className="shrink-0">Breakdown</TabsTrigger>
               <TabsTrigger value="position" className="shrink-0">Position &amp; P&amp;L</TabsTrigger>
               <TabsTrigger value="rebalancing" className="shrink-0">Rebalancing</TabsTrigger>
@@ -479,6 +485,152 @@ export function VaultsDashboard({
                   </CardContent>
                 </Card>
               </div>
+            ) : leftTab === "markets" ? (
+              <div className="space-y-4">
+                <Card>
+                  <CardHeader className="border-b border-[var(--border)] pb-3">
+                    <CardTitle className="text-base">Aggregate Portfolio</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] font-mono tabular-nums sm:grid-cols-4 sm:divide-y-0">
+                      <div className="p-4">
+                        <div className="text-[11px] text-[var(--muted)]">Total Portfolio</div>
+                        <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                          {walletAddr
+                            ? hideBalances
+                              ? "••••••"
+                              : fmtUsd((userShares + pendingRedeem) * sharePrice)
+                            : "$0.00"}
+                        </div>
+                      </div>
+                      <div className="p-4">
+                        <div className="text-[11px] text-[var(--muted)]">Weighted Net APY</div>
+                        <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
+                          {formatApy(blendedApyBps)}
+                        </div>
+                      </div>
+                      <div className="p-4">
+                        <div className="text-[11px] text-[var(--muted)]">Live Vaults</div>
+                        <div className="mt-1 text-lg font-semibold text-[var(--fg)]">1</div>
+                      </div>
+                      <div className="p-4">
+                        <div className="text-[11px] text-[var(--muted)]">Wallet Status</div>
+                        <div className="mt-1 text-sm font-semibold text-[var(--fg)]">
+                          {walletAddr ? shortAddr(walletAddr) : "Not connected"}
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="border-b border-[var(--border)] pb-3">
+                    <CardTitle className="text-base">Vane Vault Markets</CardTitle>
+                  </CardHeader>
+                  <CardContent className="divide-y divide-[var(--border)] p-0">
+                    {(() => {
+                      const total = vault?.totalAssets ?? 0;
+                      const baseWeighted =
+                        total > 0
+                          ? Math.round(
+                              venues.reduce(
+                                (acc, v) => acc + getVenueYieldSplit(v).baseApyBps * v.realAssets,
+                                0
+                              ) / total
+                            )
+                          : blendedApyBps;
+                      const rewardWeighted = Math.max(0, blendedApyBps - baseWeighted);
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                          <div className="flex items-center gap-3">
+                            <ProtocolLogo src={PROTOCOL_LOGOS.usdc} alt="USDC" size={30} />
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-semibold text-[var(--fg)]">
+                                  Vane USDC Vault
+                                </span>
+                                <span className="rounded border border-[var(--positive)]/40 bg-[var(--positive-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--positive)]">
+                                  Live
+                                </span>
+                              </div>
+                              <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
+                                vUSDC · {venues.filter((v) => v.status === "Active").length} active venues · Base{" "}
+                                {formatApy(baseWeighted)} / Reward {formatApy(rewardWeighted)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-6 font-mono text-xs tabular-nums">
+                            <div>
+                              <div className="text-[10px] text-[var(--muted)]">TVL</div>
+                              <div className="font-semibold text-[var(--fg)]">
+                                {vault ? fmtUsd(vault.totalAssets) : "$0.00"}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-[var(--muted)]">Net APY</div>
+                              <div className="font-semibold text-[var(--accent)]">
+                                {formatApy(blendedApyBps)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-[var(--muted)]">Your Position</div>
+                              <div className="font-semibold text-[var(--fg)]">
+                                {walletAddr
+                                  ? hideBalances
+                                    ? "••••••"
+                                    : fmtUsd((userShares + pendingRedeem) * sharePrice)
+                                  : "$0.00"}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setLeftTab("overview")}
+                              className="rounded-lg bg-[var(--btn)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--btn-ink)] transition-opacity hover:opacity-90"
+                            >
+                              Manage Vault
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {[
+                      { name: "Vane EURC Vault", symbol: "vEURC", sub: "Circle EURC SAC" },
+                      { name: "Vane XLM Vault", symbol: "vXLM", sub: "Native XLM Curated" },
+                    ].map((upcoming) => (
+                      <div
+                        key={upcoming.symbol}
+                        className="flex flex-wrap items-center justify-between gap-4 p-5 opacity-75"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-semibold text-[var(--fg)]">
+                              {upcoming.name}
+                            </span>
+                            <span className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+                              Pending Deployment
+                            </span>
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
+                            {upcoming.symbol} · {upcoming.sub}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-6 font-mono text-xs tabular-nums">
+                          <div>
+                            <div className="text-[10px] text-[var(--muted)]">TVL</div>
+                            <div className="text-[var(--muted)]">$0.00</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-[var(--muted)]">Net APY</div>
+                            <div className="text-[var(--muted)]">--</div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </div>
             ) : leftTab === "breakdown" ? (
               <VaultBreakdownPanel
                 vault={vault}
@@ -499,6 +651,8 @@ export function VaultsDashboard({
                 blendedApyBps={blendedApyBps}
                 costBasisUsd={userCostBasisUsd}
                 historyPoints={historyPoints}
+                historyDays={historyDays}
+                onSelectHistoryDays={onSelectHistoryDays}
                 onConnect={onConnect}
                 onSwitchWallet={onSwitchWallet}
                 hideBalances={hideBalances}
@@ -561,6 +715,7 @@ export function VaultsDashboard({
               onFundTestnet={onFundTestnet}
               hideBalances={hideBalances}
               instantFreeLiquidityUsd={instantFreeLiquidityUsd}
+              venues={venues}
             />
           </div>
         </div>

@@ -20,6 +20,7 @@ import {
   formatCompactUsd,
   formatUsd,
   getPoolTvlUsd,
+  getVenueYieldSplit,
   type VenueRiskInput,
 } from "../lib/risk";
 import type { LiveVaultState } from "../lib/stellar";
@@ -62,7 +63,8 @@ export function VenueRiskTable({
                 ? "warning"
                 : "danger";
           const hasKink = venue.utilizationBps > 9500;
-          const hasDrift = venue.apyBps > 5000 || venue.utilizationBps > venue.maxUtilBps;
+          const isDriftOverCap = capPct > 0 && sharePct > capPct + 0.05;
+          const yieldSplit = getVenueYieldSplit(venue);
 
           return (
             <div key={venue.id} className="p-4">
@@ -78,7 +80,14 @@ export function VenueRiskTable({
                       <Badge variant={badgeVariant}>{tierText}</Badge>
                       {venue.status !== "Active" && <Badge variant="danger">{venue.status}</Badge>}
                       {hasKink && <Badge variant="warning">Kink &gt;95%</Badge>}
-                      {hasDrift && <Badge variant="warning">Drift</Badge>}
+                      {isDriftOverCap && (
+                        <Badge
+                          variant="warning"
+                          title="Allocation drifted above cap from yield accrual; rebalance eligible"
+                        >
+                          Drift &gt; cap
+                        </Badge>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -133,6 +142,12 @@ export function VenueRiskTable({
                           </div>
                         </div>
                       ))}
+                      <div>
+                        <div className="text-[11px] text-[var(--muted)]">Base / Reward APY</div>
+                        <div className="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">
+                          {formatApy(yieldSplit.baseApyBps)} / {formatApy(yieldSplit.rewardApyBps)}
+                        </div>
+                      </div>
                     </div>
                   </motion.div>
                 )}
@@ -168,6 +183,8 @@ export function VenueRiskTable({
               const utilPct = venue.utilizationBps / 100;
               const maxUtilPct = venue.maxUtilBps / 100;
               const isSelected = selectedId === venue.id;
+              const isDriftOverCap = capPct > 0 && sharePct > capPct + 0.05;
+              const yieldSplit = getVenueYieldSplit(venue);
 
               const badgeVariant =
                 risk.tierLabel === "TIER A"
@@ -209,8 +226,13 @@ export function VenueRiskTable({
                       <div className="inline-flex flex-wrap items-center gap-1.5 whitespace-nowrap">
                         <Badge variant={badgeVariant}>{`Tier ${risk.tierLabel.slice(-1)}`}</Badge>
                         {venue.status !== "Active" && <Badge variant="danger">{venue.status}</Badge>}
-                        {(venue.apyBps > 5000 || venue.utilizationBps > venue.maxUtilBps) && (
-                          <Badge variant="warning">Drift</Badge>
+                        {isDriftOverCap && (
+                          <Badge
+                            variant="warning"
+                            title="Allocation drifted above cap from yield accrual; rebalance eligible"
+                          >
+                            Drift &gt; cap
+                          </Badge>
                         )}
                         <span className="font-mono text-xs text-[var(--muted)] tabular-nums">
                           {risk.score}/100
@@ -337,7 +359,7 @@ export function VenueRiskTable({
                             className="overflow-hidden"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] px-5 py-4">
-                              <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+                              <div className="grid grid-cols-2 gap-6 sm:grid-cols-5">
                                 {risk.factors.map((f) => (
                                   <div key={f.label}>
                                     <div className="text-xs text-[var(--muted)]">{f.label}</div>
@@ -350,6 +372,12 @@ export function VenueRiskTable({
                                     </div>
                                   </div>
                                 ))}
+                                <div>
+                                  <div className="text-xs text-[var(--muted)]">Base / Reward APY</div>
+                                  <div className="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">
+                                    {formatApy(yieldSplit.baseApyBps)} / {formatApy(yieldSplit.rewardApyBps)}
+                                  </div>
+                                </div>
                               </div>
 
                               {venue.id.startsWith("C") && (

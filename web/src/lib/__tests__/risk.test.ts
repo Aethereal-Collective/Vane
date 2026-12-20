@@ -3,6 +3,8 @@ import {
   computeWaterFillingAllocation,
   evaluateVenueRisk,
   formatUsd,
+  getVenueYieldSplit,
+  setLiveYieldSplitMap,
   type VenueRiskInput,
 } from "../risk";
 import { RISK_GRAPH_PROFILES } from "../riskGraph";
@@ -169,5 +171,38 @@ describe("Vane Water-Filling & Risk Engine", () => {
       const serialized = JSON.stringify(p);
       expect(serialized).not.toContain("—");
     }
+  });
+
+  it("keeps tierLabel unified with on-chain riskTier during WindDown and computes Base/Reward APY splits", () => {
+    const windDownTier1: VenueRiskInput = {
+      ...SAMPLE_VENUES[0],
+      status: "WindDown",
+      riskTier: 1,
+      utilizationBps: 9790,
+    };
+    const evaluated = evaluateVenueRisk(windDownTier1);
+    expect(evaluated.tierLabel).toBe("TIER A");
+    expect(evaluated.score).toBeLessThanOrEqual(45);
+
+    setLiveYieldSplitMap({ blend: { baseRatio: 3, rewardRatio: 1 } });
+    const split = getVenueYieldSplit({ protocolTag: "blend", apyBps: 800 });
+    expect(split.baseApyBps).toBe(600);
+    expect(split.rewardApyBps).toBe(200);
+    setLiveYieldSplitMap({});
+
+    const fallbackSplit = getVenueYieldSplit({ protocolTag: "unmapped", apyBps: 650 });
+    expect(fallbackSplit.baseApyBps).toBe(650);
+    expect(fallbackSplit.rewardApyBps).toBe(0);
+  });
+
+  it("orders Withdraw Queue with Instant venues ahead of Queued and Fixed-Term", () => {
+    const res = computeWaterFillingAllocation(SAMPLE_VENUES, 50_000, 1000);
+    const instantRanks = res.entries
+      .filter((e) => e.venue.exitProfile === "Instant")
+      .map((e) => e.withdrawQueueRank);
+    const nonInstantRanks = res.entries
+      .filter((e) => e.venue.exitProfile !== "Instant")
+      .map((e) => e.withdrawQueueRank);
+    expect(Math.max(...instantRanks)).toBeLessThan(Math.min(...nonInstantRanks));
   });
 });

@@ -30,9 +30,41 @@ export interface RiskEvaluation {
 }
 
 let livePoolTvlMap: Record<string, number> = {};
+let liveYieldSplitMap: Record<string, { baseRatio: number; rewardRatio: number }> = {};
 
 export function setLivePoolTvlMap(map: Record<string, number>) {
   livePoolTvlMap = { ...map };
+}
+
+export function setLiveYieldSplitMap(
+  map: Record<string, { baseRatio: number; rewardRatio: number }>
+) {
+  liveYieldSplitMap = { ...map };
+}
+
+export function getVenueYieldSplit(v: Pick<VenueRiskInput, "protocolTag" | "apyBps">): {
+  baseApyBps: number;
+  rewardApyBps: number;
+  sourceLabel: string;
+} {
+  const entry = liveYieldSplitMap[v.protocolTag.toLowerCase()];
+  if (entry && Number.isFinite(entry.baseRatio) && Number.isFinite(entry.rewardRatio)) {
+    const sum = entry.baseRatio + entry.rewardRatio;
+    if (sum > 0) {
+      const baseApyBps = Math.round((v.apyBps * entry.baseRatio) / sum);
+      const rewardApyBps = Math.max(0, v.apyBps - baseApyBps);
+      return {
+        baseApyBps,
+        rewardApyBps,
+        sourceLabel: rewardApyBps > 0 ? "Base + Reward" : "Base Only",
+      };
+    }
+  }
+  return {
+    baseApyBps: Math.max(0, v.apyBps),
+    rewardApyBps: 0,
+    sourceLabel: "On-Chain Base",
+  };
 }
 
 export function getPoolTvlUsd(protocolTag: string): number | null {
@@ -103,11 +135,7 @@ export function evaluateVenueRisk(v: VenueRiskInput): RiskEvaluation {
   score = Math.max(0, Math.min(100, score));
 
   const tierLabel: RiskTierLabel =
-    v.riskTier === 1 && score >= 80
-      ? "TIER A"
-      : v.riskTier <= 2 && score >= 60
-        ? "TIER B"
-        : "TIER C";
+    v.riskTier <= 1 ? "TIER A" : v.riskTier === 2 ? "TIER B" : "TIER C";
 
   const weight = getTierWeight(v.riskTier);
   const riskAdjustedApyBps = Math.round(v.apyBps * weight);

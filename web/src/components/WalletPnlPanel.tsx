@@ -7,7 +7,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { motion } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
+import { SPRING_SWAP } from "@/lib/ease";
 import { formatApy, formatUsd } from "../lib/risk";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -21,6 +23,8 @@ interface WalletPnlPanelProps {
   blendedApyBps: number;
   costBasisUsd?: number | null;
   historyPoints?: { day: string; price: number; hwm: number }[] | null;
+  historyDays?: number;
+  onSelectHistoryDays?: (days: number) => void;
   onConnect?: () => void;
   onSwitchWallet?: () => void;
   hideBalances?: boolean;
@@ -35,6 +39,8 @@ export function WalletPnlPanel({
   blendedApyBps,
   costBasisUsd,
   historyPoints,
+  historyDays = 30,
+  onSelectHistoryDays,
   onConnect,
   onSwitchWallet,
   hideBalances = false,
@@ -148,16 +154,51 @@ export function WalletPnlPanel({
       </Card>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between border-b border-[var(--border)] pb-3">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
           <div>
             <CardTitle className="text-sm">On-Chain vUSDC Share Price</CardTitle>
             <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
               Live NAV: ${sharePrice.toFixed(6)} · HWM: ${highWaterMark.toFixed(6)}
             </div>
           </div>
-          <Badge variant="outline" className="font-mono text-xs">
-            SEP-41 Accrual
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {onSelectHistoryDays && (
+              <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 font-mono text-[11px]">
+                {(
+                  [
+                    { label: "7D", days: 7 },
+                    { label: "30D", days: 30 },
+                    { label: "90D", days: 90 },
+                    { label: "ALL", days: 0 },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => onSelectHistoryDays(opt.days)}
+                    className={`relative rounded-md px-2 py-0.5 transition-colors ${
+                      historyDays === opt.days
+                        ? "font-semibold text-[var(--fg)]"
+                        : "text-[var(--muted)] hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    {historyDays === opt.days && (
+                      <motion.span
+                        layoutId="pnl-history-days-pill"
+                        transition={SPRING_SWAP}
+                        className="absolute inset-0 rounded-md bg-[var(--surface)] shadow-xs"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <Badge variant="outline" className="font-mono text-xs">
+              SEP-41 Accrual
+            </Badge>
+          </div>
         </CardHeader>
         <CardContent className="pt-4">
           {hasRealHistory && historyPoints ? (
@@ -198,7 +239,19 @@ export function WalletPnlPanel({
                     }}
                     itemStyle={{ color: "var(--fg)", fontWeight: 600 }}
                     labelStyle={{ color: "var(--muted)", marginBottom: "2px" }}
-                    formatter={(value: unknown) => [`$${Number(value).toFixed(5)}`, "vUSDC Price"]}
+                    formatter={(value: unknown, name: unknown) => [
+                      `$${Number(value).toFixed(5)}`,
+                      name === "hwm" ? "High-Water Mark" : "vUSDC Price",
+                    ]}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="hwm"
+                    stroke="#8F8A83"
+                    strokeWidth={1.5}
+                    strokeDasharray="4 4"
+                    fill="none"
+                    isAnimationActive={false}
                   />
                   <Area
                     type="monotone"
