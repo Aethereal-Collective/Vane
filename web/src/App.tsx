@@ -1222,7 +1222,7 @@ export default function App() {
                 </section>
 
                 {/* 2. YIELD SIMULATOR & LIVE ALLOCATION */}
-                <ScrollReveal y={12} blur={4} duration={0.45} amount={0.12}>
+                <ScrollReveal y={10} blur={3} duration={0.32} amount={0.04}>
                 <section id="routing" className="mx-auto max-w-[1200px] px-4 pt-16 sm:px-6">
                   <h2 className="text-2xl font-medium leading-tight text-[var(--fg)] sm:text-3xl">
                     Where your USDC earns.
@@ -1243,7 +1243,7 @@ export default function App() {
                 </ScrollReveal>
 
                 {/* 3. SECURITY BAND */}
-                <ScrollReveal y={12} blur={4} duration={0.45} amount={0.12}>
+                <ScrollReveal y={10} blur={3} duration={0.32} amount={0.04}>
                 <section
                   id="security"
                   className="on-dark mt-20 border-y border-[var(--band-line)] bg-[var(--band)] py-14 text-[var(--fg)]"
@@ -1336,7 +1336,7 @@ export default function App() {
                 </ScrollReveal>
 
                 {/* 4. MINIMAL FAQ */}
-                <ScrollReveal y={12} blur={4} duration={0.45} amount={0.12}>
+                <ScrollReveal y={10} blur={3} duration={0.32} amount={0.04}>
                 <FaqSection
                   vault={vault}
                   venues={venues}
@@ -1376,6 +1376,7 @@ export default function App() {
                 network={network}
                 vault={vault}
                 venues={venues}
+                blendedApyBps={weightedApyBps}
                 copiedId={copiedId}
                 onCopy={handleCopy}
                 onOpenVaults={() => enterVaults()}
@@ -1418,7 +1419,7 @@ export default function App() {
                 tab={tab}
                 setTab={setTab}
                 amountInput={amountInput}
-                setAmountInput={setAmountInput}
+                setAmountInput={(v) => setAmountInput(v.replace(/-/g, ""))}
                 transferTo={transferTo}
                 setTransferTo={setTransferTo}
                 submitting={submitting}

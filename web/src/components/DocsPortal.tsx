@@ -150,6 +150,7 @@ interface DocsPortalProps {
   network: NetworkMode;
   vault: LiveVaultState | null;
   venues: VenueRiskInput[];
+  blendedApyBps?: number;
   copiedId: string;
   onCopy: (text: string) => void;
   onOpenVaults: () => void;
@@ -163,6 +164,7 @@ export function DocsPortal({
   network,
   vault,
   venues,
+  blendedApyBps,
   copiedId,
   onCopy,
   onOpenVaults,
@@ -492,6 +494,9 @@ const riskGraph = await paid.json();`;
                             <div className="flex items-center gap-2 whitespace-nowrap">
                               <ProtocolLogo src={getVenueLogoPath(v.name)} alt={v.name} size={18} />
                               <span className="text-xs font-semibold text-[var(--fg)]">{v.name}</span>
+                              {v.status !== "Active" && (
+                                <Badge variant="danger">{v.status}</Badge>
+                              )}
                             </div>
                           </TableCell>
                           <TableCell className="font-mono text-xs">
@@ -593,7 +598,9 @@ const riskGraph = await paid.json();`;
                             {(p.lossProbBps / 100).toFixed(2)}%
                           </TableCell>
                           <TableCell className="font-mono text-xs text-[var(--muted)] whitespace-nowrap">
-                            {p.stack.map((s) => `${s.layer.slice(0, 3)}: ${s.grade}`).join("  |  ")}
+                            {p.stack
+                              .map((s) => `${s.layer === "Asset" ? "Asset" : s.layer.slice(0, 3)}: ${s.grade}`)
+                              .join("  |  ")}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -1221,7 +1228,7 @@ const riskGraph = await paid.json();`;
                                 </div>
                               </TableCell>
                               <TableCell className="whitespace-nowrap font-mono text-xs">
-                                Tier {v.riskTier}
+                                Tier {v.riskTier === 1 ? "A" : v.riskTier === 2 ? "B" : "C"}
                               </TableCell>
                               <TableCell className="text-right font-mono text-xs text-[var(--accent)]">
                                 {v.status === "Active"
@@ -1462,7 +1469,19 @@ const riskGraph = await paid.json();`;
                         </div>
                       </div>
                       <div className="text-right font-mono">
-                        <div className="text-sm font-semibold text-[#E4F222]">7.42%</div>
+                        <div className="text-sm font-semibold text-[#E4F222]">
+                          {(() => {
+                            if (blendedApyBps !== undefined && blendedApyBps > 0) {
+                              return formatApy(blendedApyBps);
+                            }
+                            const total = vault?.totalAssets ?? 0;
+                            if (total > 0 && venues.length > 0) {
+                              const weighted = venues.reduce((acc, v) => acc + v.apyBps * v.realAssets, 0) / total;
+                              return formatApy(Math.round(weighted));
+                            }
+                            return "Live RPC";
+                          })()}
+                        </div>
                         <div className="text-[10px] text-[#8F8A83]">Net APY</div>
                       </div>
                     </div>

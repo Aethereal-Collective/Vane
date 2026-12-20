@@ -224,7 +224,7 @@ export function AllocationMethodology({
                 <TableHead className="px-3">Queue</TableHead>
                 <TableHead className="px-3">Protocol</TableHead>
                 <TableHead className="px-3">Pool TVL</TableHead>
-                <TableHead className="px-3">Base -&gt; Marginal</TableHead>
+                <TableHead className="px-3">Tier-Adj -&gt; Marginal</TableHead>
                 <TableHead className="px-3">On-Chain / Cap</TableHead>
                 <TableHead className="px-3 text-right">
                   Water-Fill ({formatCompactUsd(simAmount)})
@@ -272,7 +272,10 @@ export function AllocationMethodology({
                         <span className="text-xs font-semibold text-[var(--fg)]">
                           {v.name}
                         </span>
-                        <Badge variant={badgeVariant}>{risk.tierLabel}</Badge>
+                        <Badge variant={badgeVariant}>{`Tier ${risk.tierLabel.slice(-1)}`}</Badge>
+                        {v.status !== "Active" && (
+                          <Badge variant="danger">{v.status}</Badge>
+                        )}
                       </div>
                     </TableCell>
 

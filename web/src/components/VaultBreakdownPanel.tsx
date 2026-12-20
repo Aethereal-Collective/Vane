@@ -32,6 +32,14 @@ const SLICE_COLORS = [
   "#2A2622",
 ];
 
+function shortVenueName(name: string): string {
+  return name
+    .replace(/\s+Pool$/i, "")
+    .replace(/\s+LP$/i, "")
+    .replace(/\s+Vault$/i, "")
+    .trim();
+}
+
 export function VaultBreakdownPanel({
   vault,
   venues,
@@ -49,7 +57,7 @@ export function VaultBreakdownPanel({
     if (groupBy === "venue") {
       const sorted = [...active].sort((a, b) => b.realAssets - a.realAssets);
       const top = sorted.slice(0, 5).map((v) => ({
-        label: v.name,
+        label: shortVenueName(v.name),
         assets: v.realAssets,
         apyBps: v.apyBps,
       }));
@@ -85,7 +93,7 @@ export function VaultBreakdownPanel({
             ? Math.round(list.reduce((acc, v) => acc + v.apyBps * v.realAssets, 0) / assets)
             : 0;
         const label =
-          t === 1 ? "Tier 1 Core" : t === 2 ? "Tier 2 Satellite" : "Tier 3 Tactical";
+          t === 1 ? "Tier A Core" : t === 2 ? "Tier B RWA & LP" : "Tier C Satellite";
         return { label, assets, apyBps };
       });
       if ((vault?.idleAssets ?? 0) > 0) {
@@ -227,6 +235,8 @@ export function VaultBreakdownPanel({
               <AnimatePresence mode="popLayout" initial={false}>
                 {slices.map((s, idx) => {
                   const sharePct = totalAssets > 0 ? (s.assets / totalAssets) * 100 : 0;
+                  const contribApyPct =
+                    totalAssets > 0 ? (s.apyBps / 100) * (s.assets / totalAssets) : 0;
                   const isDimmed = hoveredLabel !== null && hoveredLabel !== s.label;
                   return (
                     <motion.div
@@ -255,8 +265,14 @@ export function VaultBreakdownPanel({
                         />
                         <span className="truncate font-medium text-[var(--fg)]">{s.label}</span>
                       </div>
-                      <div className="flex shrink-0 items-center gap-4 font-mono tabular-nums">
+                      <div className="flex shrink-0 items-center gap-3 font-mono tabular-nums whitespace-nowrap">
                         <span className="text-[var(--muted)]">{formatApy(s.apyBps)}</span>
+                        <span
+                          title="Weighted APY contribution"
+                          className="hidden text-[11px] text-[var(--accent)] sm:inline"
+                        >
+                          +{contribApyPct.toFixed(2)}%
+                        </span>
                         <span className="text-[var(--fg)]">{fmtAmt(s.assets)}</span>
                         <span className="w-12 text-right font-semibold text-[var(--fg)]">
                           {sharePct.toFixed(1)}%

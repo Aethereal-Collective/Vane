@@ -261,7 +261,11 @@ async function submitContractCall(
     .build();
 
   const prepared = await server.prepareTransaction(tx);
-  const signedXdr = await signTransactionXdr(prepared.toXDR(), userAddress);
+  const signedXdr = await signTransactionXdr(
+    prepared.toXDR(),
+    userAddress,
+    NETWORK_CONFIG.testnet.networkPassphrase
+  );
   const signedTx = TransactionBuilder.fromXDR(
     signedXdr,
     NETWORK_CONFIG.testnet.networkPassphrase
@@ -1024,4 +1028,28 @@ export async function fetchIndexerHistory(days = 30): Promise<IndexedHistoryPoin
   } catch {
     return null;
   }
+}
+
+export async function fetchLiveQuote(
+  network: NetworkMode,
+  mode: "deposit" | "withdraw_assets" | "redeem_shares",
+  rawStroops: number
+): Promise<number> {
+  const safeStroops = Math.floor(rawStroops);
+  if (!Number.isFinite(safeStroops) || safeStroops <= 0) return 0;
+
+  const method =
+    mode === "deposit"
+      ? "preview_deposit"
+      : mode === "withdraw_assets"
+        ? "preview_withdraw"
+        : "preview_redeem";
+
+  const out = await simulateRead<bigint | number>(
+    network,
+    VANE_CONTRACTS.routerId,
+    method,
+    [nativeToScVal(BigInt(safeStroops), { type: "i128" })]
+  );
+  return Number(out);
 }

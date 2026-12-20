@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Download } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { RefreshButton } from "@/components/motion/refresh-button";
 import { SPRING_SWAP } from "@/lib/ease";
@@ -69,6 +69,28 @@ export function VaultActivityPanel({
     ...(walletAddr ? [{ id: "mine" as const, label: "My Wallet" }] : []),
   ];
 
+  const exportCsv = () => {
+    const header = "Timestamp,Type,Actor,Summary,TxHash";
+    const rows = filteredEvents.map((ev) =>
+      [
+        formatEventTime(ev.timestamp),
+        ev.type,
+        ev.actor,
+        (ev.summary ?? "").replace(/"/g, '""'),
+        ev.txHash,
+      ]
+        .map((cell) => `"${cell}"`)
+        .join(",")
+    );
+    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "vane-vault-activity.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
@@ -108,6 +130,16 @@ export function VaultActivityPanel({
             disabled={loading}
             className="h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--fg)] hover:bg-[var(--surface-subtle)]"
           />
+          {filteredEvents.length > 0 && (
+            <button
+              type="button"
+              onClick={exportCsv}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--fg)] transition-colors hover:bg-[var(--surface-subtle)]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
+          )}
         </div>
       </CardHeader>
 

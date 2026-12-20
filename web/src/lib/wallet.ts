@@ -67,11 +67,15 @@ export function disconnectStellarWallet(): void {
   kitInstance = null;
 }
 
-export async function signTransactionXdr(xdr: string, address: string): Promise<string> {
+export async function signTransactionXdr(
+  xdr: string,
+  address: string,
+  networkPassphrase = "Test SDF Network ; September 2015",
+): Promise<string> {
   const kit = getWalletKit();
   const { signedTxXdr } = await kit.signTransaction(xdr, {
     address,
-    networkPassphrase: "Test SDF Network ; September 2015",
+    networkPassphrase,
   });
   return signedTxXdr;
 }

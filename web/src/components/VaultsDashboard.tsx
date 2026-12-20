@@ -237,18 +237,24 @@ export function VaultsDashboard({
           <div>
             <div className="text-[11px] text-[var(--muted)]">Net APY</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--accent)]">
-              <NumberTicker
-                value={blendedApyBps / 100}
-                decimals={2}
-                suffix="%"
-                startOnView={false}
-              />
+              {loading && !vault ? (
+                <span className="inline-block h-6 w-16 animate-pulse rounded bg-[var(--surface-subtle)]" />
+              ) : (
+                <NumberTicker
+                  value={blendedApyBps / 100}
+                  decimals={2}
+                  suffix="%"
+                  startOnView={false}
+                />
+              )}
             </div>
           </div>
           <div>
             <div className="text-[11px] text-[var(--muted)]">TVL</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
-              {vault && !compactNumbers ? (
+              {loading && !vault ? (
+                <span className="inline-block h-6 w-24 animate-pulse rounded bg-[var(--surface-subtle)]" />
+              ) : vault && !compactNumbers && vault.totalAssets / 10_000_000 < 1_000_000 ? (
                 <NumberTicker
                   value={vault.totalAssets / 10_000_000}
                   decimals={2}
@@ -266,12 +272,16 @@ export function VaultsDashboard({
           <div>
             <div className="text-[11px] text-[var(--muted)]">Share Price</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
-              <NumberTicker
-                value={sharePrice}
-                decimals={4}
-                prefix="$"
-                startOnView={false}
-              />
+              {loading && !vault ? (
+                <span className="inline-block h-6 w-20 animate-pulse rounded bg-[var(--surface-subtle)]" />
+              ) : (
+                <NumberTicker
+                  value={sharePrice}
+                  decimals={4}
+                  prefix="$"
+                  startOnView={false}
+                />
+              )}
             </div>
           </div>
           {walletAddr && (
@@ -290,12 +300,12 @@ export function VaultsDashboard({
         {/* Left 7 Cols: 5 Sub-Tabs */}
         <div className="space-y-4 lg:col-span-7">
           <Tabs value={leftTab} onValueChange={(v) => setLeftTab(v as VaultTabId)}>
-            <TabsList className="flex-wrap">
-              <TabsTrigger value="overview">Overview</TabsTrigger>
-              <TabsTrigger value="breakdown">Breakdown</TabsTrigger>
-              <TabsTrigger value="position">Position &amp; P&amp;L</TabsTrigger>
-              <TabsTrigger value="rebalancing">Rebalancing</TabsTrigger>
-              <TabsTrigger value="activity">Activity</TabsTrigger>
+            <TabsList className="max-w-full flex-nowrap justify-start overflow-x-auto scrollbar-hide">
+              <TabsTrigger value="overview" className="shrink-0">Overview</TabsTrigger>
+              <TabsTrigger value="breakdown" className="shrink-0">Breakdown</TabsTrigger>
+              <TabsTrigger value="position" className="shrink-0">Position &amp; P&amp;L</TabsTrigger>
+              <TabsTrigger value="rebalancing" className="shrink-0">Rebalancing</TabsTrigger>
+              <TabsTrigger value="activity" className="shrink-0">Activity</TabsTrigger>
             </TabsList>
           </Tabs>
 
@@ -316,19 +326,35 @@ export function VaultsDashboard({
                       <div className="p-4">
                         <div className="text-[11px] text-[var(--muted)]">Active Venues</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                          {venues.filter((v) => v.status === "Active").length}
+                          {loading && !vault ? (
+                            <span className="inline-block h-5 w-10 animate-pulse rounded bg-[var(--surface-subtle)]" />
+                          ) : (
+                            venues.filter((v) => v.status === "Active").length
+                          )}
                         </div>
                       </div>
                       <div className="p-4">
                         <div className="text-[11px] text-[var(--muted)]">Instant Exit Buffer</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--positive)]">
-                          {vault ? fmtUsd(vault.idleAssets) : "$0.00"}
+                          {loading && !vault ? (
+                            <span className="inline-block h-5 w-20 animate-pulse rounded bg-[var(--surface-subtle)]" />
+                          ) : vault ? (
+                            fmtUsd(vault.idleAssets)
+                          ) : (
+                            "$0.00"
+                          )}
                         </div>
                       </div>
                       <div className="p-4">
                         <div className="text-[11px] text-[var(--muted)]">Performance Fee</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                          {vault ? `${(vault.performanceFeeBps / 100).toFixed(0)}% HWM` : "..."}
+                          {loading && !vault ? (
+                            <span className="inline-block h-5 w-16 animate-pulse rounded bg-[var(--surface-subtle)]" />
+                          ) : vault ? (
+                            `${(vault.performanceFeeBps / 100).toFixed(0)}% HWM`
+                          ) : (
+                            "..."
+                          )}
                         </div>
                       </div>
                       <div className="p-4">

@@ -134,7 +134,14 @@ export function RiskGraphPanel({
     <div className="space-y-6">
       {/* Live Protocol Grade Selector Grid */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
-        {venues.map((v) => {
+        {venues.length === 0
+          ? [0, 1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-[88px] animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]"
+              />
+            ))
+          : venues.map((v) => {
           const p = getRiskProfile(v.protocolTag, {
             protocolTag: v.protocolTag,
             name: v.name,
@@ -398,7 +405,7 @@ export function RiskGraphPanel({
                 type="text"
                 value={txProofInput}
                 onChange={(e) => setTxProofInput(e.target.value)}
-                placeholder="Paste 64-hex Stellar Testnet TX hash for X-PAYMENT"
+                placeholder="Paste 64-hex TX hash for X-PAYMENT"
                 className="h-9 min-w-[260px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--fg)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
               />
               <Button
@@ -469,7 +476,7 @@ export function RiskGraphPanel({
       {/* Protocol 30 ("Bell") Native Capabilities Live On-Chain Proof */}
       <div className="grid grid-cols-1 gap-4 border-t border-[var(--border)] pt-5 md:grid-cols-2">
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-semibold text-[var(--fg)]">
               CAP-84 Muxed Contract Sub-Accounts (W...)
             </span>

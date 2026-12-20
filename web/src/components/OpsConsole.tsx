@@ -89,6 +89,17 @@ export function OpsConsole({
     }
   }, [venues, selectedAdapter]);
 
+  useEffect(() => {
+    const match = venues.find((v) => v.id === selectedAdapter);
+    if (!match) return;
+    setCapBpsInput(String(match.maxAllocationBps));
+    const approxUsd = Math.max(
+      1000,
+      Math.round(((vault?.totalAssets ?? 0) * (match.maxAllocationBps / 10_000)) / 10_000_000)
+    );
+    setAbsCapUsdInput(String(approxUsd));
+  }, [selectedAdapter, venues, vault?.totalAssets]);
+
   const isGuardian = Boolean(walletAddr && roles?.guardian === walletAddr);
   const isAllocator = Boolean(walletAddr && roles?.allocator === walletAddr);
   const isCurator = Boolean(walletAddr && roles?.curator === walletAddr);
@@ -194,6 +205,9 @@ export function OpsConsole({
                 prefix="$"
                 startOnView={false}
               />
+              <span className="ml-1.5 text-xs font-normal text-[var(--muted)]">
+                / ${((vault?.highWaterMark ?? 10_000_000) / 10_000_000).toFixed(4)}
+              </span>
             </div>
           </CardContent>
         </Card>
@@ -319,10 +333,13 @@ export function OpsConsole({
       </div>
 
       {/* Curator Risk Governance */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <Card>
-          <CardHeader className="border-b border-[var(--border)] pb-3">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
             <CardTitle className="text-base">Curator Risk Governance</CardTitle>
+            <span className="font-mono text-[11px] text-[var(--muted)]">
+              Curator: {roles ? shortAddr(roles.curator) : "Loading..."}
+            </span>
           </CardHeader>
           <CardContent className="space-y-4 pt-4">
             <div className="grid gap-3 sm:grid-cols-3">
@@ -727,7 +744,17 @@ export function OpsConsole({
         </CardHeader>
         <CardContent className="p-0">
           <div className="divide-y divide-[var(--border)]">
-            {venues.map((v) => (
+            {venues.length === 0 ? (
+              <div className="space-y-3 p-5">
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="h-9 w-full animate-pulse rounded-lg bg-[var(--surface-subtle)]"
+                  />
+                ))}
+              </div>
+            ) : (
+              venues.map((v) => (
               <div
                 key={v.id}
                 className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs"
@@ -798,7 +825,8 @@ export function OpsConsole({
                   )}
                 </div>
               </div>
-            ))}
+              ))
+            )}
           </div>
         </CardContent>
       </Card>

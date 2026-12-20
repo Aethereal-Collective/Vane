@@ -43,7 +43,107 @@ export function VenueRiskTable({
 
   return (
     <Card className="overflow-hidden">
-      <ScrollArea className="w-full">
+      {/* Mobile Card List (< 768px) */}
+      <div className="divide-y divide-[var(--border)] md:hidden">
+        {venues.map((venue) => {
+          const risk = evaluateVenueRisk(venue);
+          const sharePct =
+            vault && vault.totalAssets > 0
+              ? (venue.realAssets / vault.totalAssets) * 100
+              : 0;
+          const capPct = venue.maxAllocationBps / 100;
+          const utilPct = venue.utilizationBps / 100;
+          const isSelected = selectedId === venue.id;
+          const tierText = `Tier ${risk.tierLabel.slice(-1)}`;
+          const badgeVariant =
+            risk.tierLabel === "TIER A"
+              ? "positive"
+              : risk.tierLabel === "TIER B"
+                ? "warning"
+                : "danger";
+          const hasKink = venue.utilizationBps > 9500;
+          const hasDrift = venue.apyBps > 5000 || venue.utilizationBps > venue.maxUtilBps;
+
+          return (
+            <div key={venue.id} className="p-4">
+              <div
+                onClick={() => setSelectedId(isSelected ? null : venue.id)}
+                className="flex cursor-pointer items-start justify-between gap-3"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <ProtocolLogo src={getVenueLogoPath(venue.name)} alt={venue.name} size={22} />
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-[var(--fg)]">{venue.name}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                      <Badge variant={badgeVariant}>{tierText}</Badge>
+                      {venue.status !== "Active" && <Badge variant="danger">{venue.status}</Badge>}
+                      {hasKink && <Badge variant="warning">Kink &gt;95%</Badge>}
+                      {hasDrift && <Badge variant="warning">Drift</Badge>}
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  aria-label={`Inspect risk breakdown for ${venue.name}`}
+                  className="h-7 w-7 shrink-0"
+                >
+                  <ChevronDown className={`h-3.5 w-3.5 transition-transform ${isSelected ? "rotate-180" : ""}`} />
+                </Button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 gap-2 font-mono text-xs tabular-nums">
+                <div>
+                  <div className="text-[10px] text-[var(--muted)]">APY / Adj</div>
+                  <div className="font-semibold text-[var(--positive)]">{formatApy(venue.apyBps)}</div>
+                  <div className="text-[10px] text-[var(--muted)]">{formatApy(risk.riskAdjustedApyBps)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[var(--muted)]">Alloc / Cap</div>
+                  <div className="font-medium text-[var(--fg)]">{formatUsd(venue.realAssets)}</div>
+                  <div className="text-[10px] text-[var(--muted)]">
+                    {sharePct.toFixed(1)}% / {capPct.toFixed(0)}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[var(--muted)]">Util / Score</div>
+                  <div className={risk.utilizationHealthy ? "text-[var(--fg)]" : "font-semibold text-[var(--danger)]"}>
+                    {utilPct.toFixed(1)}%
+                  </div>
+                  <div className="text-[10px] text-[var(--muted)]">{risk.score}/100</div>
+                </div>
+              </div>
+
+              <AnimatePresence initial={false}>
+                {isSelected && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--border)] pt-3">
+                      {risk.factors.map((f) => (
+                        <div key={f.label}>
+                          <div className="text-[11px] text-[var(--muted)]">{f.label}</div>
+                          <div className={`mt-0.5 font-mono text-xs font-semibold ${f.ok ? "text-[var(--fg)]" : "text-[var(--warning)]"}`}>
+                            {f.value}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop Table (>= 768px) */}
+      <ScrollArea className="hidden w-full md:block">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -106,8 +206,12 @@ export function VenueRiskTable({
                     </TableCell>
 
                     <TableCell className="px-3 py-2.5">
-                      <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <Badge variant={badgeVariant}>{risk.tierLabel}</Badge>
+                      <div className="inline-flex flex-wrap items-center gap-1.5 whitespace-nowrap">
+                        <Badge variant={badgeVariant}>{`Tier ${risk.tierLabel.slice(-1)}`}</Badge>
+                        {venue.status !== "Active" && <Badge variant="danger">{venue.status}</Badge>}
+                        {(venue.apyBps > 5000 || venue.utilizationBps > venue.maxUtilBps) && (
+                          <Badge variant="warning">Drift</Badge>
+                        )}
                         <span className="font-mono text-xs text-[var(--muted)] tabular-nums">
                           {risk.score}/100
                         </span>

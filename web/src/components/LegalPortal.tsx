@@ -110,7 +110,7 @@ export function LegalPortal({
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
+    <main className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] pb-5">
         <div>
           <Button variant="ghost" size="sm" onClick={onBack} className="mb-2 -ml-2">
@@ -571,6 +571,6 @@ export function LegalPortal({
           </AnimatePresence>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
@@ -8,10 +8,11 @@ import { SPRING_SWAP } from "@/lib/ease";
 import type { NetworkMode } from "../lib/config";
 import {
   formatApy,
+  formatCompactUsd,
   formatUsd,
   shortAddr,
 } from "../lib/risk";
-import type { LiveVaultState } from "../lib/stellar";
+import { fetchLiveQuote, type LiveVaultState } from "../lib/stellar";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader } from "./ui/card";
 import { Input } from "./ui/input";
@@ -61,7 +62,7 @@ interface VaultActionPanelProps {
 export function VaultActionPanel({
   network,
   vault,
-  blendedApyBps = 683,
+  blendedApyBps = 0,
   walletAddr,
   userShares,
   userAssetBal,
@@ -97,6 +98,7 @@ export function VaultActionPanel({
 }: VaultActionPanelProps) {
   const [showDetails, setShowDetails] = useState(partnerId > 0);
   const [internalWithdrawUnit, setInternalWithdrawUnit] = useState<"assets" | "shares">("assets");
+  const [liveQuoteOut, setLiveQuoteOut] = useState<number | null>(null);
   const withdrawUnit = controlledWithdrawUnit ?? internalWithdrawUnit;
   const setWithdrawUnit = controlledSetWithdrawUnit ?? setInternalWithdrawUnit;
 
@@ -104,6 +106,40 @@ export function VaultActionPanel({
   const amountNum = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
   const sharePriceRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
   const isAssetInput = tab === "deposit" || (tab === "withdraw" && withdrawUnit === "assets");
+
+  useEffect(() => {
+    if (tab === "transfer" || network !== "testnet" || amountNum <= 0) {
+      setLiveQuoteOut(null);
+      return;
+    }
+    const mode =
+      tab === "deposit"
+        ? "deposit"
+        : withdrawUnit === "assets"
+          ? "withdraw_assets"
+          : "redeem_shares";
+    const stroops = Math.round(amountNum * 10_000_000);
+    if (!Number.isFinite(stroops) || stroops <= 0) {
+      setLiveQuoteOut(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      fetchLiveQuote(network, mode, stroops)
+        .then((out) => {
+          if (!cancelled && out > 0) {
+            setLiveQuoteOut(out / 10_000_000);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setLiveQuoteOut(null);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [network, tab, withdrawUnit, amountNum]);
 
   function applyPercent(pct: number) {
     const rawUsdOrShares =
@@ -120,9 +156,26 @@ export function VaultActionPanel({
     tab === "withdraw"
       ? withdrawUnit === "assets"
         ? amountNum
-        : amountNum * sharePriceRatio
+        : liveQuoteOut !== null
+          ? liveQuoteOut
+          : amountNum * sharePriceRatio
       : amountNum;
-  const estSharesOut = sharePriceRatio > 0 ? amountNum / sharePriceRatio : amountNum;
+  const estSharesOut =
+    tab === "deposit" && liveQuoteOut !== null
+      ? liveQuoteOut
+      : sharePriceRatio > 0
+        ? amountNum / sharePriceRatio
+        : amountNum;
+  const estSharesBurned =
+    tab === "withdraw"
+      ? withdrawUnit === "shares"
+        ? amountNum
+        : liveQuoteOut !== null
+          ? liveQuoteOut
+          : sharePriceRatio > 0
+            ? amountNum / sharePriceRatio
+            : amountNum
+      : 0;
   const estAnnualYieldUsd = (amountNum * blendedApyBps) / 10_000;
 
   const idleUsd = (vault?.idleAssets ?? 0) / 10_000_000;
@@ -259,7 +312,7 @@ export function VaultActionPanel({
             step="any"
             aria-label={isAssetInput ? "Amount in USDC" : "Shares amount in vUSDC"}
             value={amountInput}
-            onChange={(e) => setAmountInput(e.target.value)}
+            onChange={(e) => setAmountInput(e.target.value.replace(/-/g, ""))}
             className={`${isAssetInput ? "pl-7" : "pl-3.5"} pr-16 h-12 text-xl ${
               exceedsBalance ? "border-[var(--danger)] focus-visible:ring-[var(--danger)]" : ""
             }`}
@@ -352,24 +405,32 @@ export function VaultActionPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Shares</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
-                  <NumberTicker
-                    value={estSharesOut}
-                    decimals={4}
-                    suffix=" vUSDC"
-                    startOnView={false}
-                  />
+                  {estSharesOut >= 1_000_000 ? (
+                    `${formatCompactUsd(estSharesOut).replace("$", "")} vUSDC`
+                  ) : (
+                    <NumberTicker
+                      value={estSharesOut}
+                      decimals={4}
+                      suffix=" vUSDC"
+                      startOnView={false}
+                    />
+                  )}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Annual Yield ({formatApy(blendedApyBps)})</span>
                 <span className="font-mono font-semibold text-[var(--accent)] tabular-nums">
-                  <NumberTicker
-                    value={estAnnualYieldUsd}
-                    decimals={2}
-                    prefix="+$"
-                    suffix=" / yr"
-                    startOnView={false}
-                  />
+                  {estAnnualYieldUsd >= 1_000_000 ? (
+                    `+${formatCompactUsd(estAnnualYieldUsd)} / yr`
+                  ) : (
+                    <NumberTicker
+                      value={estAnnualYieldUsd}
+                      decimals={2}
+                      prefix="+$"
+                      suffix=" / yr"
+                      startOnView={false}
+                    />
+                  )}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -405,6 +466,42 @@ export function VaultActionPanel({
                 <span className="text-[var(--muted)]">Instant Free Liquidity</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
                   {formatUsd(freeLiquidityUsd * 10_000_000)}
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--muted)]">Liquidity Depth Coverage</span>
+                  <span className="font-mono text-[var(--fg-body)] tabular-nums">
+                    {freeLiquidityUsd > 0
+                      ? `${Math.min(100, (withdrawAssetsUsd / freeLiquidityUsd) * 100).toFixed(1)}% of instant pool`
+                      : "Async Queue"}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                  <div
+                    className={`h-full transition-all duration-200 ${
+                      isIdleOnlyWithdraw
+                        ? "bg-[var(--positive)]"
+                        : isSyncWithdraw
+                          ? "bg-[var(--accent)]"
+                          : "bg-[var(--warning)]"
+                    }`}
+                    style={{
+                      width: `${
+                        freeLiquidityUsd > 0
+                          ? Math.min(100, Math.max(4, (withdrawAssetsUsd / freeLiquidityUsd) * 100))
+                          : 100
+                      }%`,
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--muted)]">Est. Shares Burned</span>
+                <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                  {estSharesBurned >= 1_000_000
+                    ? `${formatCompactUsd(estSharesBurned).replace("$", "")} vUSDC`
+                    : `${estSharesBurned.toFixed(4)} vUSDC`}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
