@@ -699,6 +699,12 @@ export function VaultActionPanel({
         </motion.div>
         </AnimatePresence>
 
+        {network === "testnet" && tab !== "transfer" && (
+          <p className="mt-4 text-[11px] leading-relaxed text-[var(--muted)]">
+            Testnet uses free XLM test tokens to simulate USDC. Mainnet uses Circle USDC.
+          </p>
+        )}
+
         <Button
           type="button"
           size="lg"
@@ -765,6 +771,35 @@ export function VaultActionPanel({
                 Cancel Queue
               </Button>
             )}
+          </div>
+        )}
+
+        {!walletAddr && network === "testnet" && (
+          <p className="mt-3 text-center text-[11px] leading-relaxed text-[var(--muted)]">
+            New to Stellar? Install{" "}
+            <a
+              href="https://www.freighter.app/"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[var(--fg)] underline hover:text-[var(--accent)]"
+            >
+              Freighter wallet
+            </a>
+            , switch to Testnet, and claim free test tokens.
+          </p>
+        )}
+
+        {walletAddr && network === "testnet" && tab === "deposit" && userAssetBal === 0 && onFundTestnet && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-2.5 text-xs">
+            <span className="text-[var(--fg)]">Need test tokens?</span>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onFundTestnet}
+              className="rounded-md bg-[var(--btn)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--btn-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              Get free Testnet tokens
+            </button>
           </div>
         )}
 

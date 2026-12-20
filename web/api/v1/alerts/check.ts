@@ -1,0 +1,47 @@
+import {
+  dispatchSafetyWebhookAlerts,
+  fetchLiveSafetyAlerts,
+} from "../../../src/lib/apiHandlers.js";
+
+export async function GET(): Promise<Response> {
+  const env =
+    typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {};
+  const out = await fetchLiveSafetyAlerts(env);
+  return new Response(JSON.stringify(out.body, null, 2), {
+    status: out.status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": out.status === 200 ? "s-maxage=15, stale-while-revalidate=30" : "no-store",
+    },
+  });
+}
+
+export async function POST(req: Request): Promise<Response> {
+  const env =
+    typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {};
+  if (env.ALERT_CRON_SECRET) {
+    const auth = req.headers.get("authorization") || req.headers.get("x-cron-secret") || "";
+    const token = auth.replace(/^Bearer\s+/i, "").trim();
+    if (token !== env.ALERT_CRON_SECRET) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
+
+  const out = await fetchLiveSafetyAlerts(env);
+  if (out.status !== 200) {
+    return new Response(JSON.stringify(out.body, null, 2), {
+      status: out.status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const dispatched = await dispatchSafetyWebhookAlerts(out.body, env);
+  return new Response(JSON.stringify({ report: out.body, dispatched }, null, 2), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}

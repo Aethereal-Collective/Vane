@@ -1,5 +1,6 @@
 import {
   Account,
+  Address,
   Contract,
   Networks,
   TransactionBuilder,
@@ -54,7 +55,8 @@ function tierLabelFromNum(tier: number): "TIER A" | "TIER B" | "TIER C" {
 async function simulateSorobanRead<T>(
   rpcUrl: string,
   contractId: string,
-  method: string
+  method: string,
+  args: xdr.ScVal[] = []
 ): Promise<T> {
   const contract = new Contract(contractId);
   const dummyAccount = new Account(DUMMY_SOURCE, "0");
@@ -62,7 +64,7 @@ async function simulateSorobanRead<T>(
     fee: "100",
     networkPassphrase: Networks.TESTNET,
   })
-    .addOperation(contract.call(method))
+    .addOperation(contract.call(method, ...args))
     .setTimeout(30)
     .build();
 
@@ -757,4 +759,253 @@ export async function fetchLiveVaultHistory(
       },
     };
   }
+}
+
+export interface SafetyAlertItem {
+  severity: "critical" | "warning" | "info";
+  title: string;
+  detail: string;
+}
+
+export interface LiveSafetyAlertReport {
+  routerId: string;
+  network: string;
+  checkedAt: string;
+  latestLedger: number;
+  paused: boolean;
+  lastRebalanceTs: number;
+  isolatedVenues: string[];
+  pendingTimelocks: Array<{ type: "upgrade" | "cap"; label: string; executableAt: number }>;
+  roleSeparation: {
+    distinctRoleCount: number;
+    allRolesSeparated: boolean;
+    owner: string;
+    curator: string;
+    allocator: string;
+    guardian: string;
+  };
+  mainnetReadiness: {
+    roleMultisigSeparated: boolean;
+    externalAuditCompleted: boolean;
+    keeperHeartbeatActive: boolean;
+  };
+  alerts: SafetyAlertItem[];
+}
+
+export function buildSafetyAlertsReport(input: {
+  routerId: string;
+  latestLedger: number;
+  paused: boolean;
+  lastRebalanceTs: number;
+  isolatedVenues: string[];
+  pendingTimelocks: Array<{ type: "upgrade" | "cap"; label: string; executableAt: number }>;
+  roles: { owner: string; curator: string; allocator: string; guardian: string };
+}): LiveSafetyAlertReport {
+  const alerts: SafetyAlertItem[] = [];
+  if (input.paused) {
+    alerts.push({
+      severity: "critical",
+      title: "Vault deposits paused",
+      detail: "Safety circuit breaker is active. Withdrawals remain open.",
+    });
+  }
+  for (const name of input.isolatedVenues) {
+    alerts.push({
+      severity: "warning",
+      title: `${name} isolated`,
+      detail: "New deposits into this pool are blocked while existing funds wind down safely.",
+    });
+  }
+  for (const tl of input.pendingTimelocks) {
+    alerts.push({
+      severity: "warning",
+      title: "24-hour exit window active",
+      detail: tl.label,
+    });
+  }
+
+  const roleAddrs = [
+    input.roles.owner,
+    input.roles.curator,
+    input.roles.allocator,
+    input.roles.guardian,
+  ].filter(Boolean);
+  const distinctRoleCount = new Set(roleAddrs).size;
+  const allRolesSeparated = distinctRoleCount >= 3;
+
+  if (alerts.length === 0) {
+    alerts.push({
+      severity: "info",
+      title: "All active pools healthy",
+      detail: "No safety pauses, no isolated active caps, and no pending limit increases.",
+    });
+  }
+
+  return {
+    routerId: input.routerId,
+    network: "stellar:testnet",
+    checkedAt: new Date().toISOString(),
+    latestLedger: input.latestLedger,
+    paused: input.paused,
+    lastRebalanceTs: input.lastRebalanceTs,
+    isolatedVenues: input.isolatedVenues,
+    pendingTimelocks: input.pendingTimelocks,
+    roleSeparation: {
+      distinctRoleCount,
+      allRolesSeparated,
+      ...input.roles,
+    },
+    mainnetReadiness: {
+      roleMultisigSeparated: allRolesSeparated,
+      externalAuditCompleted: false,
+      keeperHeartbeatActive: input.latestLedger > 0,
+    },
+    alerts,
+  };
+}
+
+export async function fetchLiveSafetyAlerts(
+  env: Record<string, string | undefined> = {}
+): Promise<
+  | { status: 200; body: LiveSafetyAlertReport }
+  | { status: 503; body: { error: string; detail: string; routerId: string } }
+> {
+  const routerId = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
+  const rpcUrl = env.STELLAR_RPC_URL || DEFAULT_RPC_URL;
+
+  try {
+    const server = new SorobanRpc.Server(rpcUrl);
+    const [latest, rawState, rawAdapters, rawRoles] = await Promise.all([
+      server.getLatestLedger(),
+      simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
+      simulateSorobanRead<Array<Record<string, unknown>>>(rpcUrl, routerId, "get_adapters"),
+      simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_roles").catch(
+        () => ({} as Record<string, unknown>)
+      ),
+    ]);
+
+    const isolatedVenues: string[] = [];
+    const pendingTimelocks: Array<{ type: "upgrade" | "cap"; label: string; executableAt: number }> = [];
+
+    const pendingUpgrade = await simulateSorobanRead<{ executable_at?: number | bigint } | null>(
+      rpcUrl,
+      routerId,
+      "get_pending_upgrade"
+    ).catch(() => null);
+    if (pendingUpgrade && pendingUpgrade.executable_at != null) {
+      pendingTimelocks.push({
+        type: "upgrade",
+        label: "Contract upgrade queued with 24-hour exit window",
+        executableAt: Number(pendingUpgrade.executable_at),
+      });
+    }
+
+    await Promise.all(
+      rawAdapters.map(async (cfg) => {
+        const adapterId = String(cfg.adapter || "");
+        if (!adapterId) return;
+        const status = parseStatus(cfg.status);
+        const [metrics, pendingCap] = await Promise.all([
+          simulateSorobanRead<Record<string, unknown>>(rpcUrl, adapterId, "metrics").catch(
+            () => ({} as Record<string, unknown>)
+          ),
+          simulateSorobanRead<{ max_allocation_bps?: number; executable_at?: number | bigint } | null>(
+            rpcUrl,
+            routerId,
+            "get_pending_cap",
+            [new Address(adapterId).toScVal()]
+          ).catch(() => null),
+        ]);
+        const name = String(metrics.name || adapterId.slice(0, 10));
+        if (status === "WindDown" || status === "Impaired") {
+          isolatedVenues.push(`${name} (${status})`);
+        }
+        if (pendingCap && pendingCap.executable_at != null) {
+          pendingTimelocks.push({
+            type: "cap",
+            label: `${name} cap increase to ${Number(pendingCap.max_allocation_bps ?? 0) / 100}%`,
+            executableAt: Number(pendingCap.executable_at),
+          });
+        }
+      })
+    );
+
+    const report = buildSafetyAlertsReport({
+      routerId,
+      latestLedger: latest.sequence,
+      paused: Boolean(rawState.paused),
+      lastRebalanceTs: Number(rawState.last_rebalance_ts || 0),
+      isolatedVenues,
+      pendingTimelocks,
+      roles: {
+        owner: String(rawRoles.owner || ""),
+        curator: String(rawRoles.curator || ""),
+        allocator: String(rawRoles.allocator || ""),
+        guardian: String(rawRoles.guardian || ""),
+      },
+    });
+    return { status: 200, body: report };
+  } catch (err) {
+    return {
+      status: 503,
+      body: {
+        error: "Stellar Soroban RPC unavailable",
+        detail: err instanceof Error ? err.message : String(err),
+        routerId,
+      },
+    };
+  }
+}
+
+export async function dispatchSafetyWebhookAlerts(
+  report: LiveSafetyAlertReport,
+  env: Record<string, string | undefined> = {}
+): Promise<{ discordSent: boolean; telegramSent: boolean }> {
+  const actionable = report.alerts.filter((a) => a.severity !== "info");
+  if (actionable.length === 0) {
+    return { discordSent: false, telegramSent: false };
+  }
+
+  const summaryText = [
+    `Vane Safety Alert (Ledger #${report.latestLedger})`,
+    ...actionable.map((a) => `- [${a.severity.toUpperCase()}] ${a.title}: ${a.detail}`),
+    `Review live status: https://vane.aethereal.top/risk`,
+  ].join("\n");
+
+  let discordSent = false;
+  let telegramSent = false;
+
+  if (env.DISCORD_WEBHOOK_URL) {
+    try {
+      const res = await fetch(env.DISCORD_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: summaryText }),
+      });
+      discordSent = res.ok;
+    } catch {
+      discordSent = false;
+    }
+  }
+
+  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
+    try {
+      const res = await fetch(
+        `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: env.TELEGRAM_CHAT_ID,
+            text: summaryText,
+          }),
+        }
+      );
+      telegramSent = res.ok;
+    } catch {
+      telegramSent = false;
+    }
+  }
+
+  return { discordSent, telegramSent };
 }

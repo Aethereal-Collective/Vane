@@ -1125,10 +1125,10 @@ export default function App() {
                     <div className="space-y-6 lg:col-span-5">
                       <div>
                         <h1 className="text-4xl font-semibold leading-[1.04] tracking-[-0.04em] text-[var(--fg)] sm:text-[46px]">
-                          Risk-adjusted USDC yield on Stellar.
+                          Put your idle USDC to work on Stellar.
                         </h1>
                         <p className="mt-3 text-sm leading-relaxed text-[var(--fg-body)] sm:text-base">
-                          One deposit dynamically routes USDC across curated Stellar protocols under hard on-chain caps.
+                          Deposit once. Vane spreads your dollars across vetted pools with strict safety limits and zero deposit or withdraw fees.
                         </p>
                       </div>
 
@@ -1224,7 +1224,7 @@ export default function App() {
                 <ScrollReveal y={10} blur={3} duration={0.32} amount={0.04}>
                 <section id="routing" className="mx-auto max-w-[1200px] px-4 pt-16 sm:px-6">
                   <h2 className="text-2xl font-medium leading-tight text-[var(--fg)] sm:text-3xl">
-                    Where your USDC earns.
+                    Where your USDC earns
                   </h2>
 
                   <div className="mt-6">
@@ -1251,7 +1251,7 @@ export default function App() {
                     <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12">
                       <div className="lg:col-span-8">
                         <h2 className="text-3xl font-medium leading-[1.06] text-[#EFEBE5] sm:text-[40px]">
-                          Engineered to protect principal.
+                          Built to protect your principal
                         </h2>
                       </div>
 
@@ -1263,8 +1263,8 @@ export default function App() {
                           }
                         >
                           <TabsList>
-                            <TabsTrigger value="firewall">Role Firewall</TabsTrigger>
-                            <TabsTrigger value="hwm">HWM Fee Curve</TabsTrigger>
+                            <TabsTrigger value="firewall">Safety controls</TabsTrigger>
+                            <TabsTrigger value="hwm">Fee curve</TabsTrigger>
                           </TabsList>
                         </Tabs>
                       </div>
@@ -1300,20 +1300,20 @@ export default function App() {
                             : "Per-venue on-chain limits";
                         return [
                           {
-                            title: "Hard Venue Caps",
+                            title: "Strict pool limits",
                             sub: capSummary,
                           },
                           {
-                            title: "Price Anchor (+/-5%)",
-                            sub: "Auto-pause on abnormal jumps",
+                            title: "Automatic safety pause",
+                            sub: "Pauses deposits on sudden +/-5% price jumps",
                           },
                           {
-                            title: "Asymmetric Timelock",
-                            sub: "24h cap hikes, 0s cuts",
+                            title: "24-hour exit window",
+                            sub: "24h notice to raise limits, 0s to cut them",
                           },
                           {
-                            title: "Composable vUSDC",
-                            sub: "SEP-41 yield-bearing token",
+                            title: "Keep full control",
+                            sub: "Hold vUSDC in your own wallet anytime",
                           },
                         ];
                       })().map((pt) => (
@@ -1347,10 +1347,10 @@ export default function App() {
               <main className="animate-panel-enter mx-auto max-w-[1200px] px-4 py-10 sm:px-6 space-y-10">
                 <div>
                   <h1 className="text-3xl font-semibold tracking-tight text-[var(--fg)]">
-                    Risk &amp; Exposure
+                    Risk and exposure
                   </h1>
                   <p className="mt-1 text-sm text-[var(--fg-body)]">
-                    Dependency-stack grades, protocol caps, and live exposure APIs.
+                    See how each pool is graded, where safety limits sit, and what protects your balance.
                   </p>
                 </div>
 

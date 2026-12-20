@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Lock, ShieldCheck, Terminal } from "lucide-react";
+import { Bell, Lock, ShieldCheck, Terminal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { StatusIcon } from "@/components/motion/status-icon";
 import { TextMorph } from "@/components/motion/text-morph";
@@ -50,6 +50,17 @@ export function RiskGraphPanel({
   const [apiBody, setApiBody] = useState<string>("");
   const [apiLoading, setApiLoading] = useState<boolean>(false);
   const [p30Status, setP30Status] = useState<Protocol30Status | null>(null);
+  const [alertReport, setAlertReport] = useState<{
+    latestLedger: number;
+    lastRebalanceTs: number;
+    pendingTimelocks: Array<{ label: string }>;
+    mainnetReadiness: {
+      roleMultisigSeparated: boolean;
+      externalAuditCompleted: boolean;
+      keeperHeartbeatActive: boolean;
+    };
+    alerts: Array<{ severity: "critical" | "warning" | "info"; title: string; detail: string }>;
+  } | null>(null);
 
   useEffect(() => {
     if (latestTxHash && !txProofInput) {
@@ -68,6 +79,16 @@ export function RiskGraphPanel({
 
   useEffect(() => {
     void fetchProtocol30Status("testnet").then(setP30Status);
+    void fetch("/api/v1/alerts/check")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.alerts)) {
+          setAlertReport(data);
+        }
+      })
+      .catch(() => {
+        // optional alert card fallback
+      });
   }, []);
 
   const selectedVenue = venues.find(
@@ -540,6 +561,98 @@ export function RiskGraphPanel({
           </div>
         </div>
       </div>
+
+      {/* Live Safety Alerts & Mainnet Readiness */}
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+          <div className="flex items-center gap-2">
+            <Bell className="h-4 w-4 text-[var(--accent)]" />
+            <CardTitle className="text-base">Live safety alerts and status</CardTitle>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
+            {alertReport && (
+              <span className="text-[var(--muted)]">
+                Ledger #{alertReport.latestLedger.toLocaleString()}
+              </span>
+            )}
+            <a
+              href="https://discord.com/aethereal"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[var(--accent)] hover:underline"
+            >
+              Join Discord for live alerts
+            </a>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4 p-5">
+          {alertReport ? (
+            <>
+              <div className="space-y-2">
+                {alertReport.alerts.map((a, idx) => (
+                  <div
+                    key={`${a.title}-${idx}`}
+                    className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-[var(--fg)]">{a.title}</div>
+                      <div className="mt-0.5 text-[var(--fg-body)]">{a.detail}</div>
+                    </div>
+                    <Badge
+                      variant={
+                        a.severity === "critical"
+                          ? "danger"
+                          : a.severity === "warning"
+                            ? "warning"
+                            : "positive"
+                      }
+                      className="font-mono text-[10px]"
+                    >
+                      {a.severity === "critical"
+                        ? "Action needed"
+                        : a.severity === "warning"
+                          ? "Watch"
+                          : "Healthy"}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-3">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
+                  <div className="text-[var(--muted)]">24-hour exit window</div>
+                  <div className="mt-1 font-mono font-semibold text-[var(--fg)]">
+                    {alertReport.pendingTimelocks.length > 0
+                      ? `${alertReport.pendingTimelocks.length} active notice`
+                      : "No pending limit hikes"}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
+                  <div className="text-[var(--muted)]">Multisig role separation</div>
+                  <div className="mt-1 font-mono font-semibold text-[var(--fg)]">
+                    {alertReport.mainnetReadiness.roleMultisigSeparated
+                      ? "Separated on-chain"
+                      : "Single Testnet signer (Mainnet pending)"}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
+                  <div className="text-[var(--muted)]">External security audit</div>
+                  <div className="mt-1 font-mono font-semibold text-[var(--warning)]">
+                    {alertReport.mainnetReadiness.externalAuditCompleted
+                      ? "Completed"
+                      : "Pending before Mainnet"}
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="h-12 animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
+              <div className="h-12 animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

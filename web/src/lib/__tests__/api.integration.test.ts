@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GET as getRiskGraph } from "../../../api/v1/agent/risk-graph";
-import { handleRiskGraphRequest } from "../apiHandlers";
+import { buildSafetyAlertsReport, handleRiskGraphRequest } from "../apiHandlers";
 
 const VALID_TX_HASH = "a".repeat(64);
 const PAY_TO = "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
@@ -190,5 +190,26 @@ describe("Vane Live x402 & Horizon Verification Handlers", () => {
     const replay = await handleRiskGraphRequest(VALID_TX_HASH, {}, deps);
     expect(replay.status).toBe(402);
     expect((replay.body as { error?: string }).error).toMatch(/replay/i);
+  });
+
+  it("builds safety alert reports with WindDown isolation and role-separation flags", () => {
+    const report = buildSafetyAlertsReport({
+      routerId: "CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G",
+      latestLedger: 6347000,
+      paused: false,
+      lastRebalanceTs: 1797750000,
+      isolatedVenues: ["Blend FixedV2 Pool (WindDown)"],
+      pendingTimelocks: [],
+      roles: {
+        owner: "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL",
+        curator: "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL",
+        allocator: "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL",
+        guardian: "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL",
+      },
+    });
+    expect(report.mainnetReadiness.roleMultisigSeparated).toBe(false);
+    expect(report.mainnetReadiness.externalAuditCompleted).toBe(false);
+    expect(report.alerts[0].severity).toBe("warning");
+    expect(report.alerts[0].title).toContain("Blend FixedV2 Pool");
   });
 });

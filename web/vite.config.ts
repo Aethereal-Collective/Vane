@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import {
   fetchLiveOnChainExposure,
+  fetchLiveSafetyAlerts,
   fetchLiveVaultHistory,
   handleRiskGraphRequest,
 } from "./src/lib/apiHandlers";
@@ -24,6 +25,14 @@ function vaneApiPlugin(env: Record<string, string>): Plugin {
 
         if (url === "/api/v1/vault/history") {
           const out = await fetchLiveVaultHistory(env);
+          res.statusCode = out.status;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(out.body, null, 2));
+          return;
+        }
+
+        if (url === "/api/v1/alerts/check") {
+          const out = await fetchLiveSafetyAlerts(env);
           res.statusCode = out.status;
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(out.body, null, 2));
@@ -64,6 +73,25 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: "es2022",
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes("node_modules")) return;
+            if (id.includes("@stellar") || id.includes("@creit.tech")) {
+              return "vendor-stellar";
+            }
+            if (id.includes("recharts") || id.includes("d3-")) {
+              return "vendor-charts";
+            }
+            if (id.includes("/motion/") || id.includes("framer-motion")) {
+              return "vendor-motion";
+            }
+            if (id.includes("lucide-react") || id.includes("@radix-ui")) {
+              return "vendor-ui";
+            }
+          },
+        },
+      },
     },
   };
 });

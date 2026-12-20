@@ -43,28 +43,28 @@ export function FaqSection({
         id: "vusdc",
         question: "What do I receive when I deposit USDC?",
         answer:
-          "You receive vUSDC, a composable SEP-41 yield-bearing token whose exchange rate appreciates as underlying protocols generate yield.",
+          "You get vUSDC in your wallet. Each vUSDC token represents your share of the vault and grows in USDC value as the pools earn interest.",
       },
       {
         id: "yield-routing",
-        question: "How is yield generated across multiple protocols?",
+        question: "How does Vane pick where my USDC goes?",
         answer:
-          "Capital is allocated using Marginal Risk-Adjusted APY across curated Stellar lending, vault, and liquidity protocols under hard on-chain exposure caps.",
+          "Vane spreads your deposit across vetted Stellar pools based on real yield and pool depth. No single pool can take more than its safety limit.",
       },
       {
         id: "withdrawals",
         question: "How do withdrawals work?",
-        answer: `Withdrawals within the ${bufferLabel}liquid buffer settle in a single ledger. Larger redemptions queue asynchronously and unwind positions in liquidity order.`,
+        answer: `Withdrawals within the ${bufferLabel}ready cash buffer and instant pools finish in seconds. Larger exits show the exact unwind order upfront.`,
       },
       {
         id: "protection",
-        question: "What protects against exploits or sudden rate spikes?",
-        answer: `Every venue is bounded by ${capRangeLabel}, a +/-5% Rolling Price Anchor auto-pause, a 24-hour cap-increase timelock, and isolated Guardian unwind controls.`,
+        question: "What protects my balance if a pool has trouble?",
+        answer: `Each pool has ${capRangeLabel}, automatic pauses on sudden +/-5% price moves, and a 24-hour exit window before any safety limit can increase.`,
       },
       {
         id: "fees",
         question: "What are the fees?",
-        answer: `Deposit and withdrawal fees are 0%. ${feeLabel} is accrued strictly on net new yield above the historical High-Water Mark.`,
+        answer: `You pay 0% to deposit and 0% to withdraw. ${feeLabel} applies only when your balance reaches a new profit high.`,
       },
     ];
   }, [vault, venues]);

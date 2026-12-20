@@ -97,10 +97,10 @@ export function AllocationMethodology({
     <Card className="overflow-hidden">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
         <CardTitle className="text-lg">
-          Water-Filling Allocation &amp; Supply Queue
+          Where your deposit goes
         </CardTitle>
         <Badge variant="outline" className="font-mono text-[11px]">
-          Marginal APY = (APY x Tier) x TVL / (TVL + Flow)
+          Automatic cap-aware split
         </Badge>
       </CardHeader>
 

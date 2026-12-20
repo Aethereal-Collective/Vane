@@ -231,7 +231,7 @@ export function VaultsDashboard({
               <span>{NETWORK_CONFIG[network].name}</span>
               {network === "testnet" && (
                 <span className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
-                  Testnet Asset: XLM SAC (Mainnet: Circle USDC)
+                  Testnet uses XLM test tokens (Mainnet uses Circle USDC)
                 </span>
               )}
             </div>
@@ -382,18 +382,18 @@ export function VaultsDashboard({
                     {[
                       {
                         step: "01",
-                        title: "Single USDC Deposit",
-                        desc: "Supply USDC once and receive composable SEP-41 vUSDC shares.",
+                        title: "Deposit USDC once",
+                        desc: "Add USDC in one step and receive vUSDC shares in your wallet.",
                       },
                       {
                         step: "02",
-                        title: "Risk-Capped Routing",
-                        desc: "Liquidity spreads across vetted Stellar venues inside hard on-chain limits.",
+                        title: "Spread risk safely",
+                        desc: "Your dollars spread across vetted Stellar pools inside strict safety limits.",
                       },
                       {
                         step: "03",
-                        title: "Instant or Queued Exit",
-                        desc: `Withdraw anytime from the ${vault ? `${(vault.idleBufferBps / 100).toFixed(0)}% ` : ""}idle buffer or queue large exits cleanly.`,
+                        title: "Exit anytime",
+                        desc: `Withdraw from the ${vault ? `${(vault.idleBufferBps / 100).toFixed(0)}% ` : ""}ready cash buffer or see your exact unwind order upfront.`,
                       },
                     ].map((item) => (
                       <div
