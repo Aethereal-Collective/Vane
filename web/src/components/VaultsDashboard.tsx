@@ -65,6 +65,8 @@ interface VaultsDashboardProps {
   historyPoints?: { day: string; price: number; hwm: number }[] | null;
   slippageBps: number;
   setSlippageBps: (bps: number) => void;
+  withdrawUnit: "assets" | "shares";
+  setWithdrawUnit: (u: "assets" | "shares") => void;
   partnerId: number;
   onConnect: () => void;
   onSwitchWallet: () => void;
@@ -113,6 +115,8 @@ export function VaultsDashboard({
   historyPoints,
   slippageBps,
   setSlippageBps,
+  withdrawUnit,
+  setWithdrawUnit,
   partnerId,
   onConnect,
   onSwitchWallet,
@@ -170,6 +174,44 @@ export function VaultsDashboard({
           </span>
         </div>
       )}
+      <AnimatePresence>
+        {walletAddr && pendingRedeem > 0 && network === "testnet" && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.22 }}
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-4 py-3 text-xs"
+          >
+            <div className="flex items-center gap-2 text-[var(--fg)]">
+              <Clock className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="font-semibold">Pending Async Redemption:</span>
+              <span className="font-mono text-[var(--fg-body)]">
+                {(pendingRedeem / 10_000_000).toFixed(2)} vUSDC (~{fmtUsd(pendingRedeem * sharePrice)})
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={onFulfillRedeem}
+                className="rounded-lg bg-[var(--btn)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--btn-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                Fulfill Redeem
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={onCancelRedeem}
+                className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 font-mono text-xs font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-subtle)] disabled:opacity-50"
+              >
+                Cancel Queue
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <div className="flex flex-wrap items-center justify-between gap-6 border-b border-[var(--border)] pb-6">
         <div className="flex items-center gap-3.5">
           <ProtocolLogo src={PROTOCOL_LOGOS.usdc} alt="USDC" size={36} />
@@ -485,6 +527,8 @@ export function VaultsDashboard({
               onHarvest={onHarvest}
               slippageBps={slippageBps}
               setSlippageBps={setSlippageBps}
+              withdrawUnit={withdrawUnit}
+              setWithdrawUnit={setWithdrawUnit}
               partnerId={partnerId}
               onConnect={onConnect}
               onSwitchWallet={onSwitchWallet}

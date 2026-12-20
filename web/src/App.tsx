@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Moon, Sun } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ArrowRight, Menu, Moon, Sun, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useScroll, useSpring } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { ScrollReveal } from "@/components/motion/scroll-reveal";
@@ -13,20 +13,36 @@ import {
   TERMS_STORAGE_KEY,
   TermsAcceptanceModal,
 } from "./components/ComplianceModals";
-import { DocsPortal, type DocChapterId } from "./components/DocsPortal";
+import type { DocChapterId } from "./components/DocsPortal";
 import { FaqSection } from "./components/FaqSection";
-import { LegalPortal, type LegalDocId } from "./components/LegalPortal";
-import { OpsConsole } from "./components/OpsConsole";
-import { RiskGraphPanel } from "./components/RiskGraphPanel";
+import type { LegalDocId } from "./components/LegalPortal";
 import { SettingsPopover } from "./components/SettingsPopover";
 import { SiteFooter } from "./components/SiteFooter";
 import { HeroCircuitSvg } from "./components/SvgAnimations";
+import { ToastStack, type ToastItem } from "./components/ToastStack";
 import { InteractiveSecurityPipeline } from "./components/VisualStages";
 import { VaneLogo } from "./components/VaneLogo";
 import type { ActionTab } from "./components/VaultActionPanel";
-import { VaultsDashboard } from "./components/VaultsDashboard";
-import { VenueRiskTable } from "./components/VenueRiskTable";
 import { WalletMenu } from "./components/WalletMenu";
+
+const DocsPortal = lazy(() =>
+  import("./components/DocsPortal").then((m) => ({ default: m.DocsPortal }))
+);
+const LegalPortal = lazy(() =>
+  import("./components/LegalPortal").then((m) => ({ default: m.LegalPortal }))
+);
+const OpsConsole = lazy(() =>
+  import("./components/OpsConsole").then((m) => ({ default: m.OpsConsole }))
+);
+const RiskGraphPanel = lazy(() =>
+  import("./components/RiskGraphPanel").then((m) => ({ default: m.RiskGraphPanel }))
+);
+const VaultsDashboard = lazy(() =>
+  import("./components/VaultsDashboard").then((m) => ({ default: m.VaultsDashboard }))
+);
+const VenueRiskTable = lazy(() =>
+  import("./components/VenueRiskTable").then((m) => ({ default: m.VenueRiskTable }))
+);
 import { Button } from "./components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -48,6 +64,7 @@ import {
   executeHarvest,
   executeRequestRedeem,
   executeTransferShares,
+  executeWithdrawAssets,
   executeWithdrawMin,
   fetchIndexerHistory,
   fetchLivePoolTvl,
@@ -151,13 +168,48 @@ export default function App() {
   const [securityView, setSecurityView] = useState<"firewall" | "hwm">("firewall");
 
   const [tab, setTab] = useState<ActionTab>("deposit");
+  const [withdrawUnit, setWithdrawUnit] = useState<"assets" | "shares">("assets");
   const [amountInput, setAmountInput] = useState<string>("100");
   const [transferTo, setTransferTo] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [txHash, setTxHash] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string>("");
+  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const activeAddrRef = useRef<string>("");
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (item: Omit<ToastItem, "id">, autoCloseMs = 5500): string => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { ...item, id }]);
+      if (item.status !== "syncing" && autoCloseMs > 0) {
+        window.setTimeout(() => {
+          setToasts((prev) => prev.filter((t) => t.id !== id));
+        }, autoCloseMs);
+      }
+      return id;
+    },
+    []
+  );
+
+  const updateToast = useCallback(
+    (id: string, patch: Partial<Omit<ToastItem, "id">>, autoCloseMs = 5500) => {
+      setToasts((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, ...patch } : t))
+      );
+      if (patch.status && patch.status !== "syncing" && autoCloseMs > 0) {
+        window.setTimeout(() => {
+          setToasts((prev) => prev.filter((t) => t.id !== id));
+        }, autoCloseMs);
+      }
+    },
+    []
+  );
 
   const resetUserState = useCallback(() => {
     setUserShares(0);
@@ -194,7 +246,8 @@ export default function App() {
     activeAddrRef.current = "";
     setWalletAddr("");
     resetUserState();
-  }, [resetUserState]);
+    pushToast({ status: "warning", title: "Wallet disconnected" }, 3000);
+  }, [resetUserState, pushToast]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -216,29 +269,44 @@ export default function App() {
     }
   }, [network]);
 
-  const loadSnapshot = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg("");
-    try {
-      const snap = await fetchVaultSnapshot(network);
-      setVault(snap.vault);
-      setVenues(snap.venues);
-      if (walletAddr && network === "testnet") {
-        const [bals, pos] = await Promise.all([
-          fetchUserBalances(walletAddr),
-          fetchUserPosition(walletAddr),
-        ]);
-        setUserShares(bals.vaultShares);
-        setUserAssetBal(bals.assetBalance);
-        setUserPendingRedeem(bals.pendingRedeem);
-        setUserCostBasisUsd(pos ? pos.costBasisAssets / 10_000_000 : null);
+  const loadSnapshot = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setErrorMsg("");
       }
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Failed to read Stellar RPC");
-    } finally {
-      setLoading(false);
-    }
-  }, [network, walletAddr]);
+      if (network !== "testnet") {
+        setVault(null);
+        setVenues([]);
+        setLoading(false);
+        return;
+      }
+      try {
+        const snap = await fetchVaultSnapshot(network);
+        setVault(snap.vault);
+        setVenues(snap.venues);
+        if (walletAddr) {
+          const [bals, pos] = await Promise.all([
+            fetchUserBalances(walletAddr),
+            fetchUserPosition(walletAddr),
+          ]);
+          setUserShares(bals.vaultShares);
+          setUserAssetBal(bals.assetBalance);
+          setUserPendingRedeem(bals.pendingRedeem);
+          setUserCostBasisUsd(pos ? pos.costBasisAssets / 10_000_000 : null);
+        }
+      } catch (e) {
+        if (!silent) {
+          setErrorMsg(e instanceof Error ? e.message : "Failed to read Stellar RPC");
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [network, walletAddr]
+  );
 
   useEffect(() => {
     void loadSnapshot();
@@ -248,6 +316,30 @@ export default function App() {
       if (tvlMap) setLivePoolTvlMap(tvlMap);
     });
   }, [loadSnapshot, loadActivity]);
+
+  // Silent background polling every 25s when tab is active on Testnet
+  useEffect(() => {
+    if (network !== "testnet") return;
+    const id = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void loadSnapshot(true);
+    }, 25_000);
+    return () => window.clearInterval(id);
+  }, [network, loadSnapshot]);
+
+  // Silent auto-reconnect saved wallet session on mount
+  useEffect(() => {
+    if (!termsAccepted || walletAddr) return;
+    let cancelled = false;
+    void getActiveWalletAddress().then((addr) => {
+      if (!cancelled && addr && !activeAddrRef.current) {
+        void applyConnectedAddress(addr);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [termsAccepted, walletAddr, applyConnectedAddress]);
 
   const weightedApyBps = useMemo(() => {
     if (!vault || vault.totalAssets <= 0) return 0;
@@ -273,9 +365,16 @@ export default function App() {
     try {
       const addr = await connectStellarWallet();
       await applyConnectedAddress(addr);
+      pushToast({
+        status: "success",
+        title: "Wallet connected",
+        detail: `${addr.slice(0, 6)}...${addr.slice(-4)}`,
+      }, 3500);
     } catch (e) {
       if (e instanceof Error && e.message !== "Wallet modal closed") {
-        setErrorMsg(e instanceof Error ? e.message : "Wallet error");
+        const msg = e instanceof Error ? e.message : "Wallet error";
+        setErrorMsg(msg);
+        pushToast({ status: "error", title: "Wallet connection failed", detail: msg });
       }
     }
   }
@@ -333,6 +432,17 @@ export default function App() {
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
+    const actionLabel =
+      tab === "deposit"
+        ? `Depositing ${val.toFixed(2)} USDC`
+        : withdrawUnit === "assets"
+          ? `Withdrawing ${val.toFixed(2)} USDC`
+          : `Withdrawing ${val.toFixed(2)} vUSDC`;
+    const toastId = pushToast({
+      status: "syncing",
+      title: actionLabel,
+      detail: "Approve transaction in your Stellar wallet...",
+    });
     try {
       const spRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
       const slipFactor = 1 - slippageBps / 10_000;
@@ -344,17 +454,31 @@ export default function App() {
               Math.max(1, Math.floor((val / spRatio) * slipFactor * 10_000_000)),
               partnerId
             )
-          : await executeWithdrawMin(
-              walletAddr,
-              val * 10_000_000,
-              Math.max(1, Math.floor(val * spRatio * slipFactor * 10_000_000)),
-              partnerId
-            );
+          : withdrawUnit === "assets"
+            ? await executeWithdrawAssets(walletAddr, val * 10_000_000)
+            : await executeWithdrawMin(
+                walletAddr,
+                val * 10_000_000,
+                Math.max(1, Math.floor(val * spRatio * slipFactor * 10_000_000)),
+                partnerId
+              );
       setTxHash(hash);
+      updateToast(toastId, {
+        status: "success",
+        title: tab === "deposit" ? "Deposit confirmed" : "Withdrawal confirmed",
+        detail: `${val.toFixed(2)} ${tab === "deposit" || withdrawUnit === "assets" ? "USDC" : "vUSDC"} settled on Stellar`,
+        txHash: hash,
+      });
       await loadSnapshot();
       await loadActivity();
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Transaction failed");
+      const msg = e instanceof Error ? e.message : "Transaction failed";
+      setErrorMsg(msg);
+      updateToast(toastId, {
+        status: "error",
+        title: "Transaction failed",
+        detail: msg,
+      });
     } finally {
       setSubmitting(false);
     }
@@ -373,12 +497,27 @@ export default function App() {
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
+    const toastId = pushToast({
+      status: "syncing",
+      title: "Queueing async redemption",
+      detail: "Approve transaction in your Stellar wallet...",
+    });
     try {
-      const hash = await executeRequestRedeem(walletAddr, val * 10_000_000);
+      const spRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
+      const sharesToQueue =
+        withdrawUnit === "assets" && spRatio > 0 ? val / spRatio : val;
+      const hash = await executeRequestRedeem(walletAddr, sharesToQueue * 10_000_000);
       setTxHash(hash);
+      updateToast(toastId, {
+        status: "success",
+        title: "Redemption queued",
+        txHash: hash,
+      });
       await loadSnapshot();
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Async redeem request failed");
+      const msg = e instanceof Error ? e.message : "Async redeem request failed";
+      setErrorMsg(msg);
+      updateToast(toastId, { status: "error", title: "Redeem request failed", detail: msg });
     } finally {
       setSubmitting(false);
     }
@@ -392,12 +531,20 @@ export default function App() {
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
+    const toastId = pushToast({
+      status: "syncing",
+      title: "Fulfilling redemption",
+      detail: "Approve transaction in your Stellar wallet...",
+    });
     try {
       const hash = await executeFulfillRedeem(walletAddr);
       setTxHash(hash);
+      updateToast(toastId, { status: "success", title: "Redemption fulfilled", txHash: hash });
       await loadSnapshot();
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Fulfill redeem failed");
+      const msg = e instanceof Error ? e.message : "Fulfill redeem failed";
+      setErrorMsg(msg);
+      updateToast(toastId, { status: "error", title: "Fulfill failed", detail: msg });
     } finally {
       setSubmitting(false);
     }
@@ -411,12 +558,20 @@ export default function App() {
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
+    const toastId = pushToast({
+      status: "syncing",
+      title: "Canceling redemption queue",
+      detail: "Approve transaction in your Stellar wallet...",
+    });
     try {
       const hash = await executeCancelRedeem(walletAddr);
       setTxHash(hash);
+      updateToast(toastId, { status: "success", title: "Queue canceled", txHash: hash });
       await loadSnapshot();
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Cancel redeem failed");
+      const msg = e instanceof Error ? e.message : "Cancel redeem failed";
+      setErrorMsg(msg);
+      updateToast(toastId, { status: "error", title: "Cancel failed", detail: msg });
     } finally {
       setSubmitting(false);
     }
@@ -439,6 +594,11 @@ export default function App() {
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
+    const toastId = pushToast({
+      status: "syncing",
+      title: `Transferring ${val.toFixed(2)} vUSDC`,
+      detail: "Approve transaction in your Stellar wallet...",
+    });
     try {
       const hash = await executeTransferShares(
         walletAddr,
@@ -446,9 +606,12 @@ export default function App() {
         val * 10_000_000
       );
       setTxHash(hash);
+      updateToast(toastId, { status: "success", title: "Transfer confirmed", txHash: hash });
       await loadSnapshot();
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Transfer vUSDC failed");
+      const msg = e instanceof Error ? e.message : "Transfer vUSDC failed";
+      setErrorMsg(msg);
+      updateToast(toastId, { status: "error", title: "Transfer failed", detail: msg });
     } finally {
       setSubmitting(false);
     }
@@ -462,12 +625,20 @@ export default function App() {
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
+    const toastId = pushToast({
+      status: "syncing",
+      title: "Harvesting live yield",
+      detail: "Approve transaction in your Stellar wallet...",
+    });
     try {
       const hash = await executeHarvest(walletAddr);
       setTxHash(hash);
+      updateToast(toastId, { status: "success", title: "Yield harvested", txHash: hash });
       await loadSnapshot();
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Harvest failed");
+      const msg = e instanceof Error ? e.message : "Harvest failed";
+      setErrorMsg(msg);
+      updateToast(toastId, { status: "error", title: "Harvest failed", detail: msg });
     } finally {
       setSubmitting(false);
     }
@@ -498,6 +669,7 @@ export default function App() {
   function handleCopy(text: string) {
     void navigator.clipboard.writeText(text);
     setCopiedId(text);
+    pushToast({ status: "success", title: "Copied to clipboard" }, 2200);
     setTimeout(() => setCopiedId(""), 1500);
   }
 
@@ -530,6 +702,7 @@ export default function App() {
       if (changingTopView) {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
+      setMobileNavOpen(false);
     },
     [view, vaultTab, docChapter, legalDoc]
   );
@@ -744,6 +917,7 @@ export default function App() {
                   </AnimatePresence>
                 </Button>
 
+                <div className="hidden sm:block">
                 <Tabs
                   value={network}
                   onValueChange={(v) => setNetwork(v as NetworkMode)}
@@ -757,6 +931,7 @@ export default function App() {
                     </TabsTrigger>
                   </TabsList>
                 </Tabs>
+                </div>
 
                 <SettingsPopover
                   hideBalances={hideBalances}
@@ -785,14 +960,140 @@ export default function App() {
                     type="button"
                     size="sm"
                     onClick={() => enterVaults()}
+                    className="hidden sm:inline-flex"
                   >
                     Launch App
                   </Button>
                 )}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label="Toggle navigation menu"
+                  aria-expanded={mobileNavOpen}
+                  onClick={() => setMobileNavOpen((v) => !v)}
+                  className="rounded-lg md:hidden"
+                >
+                  {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                </Button>
               </div>
             </div>
+
+            <AnimatePresence initial={false}>
+              {mobileNavOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden border-t border-[var(--border)] bg-[var(--bg)] md:hidden"
+                >
+                  <div className="mx-auto max-w-[1200px] space-y-3 px-4 py-4">
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          { label: "Overview", action: () => navigateTo({ view: "overview" }), active: view === "overview" },
+                          { label: "Vaults", action: () => enterVaults(), active: view === "vaults" },
+                          { label: "Risk", action: () => navigateTo({ view: "risk" }), active: view === "risk" },
+                          { label: "Docs", action: () => openDocs("overview"), active: view === "docs" },
+                          { label: "Ops", action: () => navigateTo({ view: "ops" }), active: view === "ops" },
+                          { label: "Legal", action: () => openLegal("terms"), active: view === "legal" },
+                        ] as const
+                      ).map((item) => (
+                        <button
+                          key={item.label}
+                          type="button"
+                          onClick={item.action}
+                          className={`rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition-colors ${
+                            item.active
+                              ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--fg)]"
+                              : "border-[var(--border)] bg-[var(--surface)]/50 text-[var(--fg-body)]"
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 pt-1">
+                      <Tabs
+                        value={network}
+                        onValueChange={(v) => setNetwork(v as NetworkMode)}
+                      >
+                        <TabsList>
+                          <TabsTrigger value="testnet" className="font-mono">
+                            Testnet
+                          </TabsTrigger>
+                          <TabsTrigger value="mainnet" className="font-mono">
+                            Mainnet
+                          </TabsTrigger>
+                        </TabsList>
+                      </Tabs>
+
+                      {view !== "vaults" && (
+                        <Button type="button" size="sm" onClick={() => enterVaults()}>
+                          Launch App
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </header>
 
+          <AnimatePresence>
+            {network === "mainnet" && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden border-b border-[var(--border)] bg-[var(--surface-subtle)]"
+              >
+                <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-6">
+                  <span className="font-mono text-[var(--fg)]">
+                    Stellar Mainnet router deployment is pending Circle USDC SAC launch (read-only preview).
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="accent"
+                    onClick={() => setNetwork("testnet")}
+                    className="h-7 px-3 font-mono text-xs"
+                  >
+                    Switch to Testnet
+                  </Button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {vault?.paused && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden border-b border-[var(--danger)]/30 bg-[var(--danger-soft)]"
+              >
+                <div className="mx-auto flex max-w-[1200px] items-center gap-2 px-4 py-2.5 text-xs font-medium text-[var(--danger)] sm:px-6">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>
+                    Guardian Circuit Breaker Active: New deposits are temporarily paused while withdrawals remain governed on-chain.
+                  </span>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <Suspense
+            fallback={
+              <div className="mx-auto max-w-[1200px] px-4 py-24 text-center font-mono text-xs text-[var(--muted)] sm:px-6">
+                Loading view...
+              </div>
+            }
+          >
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={view}
@@ -801,7 +1102,25 @@ export default function App() {
               exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             >
-            {view === "overview" ? (
+            {view === "not-found" ? (
+              <main className="mx-auto max-w-[640px] px-4 py-24 text-center sm:px-6">
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 space-y-4">
+                  <div className="font-mono text-xs font-semibold text-[var(--accent)]">404</div>
+                  <h1 className="text-2xl font-semibold text-[var(--fg)]">Page not found</h1>
+                  <p className="text-sm text-[var(--fg-body)]">
+                    The requested Vane route does not exist. Return to Overview or open the USDC Vault.
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2.5 pt-2">
+                    <Button type="button" variant="outline" onClick={() => navigateTo({ view: "overview" })}>
+                      Back to Overview
+                    </Button>
+                    <Button type="button" onClick={() => enterVaults()}>
+                      Open Vaults
+                    </Button>
+                  </div>
+                </div>
+              </main>
+            ) : view === "overview" ? (
               <main>
                 {/* 1. HERO */}
                 <section className="mx-auto max-w-[1200px] px-4 pt-8 pb-10 sm:px-6">
@@ -1125,6 +1444,8 @@ export default function App() {
                 historyPoints={historyPoints}
                 slippageBps={slippageBps}
                 setSlippageBps={setSlippageBps}
+                withdrawUnit={withdrawUnit}
+                setWithdrawUnit={setWithdrawUnit}
                 partnerId={partnerId}
                 onConnect={requestConnect}
                 onSwitchWallet={() => void handleSwitchWallet()}
@@ -1138,6 +1459,13 @@ export default function App() {
             )}
             </motion.div>
           </AnimatePresence>
+          </Suspense>
+
+          <ToastStack
+            toasts={toasts}
+            explorerTxBase={explorerTxBase}
+            onDismiss={dismissToast}
+          />
 
           <SiteFooter
             network={network}

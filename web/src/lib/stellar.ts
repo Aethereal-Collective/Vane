@@ -399,6 +399,17 @@ export async function executeWithdrawMin(
   ]);
 }
 
+export async function executeWithdrawAssets(
+  userAddress: string,
+  assetsRaw: number
+): Promise<string> {
+  const assets = BigInt(Math.floor(assetsRaw));
+  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "withdraw_assets", [
+    new Address(userAddress).toScVal(),
+    nativeToScVal(assets, { type: "i128" }),
+  ]);
+}
+
 export interface VaultActivityEvent {
   id: string;
   type: string;

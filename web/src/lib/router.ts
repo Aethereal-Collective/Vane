@@ -1,7 +1,7 @@
 import type { DocChapterId } from "../components/DocsPortal";
 import type { LegalDocId } from "../components/LegalPortal";
 
-export type AppView = "overview" | "vaults" | "risk" | "docs" | "legal" | "ops";
+export type AppView = "overview" | "vaults" | "risk" | "docs" | "legal" | "ops" | "not-found";
 export type VaultTabId = "overview" | "breakdown" | "position" | "rebalancing" | "activity";
 
 export interface ParsedRoute {
@@ -104,8 +104,17 @@ export function parsePathname(pathname: string): ParsedRoute {
     };
   }
 
+  if (head === "") {
+    return {
+      view: "overview",
+      vaultTab: "overview",
+      docChapter: "overview",
+      legalDoc: "terms",
+    };
+  }
+
   return {
-    view: "overview",
+    view: "not-found",
     vaultTab: "overview",
     docChapter: "overview",
     legalDoc: "terms",
@@ -145,5 +154,6 @@ export function routeTitle(route: ParsedRoute): string {
       : "Legal & Compliance | Vane";
   }
   if (route.view === "ops") return "Operator Console | Vane";
+  if (route.view === "not-found") return "Page Not Found | Vane";
   return "Vane | Curated Yield Router on Stellar";
 }

@@ -48,6 +48,8 @@ interface VaultActionPanelProps {
   onHarvest: () => void;
   slippageBps?: number;
   setSlippageBps?: (bps: number) => void;
+  withdrawUnit?: "assets" | "shares";
+  setWithdrawUnit?: (u: "assets" | "shares") => void;
   partnerId?: number;
   onConnect?: () => void;
   onSwitchWallet?: () => void;
@@ -84,6 +86,8 @@ export function VaultActionPanel({
   onHarvest,
   slippageBps = 50,
   setSlippageBps,
+  withdrawUnit: controlledWithdrawUnit,
+  setWithdrawUnit: controlledSetWithdrawUnit,
   partnerId = 0,
   onConnect,
   onSwitchWallet,
@@ -92,28 +96,51 @@ export function VaultActionPanel({
   instantFreeLiquidityUsd,
 }: VaultActionPanelProps) {
   const [showDetails, setShowDetails] = useState(partnerId > 0);
+  const [internalWithdrawUnit, setInternalWithdrawUnit] = useState<"assets" | "shares">("assets");
+  const withdrawUnit = controlledWithdrawUnit ?? internalWithdrawUnit;
+  const setWithdrawUnit = controlledSetWithdrawUnit ?? setInternalWithdrawUnit;
+
+  const parsedAmount = parseFloat(amountInput);
+  const amountNum = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
+  const sharePriceRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
+  const isAssetInput = tab === "deposit" || (tab === "withdraw" && withdrawUnit === "assets");
+
   function applyPercent(pct: number) {
-    const raw = tab === "deposit" ? userAssetBal : userShares;
-    const val = ((raw / 10_000_000) * pct) / 100;
+    const rawUsdOrShares =
+      tab === "deposit"
+        ? userAssetBal / 10_000_000
+        : tab === "withdraw" && withdrawUnit === "assets"
+          ? (userShares / 10_000_000) * sharePriceRatio
+          : userShares / 10_000_000;
+    const val = (rawUsdOrShares * pct) / 100;
     setAmountInput(val > 0 ? val.toFixed(2) : "0");
   }
 
-  const parsedAmount = parseFloat(amountInput);
-  const amountUsd = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
-  const sharePriceRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
-  const estSharesOut = sharePriceRatio > 0 ? amountUsd / sharePriceRatio : amountUsd;
-  const estAnnualYieldUsd = (amountUsd * blendedApyBps) / 10_000;
+  const withdrawAssetsUsd =
+    tab === "withdraw"
+      ? withdrawUnit === "assets"
+        ? amountNum
+        : amountNum * sharePriceRatio
+      : amountNum;
+  const estSharesOut = sharePriceRatio > 0 ? amountNum / sharePriceRatio : amountNum;
+  const estAnnualYieldUsd = (amountNum * blendedApyBps) / 10_000;
 
   const idleUsd = (vault?.idleAssets ?? 0) / 10_000_000;
   const freeLiquidityUsd =
     instantFreeLiquidityUsd !== undefined ? Math.max(idleUsd, instantFreeLiquidityUsd) : idleUsd;
-  const isSyncWithdraw = amountUsd <= freeLiquidityUsd;
-  const isIdleOnlyWithdraw = amountUsd <= idleUsd;
+  const isSyncWithdraw = withdrawAssetsUsd <= freeLiquidityUsd;
+  const isIdleOnlyWithdraw = withdrawAssetsUsd <= idleUsd;
   const slipFactor = 1 - slippageBps / 10_000;
   const minSharesOut = estSharesOut * slipFactor;
-  const minAssetsOut = amountUsd * sharePriceRatio * slipFactor;
-  const maxAvailable = (tab === "deposit" ? userAssetBal : userShares) / 10_000_000;
-  const exceedsBalance = Boolean(walletAddr && amountUsd > maxAvailable);
+  const minAssetsOut = withdrawAssetsUsd * slipFactor;
+  const maxAvailable =
+    tab === "deposit"
+      ? userAssetBal / 10_000_000
+      : tab === "withdraw" && withdrawUnit === "assets"
+        ? (userShares / 10_000_000) * sharePriceRatio
+        : userShares / 10_000_000;
+  const exceedsBalance = Boolean(walletAddr && amountNum > maxAvailable + 0.0001);
+  const depositPaused = Boolean(vault?.paused && tab === "deposit");
 
   function handleWithdrawClick() {
     if (isSyncWithdraw || !onRequestRedeem) {
@@ -163,13 +190,39 @@ export function VaultActionPanel({
           </div>
         )}
 
-        <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+        <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
           <span className="inline-flex items-center gap-1.5">
-            <span>{tab === "deposit" ? "Amount" : "Shares"}</span>
+            <span>{isAssetInput ? "Amount" : "Shares"}</span>
             {network === "testnet" && tab === "deposit" && (
               <span className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
                 Testnet XLM SAC
               </span>
+            )}
+            {tab === "withdraw" && (
+              <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--bg)] p-0.5 font-mono text-[10px]">
+                {(["assets", "shares"] as const).map((unit) => (
+                  <button
+                    key={unit}
+                    type="button"
+                    onClick={() => setWithdrawUnit(unit)}
+                    className={`relative rounded px-1.5 py-0.5 transition-colors ${
+                      withdrawUnit === unit
+                        ? "font-semibold text-[var(--fg)]"
+                        : "text-[var(--muted)] hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    {withdrawUnit === unit && (
+                      <motion.span
+                        layoutId="withdraw-unit-pill"
+                        transition={SPRING_SWAP}
+                        className="absolute inset-0 rounded bg-[var(--surface)] shadow-xs"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10">{unit === "assets" ? "USDC" : "vUSDC"}</span>
+                  </button>
+                ))}
+              </div>
             )}
           </span>
           <span
@@ -188,12 +241,14 @@ export function VaultActionPanel({
                 ? "Balance: ••••••"
                 : tab === "deposit"
                   ? `Balance: ${formatUsd(userAssetBal)}`
-                  : `Balance: ${(userShares / 10_000_000).toFixed(2)} vUSDC`}
+                  : tab === "withdraw" && withdrawUnit === "assets"
+                    ? `Avail: ${formatUsd(userShares * sharePriceRatio)}`
+                    : `Balance: ${(userShares / 10_000_000).toFixed(2)} vUSDC`}
           </span>
         </div>
 
         <div className="relative mt-2 flex items-center">
-          {tab === "deposit" && (
+          {isAssetInput && (
             <span className="pointer-events-none absolute left-3.5 font-mono text-base font-semibold text-[var(--muted)]">
               $
             </span>
@@ -202,16 +257,16 @@ export function VaultActionPanel({
             type="number"
             min="0"
             step="any"
-            aria-label={tab === "deposit" ? "Deposit amount in USDC" : "Shares amount in vUSDC"}
+            aria-label={isAssetInput ? "Amount in USDC" : "Shares amount in vUSDC"}
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value)}
-            className={`${tab === "deposit" ? "pl-7" : "pl-3.5"} pr-16 h-12 text-xl ${
+            className={`${isAssetInput ? "pl-7" : "pl-3.5"} pr-16 h-12 text-xl ${
               exceedsBalance ? "border-[var(--danger)] focus-visible:ring-[var(--danger)]" : ""
             }`}
             placeholder="0.00"
           />
           <span className="pointer-events-none absolute right-3.5 font-mono text-xs font-medium text-[var(--muted)]">
-            {tab === "deposit" ? "USDC" : "vUSDC"}
+            {isAssetInput ? "USDC" : "vUSDC"}
           </span>
         </div>
 
@@ -375,7 +430,7 @@ export function VaultActionPanel({
                 <span className="text-[var(--muted)]">Est. Value</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
                   <NumberTicker
-                    value={amountUsd * sharePriceRatio}
+                    value={amountNum * sharePriceRatio}
                     decimals={2}
                     prefix="$"
                     startOnView={false}
@@ -462,7 +517,7 @@ export function VaultActionPanel({
         <Button
           type="button"
           size="lg"
-          disabled={submitting || network === "mainnet" || exceedsBalance}
+          disabled={submitting || network === "mainnet" || exceedsBalance || depositPaused}
           onClick={
             !walletAddr
               ? onConnect ?? onSubmit
@@ -477,21 +532,25 @@ export function VaultActionPanel({
           <TextMorph>
             {network === "mainnet"
               ? "Mainnet Read-Only"
-              : submitting
-                ? "Confirming..."
-                : !walletAddr
-                  ? tab === "deposit"
-                    ? "Connect Wallet to Deposit"
-                    : tab === "withdraw"
-                      ? "Connect Wallet to Withdraw"
-                      : "Connect Wallet to Transfer"
-                  : tab === "deposit"
-                    ? "Deposit USDC"
-                    : tab === "withdraw"
-                      ? isSyncWithdraw
-                        ? "Withdraw USDC"
-                        : "Request Async Redeem"
-                      : "Transfer vUSDC"}
+              : depositPaused
+                ? "Vault Paused"
+                : submitting
+                  ? "Confirming..."
+                  : !walletAddr
+                    ? tab === "deposit"
+                      ? "Connect Wallet to Deposit"
+                      : tab === "withdraw"
+                        ? "Connect Wallet to Withdraw"
+                        : "Connect Wallet to Transfer"
+                    : tab === "deposit"
+                      ? "Deposit USDC"
+                      : tab === "withdraw"
+                        ? isSyncWithdraw
+                          ? withdrawUnit === "assets"
+                            ? "Withdraw Exact USDC"
+                            : "Withdraw USDC"
+                          : "Request Async Redeem"
+                        : "Transfer vUSDC"}
           </TextMorph>
         </Button>
 
