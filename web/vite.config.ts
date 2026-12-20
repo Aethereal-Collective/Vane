@@ -80,15 +80,6 @@ export default defineConfig(({ mode }) => {
             if (id.includes("@stellar") || id.includes("@creit.tech")) {
               return "vendor-stellar";
             }
-            if (id.includes("recharts") || id.includes("d3-")) {
-              return "vendor-charts";
-            }
-            if (id.includes("/motion/") || id.includes("framer-motion")) {
-              return "vendor-motion";
-            }
-            if (id.includes("lucide-react") || id.includes("@radix-ui")) {
-              return "vendor-ui";
-            }
           },
         },
       },
