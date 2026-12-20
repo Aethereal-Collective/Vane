@@ -180,8 +180,13 @@ export function VaultsDashboard({
               </h1>
               <span className="font-mono text-xs text-[var(--muted)]">vUSDC</span>
             </div>
-            <div className="mt-0.5 text-xs text-[var(--fg-body)]">
-              {NETWORK_CONFIG[network].name}
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--fg-body)]">
+              <span>{NETWORK_CONFIG[network].name}</span>
+              {network === "testnet" && (
+                <span className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+                  Testnet Asset: XLM SAC (Mainnet: Circle USDC)
+                </span>
+              )}
             </div>
           </div>
         </div>

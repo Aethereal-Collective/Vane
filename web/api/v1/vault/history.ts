@@ -1,0 +1,15 @@
+import { fetchLiveVaultHistory } from "../../../src/lib/apiHandlers.js";
+
+export async function GET(): Promise<Response> {
+  const out = await fetchLiveVaultHistory(
+    typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {}
+  );
+  return new Response(JSON.stringify(out.body, null, 2), {
+    status: out.status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": out.status === 200 ? "s-maxage=20, stale-while-revalidate=40" : "no-store",
+    },
+  });
+}

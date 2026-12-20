@@ -20,6 +20,7 @@ import {
   evaluateVenueRisk,
   formatApy,
   formatUsd,
+  shortVenueName,
   type VenueRiskInput,
 } from "../lib/risk";
 import type { LiveVaultState } from "../lib/stellar";
@@ -159,7 +160,7 @@ export function HeroRoutingWorkbench({
 
 export function ApySpreadChart({ venues = [] }: { venues?: VenueRiskInput[] }) {
   const data = venues.map((v) => ({
-    name: v.name.split(" ")[0],
+    name: shortVenueName(v.name),
     apy: Number((v.apyBps / 100).toFixed(2)),
     accent: v.status === "Active",
   }));
@@ -505,7 +506,7 @@ export function StrategyAllocationChart({
     ...(t1.length > 0
       ? [
           {
-            name: t1.map((v) => v.name.split(" ")[0]).join(" + "),
+            name: t1.map((v) => shortVenueName(v.name)).join(" + "),
             pct: Math.round((t1Assets / total) * 100),
             apy: weightedApy(t1),
           },
@@ -514,7 +515,7 @@ export function StrategyAllocationChart({
     ...(t2.length > 0
       ? [
           {
-            name: t2.map((v) => v.name.split(" ")[0]).join(" + "),
+            name: t2.map((v) => shortVenueName(v.name)).join(" + "),
             pct: Math.round((t2Assets / total) * 100),
             apy: weightedApy(t2),
           },

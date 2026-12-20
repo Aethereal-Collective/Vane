@@ -995,16 +995,18 @@ export async function fetchPendingGovernance(
 }
 
 export async function fetchIndexerHistory(days = 30): Promise<IndexedHistoryPoint[] | null> {
-  if (!INDEXER_URL) return null;
   try {
-    const res = await fetch(`${INDEXER_URL.replace(/\/+$/, "")}/v1/history?days=${days}`);
+    const endpoint = INDEXER_URL
+      ? `${INDEXER_URL.replace(/\/+$/, "")}/v1/history?days=${days}`
+      : "/api/v1/vault/history";
+    const res = await fetch(endpoint);
     if (!res.ok) return null;
     const body = (await res.json()) as {
-      points?: Array<{ ts: number; sharePrice: number; highWaterMark: number }>;
+      points?: Array<{ ts: number; day?: string; sharePrice: number; highWaterMark: number }>;
     };
     if (!body.points || body.points.length === 0) return null;
     return body.points.map((p) => ({
-      day: new Date(p.ts * 1000).toISOString().slice(5, 10),
+      day: p.day || new Date(p.ts * 1000).toISOString().slice(5, 10),
       price: Number(p.sharePrice.toFixed(5)),
       hwm: Number(p.highWaterMark.toFixed(5)),
     }));

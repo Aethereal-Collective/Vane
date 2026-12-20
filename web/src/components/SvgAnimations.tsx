@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import type { VenueRiskInput } from "../lib/risk";
+import { shortVenueName, type VenueRiskInput } from "../lib/risk";
 import { PROTOCOL_LOGOS, ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 
 export type SecurityScenario = "normal" | "overcap" | "impaired" | "shock";
@@ -711,7 +711,7 @@ export function HeroCircuitSvg({
                   >
                     <ProtocolLogo src={getVenueLogoPath(v.name)} alt={v.name} size={14} />
                     <span className="text-[11px] font-medium text-[#F4F2F0]">
-                      {v.name.split(" ")[0]}
+                      {shortVenueName(v.name)}
                     </span>
                     <span
                       className={`font-mono text-[10px] ${
@@ -773,7 +773,7 @@ export function HeroCircuitSvg({
                 >
                   <ProtocolLogo src={getVenueLogoPath(v.name)} alt={v.name} size={16} />
                   <span className="text-xs font-medium text-[#F4F2F0]">
-                    {v.name.split(" ")[0]}
+                    {shortVenueName(v.name)}
                   </span>
                   <span className="font-mono text-[11px] text-[#E4F222]">
                     {(v.apyBps / 100).toFixed(2)}%

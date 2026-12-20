@@ -221,12 +221,12 @@ export function AllocationMethodology({
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="px-4">Queue</TableHead>
-                <TableHead>Protocol</TableHead>
-                <TableHead>Pool TVL</TableHead>
-                <TableHead>Base -&gt; Marginal APY</TableHead>
-                <TableHead>On-Chain / Cap</TableHead>
-                <TableHead className="text-right px-4">
+                <TableHead className="px-3">Queue</TableHead>
+                <TableHead className="px-3">Protocol</TableHead>
+                <TableHead className="px-3">Pool TVL</TableHead>
+                <TableHead className="px-3">Base -&gt; Marginal</TableHead>
+                <TableHead className="px-3">On-Chain / Cap</TableHead>
+                <TableHead className="px-3 text-right">
                   Water-Fill ({formatCompactUsd(simAmount)})
                 </TableHead>
               </TableRow>
@@ -253,7 +253,7 @@ export function AllocationMethodology({
 
                 return (
                   <TableRow key={v.id}>
-                    <TableCell className="px-4 font-mono text-xs whitespace-nowrap">
+                    <TableCell className="px-3 py-2.5 font-mono text-xs whitespace-nowrap">
                       <span className="font-semibold text-[var(--fg)]">
                         #{entry.supplyQueueRank}
                       </span>
@@ -262,12 +262,12 @@ export function AllocationMethodology({
                       </span>
                     </TableCell>
 
-                    <TableCell>
+                    <TableCell className="px-3 py-2.5">
                       <div className="flex items-center gap-2 whitespace-nowrap">
                         <ProtocolLogo
                           src={getVenueLogoPath(v.name)}
                           alt={v.name}
-                          size={20}
+                          size={18}
                         />
                         <span className="text-xs font-semibold text-[var(--fg)]">
                           {v.name}
@@ -276,11 +276,11 @@ export function AllocationMethodology({
                       </div>
                     </TableCell>
 
-                    <TableCell className="font-mono text-xs text-[var(--fg)] tabular-nums whitespace-nowrap">
+                    <TableCell className="px-3 py-2.5 font-mono text-xs text-[var(--fg)] tabular-nums whitespace-nowrap">
                       {entry.poolTvlUsd !== null ? formatCompactUsd(entry.poolTvlUsd) : "Unindexed"}
                     </TableCell>
 
-                    <TableCell className="font-mono text-xs tabular-nums whitespace-nowrap">
+                    <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap">
                       <span className="text-[var(--muted)]">
                         {formatApy(entry.baseRiskAdjApyBps)}
                       </span>
@@ -290,7 +290,7 @@ export function AllocationMethodology({
                       </span>
                     </TableCell>
 
-                    <TableCell className="font-mono text-xs tabular-nums whitespace-nowrap">
+                    <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap">
                       <span className="font-semibold text-[var(--fg)]">
                         {livePct.toFixed(1)}%
                       </span>
@@ -300,14 +300,14 @@ export function AllocationMethodology({
                       </span>
                     </TableCell>
 
-                    <TableCell className="px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
-                      <div className="inline-flex items-center justify-end gap-2.5">
+                    <TableCell className="px-3 py-2.5 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-2">
                         {entry.capHit && (
                           <Badge variant="outline" className="text-[10px]">
                             At Cap
                           </Badge>
                         )}
-                        <div className="hidden h-1.5 w-16 overflow-hidden rounded-xs bg-[var(--surface-subtle)] sm:block">
+                        <div className="hidden h-1.5 w-12 overflow-hidden rounded-xs bg-[var(--surface-subtle)] xl:block">
                           <div
                             className="h-full bg-[var(--accent)] transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
                             style={{ width: `${Math.min(100, entry.allocatedPct * 3.5)}%` }}

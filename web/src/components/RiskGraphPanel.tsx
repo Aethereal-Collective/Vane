@@ -8,7 +8,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { INDEXER_URL } from "../lib/config";
-import { getPoolTvlUsd, type VenueRiskInput } from "../lib/risk";
+import { getPoolTvlUsd, shortVenueName, type VenueRiskInput } from "../lib/risk";
 import { getRiskProfile, type LetterGrade } from "../lib/riskGraph";
 import {
   executeX402Payment,
@@ -175,7 +175,7 @@ export function RiskGraphPanel({
                   size={20}
                 />
                 <span className="truncate text-xs font-semibold text-[var(--fg)]">
-                  {v.name.split(" ")[0]}
+                  {shortVenueName(v.name)}
                 </span>
               </div>
               <Badge variant={gradeBadgeVariant(p.grade)}>{p.grade}</Badge>

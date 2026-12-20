@@ -164,7 +164,14 @@ export function VaultActionPanel({
         )}
 
         <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-          <span>{tab === "deposit" ? "Amount" : "Shares"}</span>
+          <span className="inline-flex items-center gap-1.5">
+            <span>{tab === "deposit" ? "Amount" : "Shares"}</span>
+            {network === "testnet" && tab === "deposit" && (
+              <span className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+                Testnet XLM SAC
+              </span>
+            )}
+          </span>
           <span
             title={
               walletAddr

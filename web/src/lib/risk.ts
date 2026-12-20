@@ -47,6 +47,16 @@ export function getTierWeight(riskTier: number): number {
   return 0.65;
 }
 
+export function shortVenueName(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.includes("soroswap") && lower.includes("busdc")) return "Soroswap bUSDC";
+  if (lower.includes("soroswap") && lower.includes("usdc")) return "Soroswap USDC";
+  if (lower.includes("blend")) return "Blend V2";
+  if (lower.includes("defindex")) return "DeFindex";
+  if (lower.includes("aquarius")) return "Aquarius";
+  return name.replace(/\b(Pool|LP|Vault)\b/gi, "").trim().split(/\s+/).slice(0, 2).join(" ");
+}
+
 export function evaluateVenueRisk(v: VenueRiskInput): RiskEvaluation {
   const utilPct = v.utilizationBps / 100;
   const maxUtilPct = v.maxUtilBps / 100;

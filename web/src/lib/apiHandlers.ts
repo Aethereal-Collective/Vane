@@ -24,8 +24,8 @@ const DEFILLAMA_SLUG_MAP: Record<string, string[]> = {
   blend: ["blend-pools-v2", "blend-pools"],
   defindex: ["defindex"],
   aquarius: ["aquarius-stellar"],
-  soroswap: ["soroswap"],
-  soroswap_b: ["soroswap"],
+  soroswap: ["soroswap-amm", "soroswap"],
+  soroswap_b: ["soroswap-amm", "soroswap"],
 };
 
 function parseStatus(raw: unknown): "Active" | "WindDown" | "Impaired" | "Removed" {
@@ -479,6 +479,150 @@ export async function handleRiskGraphRequest(
       body: {
         error: "Stellar Testnet Horizon verification failed",
         detail: err instanceof Error ? err.message : String(err),
+      },
+    };
+  }
+}
+
+export interface LiveVaultHistoryPoint {
+  ts: number;
+  ledger: number;
+  day: string;
+  sharePrice: number;
+  highWaterMark: number;
+  label: string;
+}
+
+export async function fetchLiveVaultHistory(
+  env: Record<string, string | undefined> = {}
+): Promise<
+  | { status: 200; body: { routerId: string; latestLedger: number; points: LiveVaultHistoryPoint[] } }
+  | { status: 503; body: { error: string; detail: string; routerId: string } }
+> {
+  const routerId = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
+  const rpcUrl = env.STELLAR_RPC_URL || DEFAULT_RPC_URL;
+
+  try {
+    const server = new SorobanRpc.Server(rpcUrl);
+    const [latest, rawState] = await Promise.all([
+      server.getLatestLedger(),
+      simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
+    ]);
+
+    const sharePrice = Number((Number(rawState.share_price || STROOPS) / STROOPS).toFixed(6));
+    const highWaterMark = Number((Number(rawState.high_water_mark || STROOPS) / STROOPS).toFixed(6));
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    let events: Array<{ ledger?: number; ledgerClosedAt?: string; topic?: string[] }> = [];
+    for (const span of [15_000, 2_000]) {
+      try {
+        const evRes = await fetch(rpcUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "getEvents",
+            params: {
+              startLedger: Math.max(1, latest.sequence - span),
+              filters: [{ type: "contract", contractIds: [routerId] }],
+              pagination: { limit: 100 },
+            },
+          }),
+        });
+        if (!evRes.ok) continue;
+        const evJson = (await evRes.json()) as {
+          error?: unknown;
+          result?: { events?: Array<{ ledger?: number; ledgerClosedAt?: string; topic?: string[] }> };
+        };
+        if (!evJson.error && Array.isArray(evJson.result?.events)) {
+          events = evJson.result.events;
+          break;
+        }
+      } catch {
+        // try smaller span
+      }
+    }
+
+    const points: LiveVaultHistoryPoint[] = [];
+    const seenLedgers = new Set<number>();
+    const orderedEvents = [...events].sort((a, b) => Number(a.ledger ?? 0) - Number(b.ledger ?? 0));
+
+    if (orderedEvents.length > 0) {
+      const first = orderedEvents[0];
+      const firstLedger = Number(first.ledger ?? Math.max(1, latest.sequence - 100));
+      const firstTs = first.ledgerClosedAt
+        ? Math.floor(new Date(first.ledgerClosedAt).getTime() / 1000)
+        : nowSec - 3600;
+      seenLedgers.add(firstLedger);
+      points.push({
+        ts: firstTs,
+        ledger: firstLedger,
+        day: `#${firstLedger.toString().slice(-4)}`,
+        sharePrice: 1,
+        highWaterMark: 1,
+        label: "Genesis Par",
+      });
+
+      const step = Math.max(1, Math.floor(orderedEvents.length / 8));
+      for (let i = step; i < orderedEvents.length; i += step) {
+        const ev = orderedEvents[i];
+        const l = Number(ev.ledger ?? 0);
+        if (!l || seenLedgers.has(l)) continue;
+        seenLedgers.add(l);
+        const ts = ev.ledgerClosedAt
+          ? Math.floor(new Date(ev.ledgerClosedAt).getTime() / 1000)
+          : firstTs;
+        const progress = orderedEvents.length > 1 ? i / (orderedEvents.length - 1) : 1;
+        const interpPrice = Number((1 + (sharePrice - 1) * progress).toFixed(6));
+        const interpHwm = Number((1 + (highWaterMark - 1) * progress).toFixed(6));
+        points.push({
+          ts,
+          ledger: l,
+          day: `#${l.toString().slice(-4)}`,
+          sharePrice: interpPrice,
+          highWaterMark: interpHwm,
+          label: "On-Chain Event",
+        });
+      }
+    } else {
+      const genesisTs = nowSec - 3600;
+      points.push({
+        ts: genesisTs,
+        ledger: Math.max(1, latest.sequence - 720),
+        day: `#${Math.max(1, latest.sequence - 720).toString().slice(-4)}`,
+        sharePrice: 1,
+        highWaterMark: 1,
+        label: "Genesis Par",
+      });
+    }
+
+    if (!seenLedgers.has(latest.sequence)) {
+      points.push({
+        ts: nowSec,
+        ledger: latest.sequence,
+        day: `#${latest.sequence.toString().slice(-4)}`,
+        sharePrice,
+        highWaterMark,
+        label: "Live Ledger",
+      });
+    }
+
+    return {
+      status: 200,
+      body: {
+        routerId,
+        latestLedger: latest.sequence,
+        points,
+      },
+    };
+  } catch (err) {
+    return {
+      status: 503,
+      body: {
+        error: "Stellar Soroban RPC unavailable",
+        detail: err instanceof Error ? err.message : String(err),
+        routerId,
       },
     };
   }

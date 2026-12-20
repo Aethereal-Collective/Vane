@@ -2,7 +2,11 @@ import path from "node:path";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { fetchLiveOnChainExposure, handleRiskGraphRequest } from "./src/lib/apiHandlers";
+import {
+  fetchLiveOnChainExposure,
+  fetchLiveVaultHistory,
+  handleRiskGraphRequest,
+} from "./src/lib/apiHandlers";
 
 function vaneApiPlugin(env: Record<string, string>): Plugin {
   return {
@@ -12,6 +16,14 @@ function vaneApiPlugin(env: Record<string, string>): Plugin {
         const url = req.url?.split("?")[0];
         if (url === "/api/v1/vault/exposure") {
           const out = await fetchLiveOnChainExposure(env);
+          res.statusCode = out.status;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(out.body, null, 2));
+          return;
+        }
+
+        if (url === "/api/v1/vault/history") {
+          const out = await fetchLiveVaultHistory(env);
           res.statusCode = out.status;
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(out.body, null, 2));

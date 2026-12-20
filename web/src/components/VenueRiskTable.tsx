@@ -47,14 +47,14 @@ export function VenueRiskTable({
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="px-5">Yield Venue</TableHead>
-              <TableHead>Risk Tier</TableHead>
-              <TableHead>{compact ? "APY" : "APY / Adj."}</TableHead>
-              <TableHead>Allocation / Cap</TableHead>
-              {!compact && <TableHead>Utilization</TableHead>}
-              {!compact && <TableHead>Backstop</TableHead>}
-              {!compact && <TableHead>Status</TableHead>}
-              <TableHead className="text-right">Audit</TableHead>
+              <TableHead className="px-3.5">Yield Venue</TableHead>
+              <TableHead className="px-3">Risk Tier</TableHead>
+              <TableHead className="px-3">{compact ? "APY" : "APY / Adj."}</TableHead>
+              <TableHead className="px-3">Allocation / Cap</TableHead>
+              {!compact && <TableHead className="px-3">Utilization</TableHead>}
+              {!compact && <TableHead className="px-3">Backstop</TableHead>}
+              {!compact && <TableHead className="px-3">Status</TableHead>}
+              <TableHead className="px-3.5 text-right">Audit</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -82,12 +82,12 @@ export function VenueRiskTable({
                     onClick={() => setSelectedId(isSelected ? null : venue.id)}
                     className="cursor-pointer"
                   >
-                    <TableCell className="px-5">
-                      <div className="flex items-center gap-2.5">
-                        <ProtocolLogo src={getVenueLogoPath(venue.name)} alt={venue.name} size={22} />
+                    <TableCell className="px-3.5 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <ProtocolLogo src={getVenueLogoPath(venue.name)} alt={venue.name} size={20} />
                         <div>
-                          <div className="font-semibold text-[var(--fg)]">{venue.name}</div>
-                          <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
+                          <div className="text-xs font-semibold text-[var(--fg)]">{venue.name}</div>
+                          <div className="mt-0.5 font-mono text-[11px] text-[var(--muted)]">
                             {venue.protocolTag === "blend"
                               ? "Live Blend V2 CPI"
                               : venue.protocolTag === "defindex"
@@ -105,8 +105,8 @@ export function VenueRiskTable({
                       </div>
                     </TableCell>
 
-                    <TableCell>
-                      <div className="inline-flex items-center gap-2 whitespace-nowrap">
+                    <TableCell className="px-3 py-2.5">
+                      <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                         <Badge variant={badgeVariant}>{risk.tierLabel}</Badge>
                         <span className="font-mono text-xs text-[var(--muted)] tabular-nums">
                           {risk.score}/100
@@ -114,22 +114,22 @@ export function VenueRiskTable({
                       </div>
                     </TableCell>
 
-                    <TableCell className="font-mono tabular-nums whitespace-nowrap">
+                    <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap">
                       <div className="font-semibold text-[var(--positive)]">
                         {formatApy(venue.apyBps)}
                       </div>
-                      <div className="text-xs text-[var(--muted)]">
+                      <div className="text-[11px] text-[var(--muted)]">
                         Adj {formatApy(risk.riskAdjustedApyBps)}
-                        {venue.utilizationBps > 9500 ? " / Kink >95% util" : ""}
+                        {venue.utilizationBps > 9500 ? " / Kink >95%" : ""}
                       </div>
                     </TableCell>
 
-                    <TableCell className="font-mono tabular-nums">
+                    <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums">
                       <div className="font-medium text-[var(--fg)] whitespace-nowrap">
                         {formatUsd(venue.realAssets)}
                       </div>
-                      <div className="mt-1 flex items-center gap-2">
-                        <div className="h-1.5 w-16 overflow-hidden rounded-xs bg-[var(--surface-subtle)]">
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <div className="h-1.5 w-12 overflow-hidden rounded-xs bg-[var(--surface-subtle)]">
                           <div
                             className="h-full bg-[var(--accent)]"
                             style={{
@@ -137,14 +137,14 @@ export function VenueRiskTable({
                             }}
                           />
                         </div>
-                        <span className="text-xs text-[var(--muted)] whitespace-nowrap">
+                        <span className="text-[11px] text-[var(--muted)] whitespace-nowrap">
                           {sharePct.toFixed(1)}% / {capPct.toFixed(0)}%
                         </span>
                       </div>
                     </TableCell>
 
                     {!compact && (
-                      <TableCell className="font-mono tabular-nums">
+                      <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums">
                         <div
                           className={
                             risk.utilizationHealthy
@@ -154,8 +154,8 @@ export function VenueRiskTable({
                         >
                           {utilPct.toFixed(1)}%
                         </div>
-                        <div className="mt-1 flex items-center gap-2">
-                          <div className="h-1.5 w-14 overflow-hidden rounded-xs bg-[var(--surface-subtle)]">
+                        <div className="mt-1 flex items-center gap-1.5">
+                          <div className="h-1.5 w-11 overflow-hidden rounded-xs bg-[var(--surface-subtle)]">
                             <div
                               className="h-full"
                               style={{
@@ -166,7 +166,7 @@ export function VenueRiskTable({
                               }}
                             />
                           </div>
-                          <span className="text-xs text-[var(--muted)] whitespace-nowrap">
+                          <span className="text-[11px] text-[var(--muted)] whitespace-nowrap">
                             Max {maxUtilPct.toFixed(0)}%
                           </span>
                         </div>
@@ -174,13 +174,13 @@ export function VenueRiskTable({
                     )}
 
                     {!compact && (
-                      <TableCell className="font-mono tabular-nums text-[var(--fg)] whitespace-nowrap">
+                      <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums text-[var(--fg)] whitespace-nowrap">
                         {(venue.backstopBps / 100).toFixed(1)}%
                       </TableCell>
                     )}
 
                     {!compact && (
-                      <TableCell>
+                      <TableCell className="px-3 py-2.5">
                         <span
                           className={`inline-flex items-center gap-1.5 font-mono text-xs font-medium whitespace-nowrap ${
                             venue.status === "Active"
@@ -198,7 +198,7 @@ export function VenueRiskTable({
                       </TableCell>
                     )}
 
-                    <TableCell className="text-right">
+                    <TableCell className="px-3.5 py-2.5 text-right">
                       <Button
                         type="button"
                         size="icon"
