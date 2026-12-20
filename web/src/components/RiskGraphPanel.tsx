@@ -54,6 +54,15 @@ export function RiskGraphPanel({
   }, [latestTxHash, txProofInput]);
 
   useEffect(() => {
+    if (
+      venues.length > 0 &&
+      !venues.some((v) => v.protocolTag.toLowerCase() === selectedTag.toLowerCase())
+    ) {
+      setSelectedTag(venues[0].protocolTag);
+    }
+  }, [venues, selectedTag]);
+
+  useEffect(() => {
     void fetchProtocol30Status("testnet").then(setP30Status);
   }, []);
 
@@ -119,8 +128,8 @@ export function RiskGraphPanel({
 
   return (
     <div className="space-y-6">
-      {/* 10-Protocol Grade Selector Grid */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+      {/* Live Protocol Grade Selector Grid */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
         {venues.map((v) => {
           const p = getRiskProfile(v.protocolTag, {
             protocolTag: v.protocolTag,
@@ -183,13 +192,16 @@ export function RiskGraphPanel({
               Grade {profile.grade}
             </Badge>
             <Badge variant="outline" className="font-mono text-xs">
-              {profile.protocolTag === "blend"
-                ? "Live Blend V2 CPI"
-                : profile.protocolTag === "defindex"
-                  ? "Live DeFindex CPI"
-                  : profile.protocolTag === "aquarius"
-                    ? "Live Aquarius CPI"
-                    : "Live Soroswap CPI"}
+              {(() => {
+                const tagMap: Record<string, string> = {
+                  blend: "Blend V2",
+                  defindex: "DeFindex",
+                  aquarius: "Aquarius",
+                  soroswap: "Soroswap",
+                  soroswap_b: "Soroswap",
+                };
+                return `Live ${tagMap[profile.protocolTag] ?? "Soroban"} CPI`;
+              })()}
             </Badge>
           </div>
         </CardHeader>
@@ -272,7 +284,7 @@ export function RiskGraphPanel({
                 On-Chain Accounting
               </div>
               <p className="mt-1 text-xs text-[var(--fg-body)]">
-                {vault ? `${vault.adapterCount} live CPI adapters` : "5 live CPI adapters"} with hard caps, rolling price anchor, and async redemption queue.
+                {vault ? `${vault.adapterCount} live CPI adapters` : "Live CPI adapters"} with hard caps, rolling price anchor, and async redemption queue.
               </p>
             </div>
 

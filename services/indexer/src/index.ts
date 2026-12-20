@@ -35,7 +35,7 @@ const CORS_HEADERS = {
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
 async function simulateRead<T>(
-  server: SorobanRpc.Server,
+  rpcUrl: string,
   passphrase: string,
   contractId: string,
   method: string
@@ -46,11 +46,26 @@ async function simulateRead<T>(
     .addOperation(contract.call(method))
     .setTimeout(30)
     .build();
-  const sim = await server.simulateTransaction(tx);
-  if (SorobanRpc.Api.isSimulationError(sim) || !sim.result) {
-    return null;
-  }
-  return scValToNative(sim.result.retval) as T;
+
+  const res = await fetch(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: { transaction: tx.toXDR() },
+    }),
+  });
+  if (!res.ok) return null;
+  const json = (await res.json()) as {
+    error?: unknown;
+    result?: { error?: string; results?: Array<{ xdr?: string }> };
+  };
+  if (json.error || json.result?.error) return null;
+  const retvalXdr = json.result?.results?.[0]?.xdr;
+  if (!retvalXdr) return null;
+  return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
 }
 
 export function computeWeightedApyBps(
@@ -82,7 +97,7 @@ export async function runIndexerSnapshot(env: IndexerEnv, store: SnapshotStore):
   const server = new SorobanRpc.Server(env.STELLAR_RPC_URL);
   const latest = await server.getLatestLedger();
   const raw = await simulateRead<Record<string, unknown>>(
-    server,
+    env.STELLAR_RPC_URL,
     env.STELLAR_NETWORK_PASSPHRASE,
     env.VANE_ROUTER_ID,
     "get_vault_state"
@@ -91,7 +106,7 @@ export async function runIndexerSnapshot(env: IndexerEnv, store: SnapshotStore):
 
   const rawAdapters =
     (await simulateRead<Array<Record<string, unknown>>>(
-      server,
+      env.STELLAR_RPC_URL,
       env.STELLAR_NETWORK_PASSPHRASE,
       env.VANE_ROUTER_ID,
       "get_adapters"
@@ -111,7 +126,7 @@ export async function runIndexerSnapshot(env: IndexerEnv, store: SnapshotStore):
               ? "Removed"
               : "Active";
       const m = await simulateRead<Record<string, unknown>>(
-        server,
+        env.STELLAR_RPC_URL,
         env.STELLAR_NETWORK_PASSPHRASE,
         adapter,
         "metrics"

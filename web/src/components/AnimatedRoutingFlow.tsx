@@ -95,8 +95,12 @@ export function AnimatedRoutingFlow({
             <FlowConnectorSvg hoveredIndex={hoveredIndex} count={routes.length} />
           </div>
 
-          {/* Right: All 10 Yield Venues + Idle Buffer in crisp 2-col grid */}
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:col-span-6">
+          {/* Right: Live Yield Venues + Idle Buffer in adaptive grid */}
+          <div
+            className={`grid grid-cols-1 gap-2 lg:col-span-6 ${
+              routes.length <= 4 ? "" : "sm:grid-cols-2"
+            }`}
+          >
             {routes.map((route) => {
               const isDimmed = hoveredId !== null && hoveredId !== route.id;
 

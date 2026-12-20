@@ -5,6 +5,7 @@ import {
   TransactionBuilder,
   rpc as SorobanRpc,
   scValToNative,
+  xdr,
 } from "@stellar/stellar-sdk";
 import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
@@ -51,7 +52,7 @@ function tierLabelFromNum(tier: number): "TIER A" | "TIER B" | "TIER C" {
 }
 
 async function simulateSorobanRead<T>(
-  server: SorobanRpc.Server,
+  rpcUrl: string,
   contractId: string,
   method: string
 ): Promise<T> {
@@ -65,14 +66,39 @@ async function simulateSorobanRead<T>(
     .setTimeout(30)
     .build();
 
-  const sim = await server.simulateTransaction(tx);
-  if (SorobanRpc.Api.isSimulationError(sim)) {
-    throw new Error(sim.error);
+  // Direct JSON-RPC call + results[0].xdr decode avoids @stellar/stellar-sdk
+  // crashing on Protocol 30 diagnostic events (ScValType 22).
+  const res = await fetch(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: { transaction: tx.toXDR() },
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
   }
-  if (!sim.result) {
+  const json = (await res.json()) as {
+    error?: { message?: string };
+    result?: {
+      error?: string;
+      results?: Array<{ xdr?: string }>;
+    };
+  };
+  if (json.error) {
+    throw new Error(json.error.message || `Soroban RPC error for ${method}`);
+  }
+  if (json.result?.error) {
+    throw new Error(json.result.error);
+  }
+  const retvalXdr = json.result?.results?.[0]?.xdr;
+  if (!retvalXdr) {
     throw new Error(`No simulation result for ${method}`);
   }
-  return scValToNative(sim.result.retval) as T;
+  return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
 }
 
 async function fetchLiveDefiLlamaTvls(): Promise<Record<string, number>> {
@@ -123,7 +149,7 @@ export interface LiveExposurePayload {
   exposures: Array<{
     protocol: string;
     tag: string;
-    executionMode: "live-cpi" | "testnet-sandbox";
+    executionMode: "live-cpi";
     tier: "TIER A" | "TIER B" | "TIER C";
     grade: string;
     status: string;
@@ -151,8 +177,8 @@ export async function fetchLiveOnChainExposure(
     const server = new SorobanRpc.Server(rpcUrl);
     const [latest, rawState, rawAdapters, tvlMap] = await Promise.all([
       server.getLatestLedger(),
-      simulateSorobanRead<Record<string, unknown>>(server, routerId, "get_vault_state"),
-      simulateSorobanRead<Array<Record<string, unknown>>>(server, routerId, "get_adapters"),
+      simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
+      simulateSorobanRead<Array<Record<string, unknown>>>(rpcUrl, routerId, "get_adapters"),
       fetchLiveDefiLlamaTvls(),
     ]);
 
@@ -167,7 +193,7 @@ export async function fetchLiveOnChainExposure(
       rawAdapters.map(async (cfg) => {
         const adapterId = String(cfg.adapter);
         const m = await simulateSorobanRead<Record<string, unknown>>(
-          server,
+          rpcUrl,
           adapterId,
           "metrics"
         );

@@ -59,21 +59,37 @@ export function AllocationMethodology({
   }, [venues, simAmount, vault?.idleBufferBps]);
 
   const tierBuckets = useMemo(() => {
-    let t1 = 0;
-    let t2 = 0;
-    let t3 = 0;
-    for (const v of venues) {
-      if (v.riskTier === 1) t1 += v.realAssets;
-      else if (v.riskTier === 2) t2 += v.realAssets;
-      else t3 += v.realAssets;
+    const defs = [
+      { tier: 1, label: "Tier A Core" },
+      { tier: 2, label: "Tier B RWA & LP" },
+      { tier: 3, label: "Tier C Satellite" },
+    ] as const;
+
+    const list: Array<{ label: string; pct: number; usd: number }> = [];
+    for (const d of defs) {
+      const group = venues.filter((v) => v.riskTier === d.tier);
+      if (group.length === 0) continue;
+      const sum = group.reduce((acc, v) => acc + v.realAssets, 0);
+      list.push({
+        label: d.label,
+        pct: (sum / totalAssets) * 100,
+        usd: sum,
+      });
     }
-    return [
-      { label: "Tier A Core", pct: (t1 / totalAssets) * 100, usd: t1 },
-      { label: "Tier B RWA & LP", pct: (t2 / totalAssets) * 100, usd: t2 },
-      { label: "Tier C Satellite", pct: (t3 / totalAssets) * 100, usd: t3 },
-      { label: "Idle Buffer", pct: (idleAssets / totalAssets) * 100, usd: idleAssets },
-    ];
+    list.push({
+      label: "Idle Buffer",
+      pct: (idleAssets / totalAssets) * 100,
+      usd: idleAssets,
+    });
+    return list;
   }, [venues, totalAssets, idleAssets]);
+
+  const bucketGridCols =
+    tierBuckets.length <= 2
+      ? "sm:grid-cols-2"
+      : tierBuckets.length === 3
+        ? "sm:grid-cols-3"
+        : "sm:grid-cols-4";
 
   return (
     <Card className="overflow-hidden">
@@ -167,8 +183,10 @@ export function AllocationMethodology({
           </div>
         )}
 
-        {/* 4-Item Risk Budget Summary Strip */}
-        <div className="grid grid-cols-2 divide-y divide-[var(--border)] border-b border-[var(--border)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        {/* Dynamic Risk Budget Summary Strip */}
+        <div
+          className={`grid grid-cols-2 divide-y divide-[var(--border)] border-b border-[var(--border)] ${bucketGridCols} sm:divide-x sm:divide-y-0`}
+        >
           {tierBuckets.map((b) => (
             <div key={b.label} className="px-4 py-3">
               <div className="text-[11px] text-[var(--muted)]">{b.label}</div>
@@ -199,7 +217,14 @@ export function AllocationMethodology({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {waterFill.ordered.map((entry) => {
+              {waterFill.ordered.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="px-4 py-6 text-center font-mono text-xs text-[var(--muted)]">
+                    Syncing live Stellar adapters...
+                  </TableCell>
+                </TableRow>
+              ) : (
+                waterFill.ordered.map((entry) => {
                 const v = entry.venue;
                 const risk = evaluateVenueRisk(v);
                 const livePct = (v.realAssets / totalAssets) * 100;
@@ -283,7 +308,8 @@ export function AllocationMethodology({
                     </TableCell>
                   </TableRow>
                 );
-              })}
+              })
+              )}
             </TableBody>
           </Table>
           <ScrollBar orientation="horizontal" />

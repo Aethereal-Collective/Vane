@@ -42,7 +42,7 @@ async function simulateRead<T>(
   method: string,
   args: xdr.ScVal[] = []
 ): Promise<T> {
-  const server = getServer(network);
+  const rpcUrl = NETWORK_CONFIG[network].rpcUrl;
   const contract = new Contract(contractId);
   const dummyAccount = new Account(DUMMY_SOURCE, "0");
   const tx = new TransactionBuilder(dummyAccount, {
@@ -53,14 +53,39 @@ async function simulateRead<T>(
     .setTimeout(30)
     .build();
 
-  const sim = await server.simulateTransaction(tx);
-  if (SorobanRpc.Api.isSimulationError(sim)) {
-    throw new Error(sim.error);
+  // Direct JSON-RPC call + results[0].xdr decode avoids @stellar/stellar-sdk
+  // crashing on Protocol 30 diagnostic events (ScValType 22).
+  const res = await fetch(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: { transaction: tx.toXDR() },
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
   }
-  if (!sim.result) {
+  const json = (await res.json()) as {
+    error?: { message?: string };
+    result?: {
+      error?: string;
+      results?: Array<{ xdr?: string }>;
+    };
+  };
+  if (json.error) {
+    throw new Error(json.error.message || `Soroban RPC error for ${method}`);
+  }
+  if (json.result?.error) {
+    throw new Error(json.result.error);
+  }
+  const retvalXdr = json.result?.results?.[0]?.xdr;
+  if (!retvalXdr) {
     throw new Error(`No simulation result for ${method}`);
   }
-  return scValToNative(sim.result.retval) as T;
+  return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
 }
 
 function parseAdapterStatus(raw: unknown): "Active" | "WindDown" | "Impaired" | "Removed" {

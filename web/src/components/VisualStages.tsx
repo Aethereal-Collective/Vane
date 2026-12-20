@@ -36,7 +36,10 @@ export function HeroRoutingWorkbench({
   blendedApyBps,
 }: HeroRoutingWorkbenchProps) {
   const total = vault?.totalAssets || 1;
-  const idlePct = vault && vault.totalAssets > 0 ? (vault.idleAssets / vault.totalAssets) * 100 : 10;
+  const idlePct =
+    vault && vault.totalAssets > 0
+      ? (vault.idleAssets / vault.totalAssets) * 100
+      : (vault?.idleBufferBps ?? 0) / 100;
 
   return (
     <div>
@@ -77,7 +80,7 @@ export function HeroRoutingWorkbench({
               <span className="text-[var(--muted)]">Idle Buffer </span>
               <span className="font-semibold text-[var(--fg)]">
                 {vault ? formatUsd(vault.idleAssets) : "$0.00"} (
-                {vault ? ((vault.idleAssets / total) * 100).toFixed(1) : "10.0"}%)
+                {vault ? ((vault.idleAssets / total) * 100).toFixed(1) : "0.0"}%)
               </span>
             </div>
             <div>
@@ -89,7 +92,7 @@ export function HeroRoutingWorkbench({
           </div>
         </div>
 
-        {/* Dense 2-Column Grid of All 10 Live Venues */}
+        {/* Responsive Grid of Live Venues */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {venues.map((v) => {
             const pct = (v.realAssets / total) * 100;
@@ -152,19 +155,25 @@ export function HeroRoutingWorkbench({
   );
 }
 
-const APY_DATA = [
-  { name: "DeFindex", apy: 5.8, accent: false },
-  { name: "Blend V2", apy: 7.2, accent: true },
-  { name: "Soroswap bUSDC", apy: 7.4, accent: true },
-  { name: "Aquarius", apy: 7.8, accent: true },
-  { name: "Soroswap USDC", apy: 8.1, accent: true },
-];
+export function ApySpreadChart({ venues = [] }: { venues?: VenueRiskInput[] }) {
+  const data = venues.map((v) => ({
+    name: v.name.split(" ")[0],
+    apy: Number((v.apyBps / 100).toFixed(2)),
+    accent: v.status === "Active",
+  }));
 
-export function ApySpreadChart() {
+  if (data.length === 0) {
+    return (
+      <div className="flex h-[175px] w-full items-center justify-center font-mono text-xs text-[var(--muted)]">
+        Syncing live venue APYs...
+      </div>
+    );
+  }
+
   return (
     <div className="h-[175px] w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={APY_DATA} margin={{ top: 14, right: 12, left: -18, bottom: 0 }}>
+        <BarChart data={data} margin={{ top: 14, right: 12, left: -18, bottom: 0 }}>
           <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
           <XAxis
             dataKey="name"
@@ -174,7 +183,7 @@ export function ApySpreadChart() {
           />
           <YAxis
             unit="%"
-            domain={[0, 12]}
+            domain={[0, "auto"]}
             tick={{ fill: "var(--muted)", fontSize: 11, fontFamily: "JetBrains Mono" }}
             axisLine={false}
             tickLine={false}
@@ -196,7 +205,7 @@ export function ApySpreadChart() {
             formatter={(val) => [`${Number(val ?? 0).toFixed(2)}%`, "Supply APY"]}
           />
           <Bar dataKey="apy" radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false}>
-            {APY_DATA.map((entry) => (
+            {data.map((entry) => (
               <Cell
                 key={entry.name}
                 fill={entry.accent ? "var(--accent)" : "var(--border-strong)"}
@@ -209,57 +218,77 @@ export function ApySpreadChart() {
   );
 }
 
-const UTIL_ROWS = [
-  { name: "DeFindex XLM Vault", util: 45.0, cap: 90 },
-  { name: "Soroswap XLM/USDC", util: 52.0, cap: 90 },
-  { name: "Aquarius Stableswap", util: 55.0, cap: 85 },
-  { name: "Soroswap XLM/bUSDC", util: 58.0, cap: 85 },
-];
+export function UtilizationCeilingMonitor({ venues = [] }: { venues?: VenueRiskInput[] }) {
+  if (venues.length === 0) {
+    return (
+      <div className="py-4 font-mono text-xs text-[var(--muted)]">
+        Syncing live utilization telemetry...
+      </div>
+    );
+  }
 
-export function UtilizationCeilingMonitor() {
   return (
     <div className="space-y-3 py-1">
-      {UTIL_ROWS.map((row) => (
-        <div key={row.name}>
-          <div className="flex items-center justify-between font-mono text-xs">
-            <span className="font-medium text-[var(--fg)]">{row.name}</span>
-            <span className="text-[var(--muted)] tabular-nums">
-              <span className="text-[var(--accent)] font-semibold">
-                {row.util.toFixed(1)}%
-              </span>{" "}
-              / {row.cap}% cap
-            </span>
+      {venues.map((v) => {
+        const util = v.utilizationBps / 100;
+        const cap = v.maxUtilBps / 100;
+        return (
+          <div key={v.id}>
+            <div className="flex items-center justify-between font-mono text-xs">
+              <span className="font-medium text-[var(--fg)]">{v.name}</span>
+              <span className="text-[var(--muted)] tabular-nums">
+                <span
+                  className={`font-semibold ${
+                    util > cap ? "text-[var(--danger)]" : "text-[var(--accent)]"
+                  }`}
+                >
+                  {util.toFixed(1)}%
+                </span>{" "}
+                / {cap.toFixed(0)}% cap
+              </span>
+            </div>
+            <div className="relative mt-1.5 h-2.5 w-full overflow-hidden rounded-xs bg-[var(--surface-subtle)]">
+              <div
+                className="h-full"
+                style={{
+                  width: `${Math.min(100, util)}%`,
+                  backgroundColor: util > cap ? "var(--danger)" : "var(--accent)",
+                }}
+              />
+              <div
+                className="absolute top-0 bottom-0 w-0.5 bg-[var(--warning)]"
+                style={{ left: `${Math.min(100, cap)}%` }}
+                title={`On-chain ceiling ${cap.toFixed(0)}%`}
+              />
+            </div>
           </div>
-          <div className="relative mt-1.5 h-2.5 w-full overflow-hidden rounded-xs bg-[var(--surface-subtle)]">
-            <div
-              className="h-full bg-[var(--accent)]"
-              style={{ width: `${row.util}%` }}
-            />
-            <div
-              className="absolute top-0 bottom-0 w-0.5 bg-[var(--warning)]"
-              style={{ left: `${row.cap}%` }}
-              title={`On-chain ceiling ${row.cap}%`}
-            />
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
-const FEE_DRAG_DATA = [
-  { month: "M1", hwm: 1006, flat: 1004 },
-  { month: "M3", hwm: 1018, flat: 1011 },
-  { month: "M6", hwm: 1034, flat: 1020 },
-  { month: "M9", hwm: 1051, flat: 1031 },
-  { month: "M12", hwm: 1068, flat: 1043 },
-];
+export function FeeDragAreaChart({
+  blendedApyBps = 650,
+  performanceFeeBps = 1000,
+}: {
+  blendedApyBps?: number;
+  performanceFeeBps?: number;
+}) {
+  const grossRate = blendedApyBps / 10_000;
+  const hwmFee = performanceFeeBps / 10_000;
+  const months = [1, 3, 6, 9, 12];
+  const data = months.map((m) => {
+    const t = m / 12;
+    const hwm = Math.round(1000 * (1 + grossRate * (1 - hwmFee) * t));
+    const flat = Math.round(1000 * (1 + grossRate * (1 - hwmFee) * t - 0.02 * t));
+    return { month: `M${m}`, hwm, flat };
+  });
 
-export function FeeDragAreaChart() {
   return (
     <div className="h-[175px] w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={FEE_DRAG_DATA} margin={{ top: 14, right: 12, left: -10, bottom: 0 }}>
+        <AreaChart data={data} margin={{ top: 14, right: 12, left: -10, bottom: 0 }}>
           <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
           <XAxis
             dataKey="month"
@@ -268,7 +297,7 @@ export function FeeDragAreaChart() {
             tickLine={false}
           />
           <YAxis
-            domain={[1000, 1080]}
+            domain={[1000, "auto"]}
             tickFormatter={(v: number) => `$${v}`}
             tick={{ fill: "var(--muted)", fontSize: 11, fontFamily: "JetBrains Mono" }}
             axisLine={false}
@@ -434,28 +463,56 @@ export function InteractiveSecurityPipeline() {
 }
 
 export function StrategyAllocationChart({
-  variant,
+  venues = [],
+  vault = null,
 }: {
-  variant: "conservative" | "balanced" | "treasury";
+  venues?: VenueRiskInput[];
+  vault?: LiveVaultState | null;
+  variant?: "conservative" | "balanced" | "treasury";
 }) {
-  const rows =
-    variant === "conservative"
+  const total = vault && vault.totalAssets > 0 ? vault.totalAssets : 1;
+  const active = venues.filter((v) => v.status === "Active" && v.realAssets > 0);
+  const t1 = active.filter((v) => v.riskTier === 1);
+  const t2 = active.filter((v) => v.riskTier !== 1);
+
+  const sumAssets = (list: VenueRiskInput[]) =>
+    list.reduce((acc, v) => acc + v.realAssets, 0);
+  const weightedApy = (list: VenueRiskInput[]) => {
+    const s = sumAssets(list);
+    if (s <= 0) return "0.00%";
+    const bps = list.reduce((acc, v) => acc + v.apyBps * v.realAssets, 0) / s;
+    return `${(bps / 100).toFixed(2)}%`;
+  };
+
+  const t1Assets = sumAssets(t1);
+  const t2Assets = sumAssets(t2);
+  const idleAssets = vault?.idleAssets ?? 0;
+
+  const rows = [
+    ...(t1.length > 0
       ? [
-          { name: "DeFindex + Blend V2", pct: 60, apy: "6.40%" },
-          { name: "Soroswap XLM/USDC", pct: 30, apy: "8.10%" },
-          { name: "Idle Buffer", pct: 10, apy: "Instant" },
+          {
+            name: t1.map((v) => v.name.split(" ")[0]).join(" + "),
+            pct: Math.round((t1Assets / total) * 100),
+            apy: weightedApy(t1),
+          },
         ]
-      : variant === "balanced"
-        ? [
-            { name: "DeFindex + Blend V2", pct: 40, apy: "6.40%" },
-            { name: "Soroswap XLM/USDC + bUSDC", pct: 35, apy: "7.80%" },
-            { name: "Aquarius + Idle Buffer", pct: 25, apy: "7.80%" },
-          ]
-        : [
-            { name: "DeFindex Liquid Vault", pct: 45, apy: "5.80%" },
-            { name: "Soroswap + Aquarius", pct: 40, apy: "7.90%" },
-            { name: "Idle Buffer", pct: 15, apy: "Instant" },
-          ];
+      : []),
+    ...(t2.length > 0
+      ? [
+          {
+            name: t2.map((v) => v.name.split(" ")[0]).join(" + "),
+            pct: Math.round((t2Assets / total) * 100),
+            apy: weightedApy(t2),
+          },
+        ]
+      : []),
+    {
+      name: "Idle Buffer",
+      pct: Math.round((idleAssets / total) * 100),
+      apy: "Instant",
+    },
+  ];
 
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">

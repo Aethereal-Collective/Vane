@@ -19,7 +19,11 @@ import {
   shortAddr,
   type VenueRiskInput,
 } from "../lib/risk";
-import { RISK_GRAPH_PROFILES, type LetterGrade } from "../lib/riskGraph";
+import {
+  RISK_GRAPH_PROFILES,
+  getRiskProfile,
+  type LetterGrade,
+} from "../lib/riskGraph";
 import type { LiveVaultState } from "../lib/stellar";
 import type { LegalDocId } from "./LegalPortal";
 import { PROTOCOL_LOGOS, ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
@@ -61,7 +65,7 @@ const CHAPTERS: ChapterMeta[] = [
     id: "overview",
     group: "Core Protocol",
     title: "Architecture Overview",
-    summary: "Single-asset USDC routing across 10 Soroban adapters on Protocol 30.",
+    summary: "Single-asset USDC routing across curated Soroban adapters on Protocol 30.",
   },
   {
     id: "water-filling",
@@ -73,7 +77,7 @@ const CHAPTERS: ChapterMeta[] = [
     id: "risk-graph",
     group: "Core Protocol",
     title: "Risk Graph (A-F)",
-    summary: "Five-layer dependency scoring and contagion mapping across all 10 venues.",
+    summary: "Five-layer dependency scoring and contagion mapping across active venues.",
   },
   {
     id: "tiering",
@@ -85,7 +89,7 @@ const CHAPTERS: ChapterMeta[] = [
     id: "protocol-selection",
     group: "Core Protocol",
     title: "Protocol Selection Analysis",
-    summary: "5-gate onboarding framework and full 10-protocol due-diligence rationale.",
+    summary: "5-gate onboarding framework and active protocol due-diligence rationale.",
   },
   {
     id: "security",
@@ -355,8 +359,14 @@ const riskGraph = await paid.json();`;
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                     {[
                       { step: "01. Deposit", detail: "User deposits USDC into VaneRouter and receives virtual-offset vault shares." },
-                      { step: "02. Buffer", detail: "10% remains liquid in the Idle Buffer for instant 1-ledger redemptions." },
-                      { step: "03. Route", detail: "90% pours through the Supply Queue via Marginal Risk-Adjusted APY." },
+                      {
+                        step: "02. Buffer",
+                        detail: `${vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "Target share"} remains liquid in the Idle Buffer for instant 1-ledger redemptions.`,
+                      },
+                      {
+                        step: "03. Route",
+                        detail: `${vault ? `${(100 - vault.idleBufferBps / 100).toFixed(0)}%` : "Remaining capital"} pours through the Supply Queue via Marginal Risk-Adjusted APY.`,
+                      },
                       { step: "04. Guard", detail: "Rolling Price Anchor (+/-5%) and isolated adapters protect principal." },
                     ].map((node) => (
                       <div
@@ -424,9 +434,9 @@ const riskGraph = await paid.json();`;
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     {[
-                      { tier: "Tier A (Core)", weight: "1.00x", cap: "15% to 25% cap", desc: "Over-collateralized lending and fiat stablecoin pools." },
-                      { tier: "Tier B (RWA & LP)", weight: "0.85x", cap: "12% cap", desc: "Tokenized T-Bill RWA vaults and governed stable AMMs." },
-                      { tier: "Tier C (Satellite)", weight: "0.65x", cap: "5% to 6% cap", desc: "Perpetual counterparty and orderbook market-making vaults." },
+                      { tier: "Tier A (Core)", weight: "1.00x", cap: "On-chain per-venue cap", desc: "Over-collateralized lending and blue-chip liquidity pools." },
+                      { tier: "Tier B (RWA & LP)", weight: "0.85x", cap: "On-chain per-venue cap", desc: "Tokenized T-Bill RWA vaults and governed stable AMMs." },
+                      { tier: "Tier C (Satellite)", weight: "0.65x", cap: "On-chain per-venue cap", desc: "Perpetual counterparty and orderbook market-making vaults." },
                     ].map((t) => (
                       <div key={t.tier} className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3.5">
                         <div className="flex items-center justify-between font-mono text-xs">
@@ -523,7 +533,7 @@ const riskGraph = await paid.json();`;
 
               <Card className="overflow-hidden">
                 <CardHeader className="border-b border-[var(--border)] pb-4">
-                  <CardTitle className="text-base">Complete 10-Protocol Risk Grade Matrix</CardTitle>
+                  <CardTitle className="text-base">Active Protocol Risk Grade Matrix</CardTitle>
                 </CardHeader>
                 <ScrollArea className="w-full">
                   <Table>
@@ -536,7 +546,21 @@ const riskGraph = await paid.json();`;
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {Object.values(RISK_GRAPH_PROFILES).map((p) => (
+                      {(venues.length > 0
+                        ? venues.map((v) =>
+                            getRiskProfile(v.protocolTag, {
+                              protocolTag: v.protocolTag,
+                              name: v.name,
+                              riskTier: v.riskTier,
+                              utilizationBps: v.utilizationBps,
+                              maxUtilBps: v.maxUtilBps,
+                              backstopBps: v.backstopBps,
+                              maxAllocationBps: v.maxAllocationBps,
+                              status: v.status,
+                            })
+                          )
+                        : Object.values(RISK_GRAPH_PROFILES)
+                      ).map((p) => (
                         <TableRow key={p.protocolTag}>
                           <TableCell className="px-4">
                             <div className="flex items-center gap-2 whitespace-nowrap">
@@ -677,15 +701,15 @@ const riskGraph = await paid.json();`;
                 <CardContent className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
                     <div className="font-mono text-xs font-semibold text-[var(--positive)]">
-                      Instant Sync Exit (&lt;= 10% Buffer)
+                      Instant Sync Exit (&lt;= {vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "Idle"} Buffer)
                     </div>
                     <p className="mt-2 text-xs leading-relaxed text-[var(--fg-body)]">
-                      Calling withdraw(user, shares) checks available liquid USDC in the 10% Idle Buffer. If sufficient, shares burn and USDC transfers atomically in the same Stellar ledger.
+                      Calling withdraw(user, shares) checks available liquid USDC in the {vault ? `${(vault.idleBufferBps / 100).toFixed(0)}% ` : ""}Idle Buffer. If sufficient, shares burn and USDC transfers atomically in the same Stellar ledger.
                     </p>
                   </div>
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
                     <div className="font-mono text-xs font-semibold text-[var(--accent)]">
-                      Async Queue (&gt; 10% Buffer)
+                      Async Queue (&gt; {vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "Idle"} Buffer)
                     </div>
                     <p className="mt-2 text-xs leading-relaxed text-[var(--fg-body)]">
                       Larger exits lock shares via request_redeem(user, shares). The router unwinds adapters in Withdraw Queue order and settles USDC cleanly via fulfill_redeem(user).
@@ -1130,7 +1154,7 @@ const riskGraph = await paid.json();`;
               <Card>
                 <CardHeader className="border-b border-[var(--border)]">
                   <CardTitle className="text-base">
-                    Due-Diligence Rationale Across All 10 Stellar Venues
+                    Active Venue Due-Diligence Rationale
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
@@ -1144,65 +1168,55 @@ const riskGraph = await paid.json();`;
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {[
-                        {
-                          tag: "blend",
-                          name: "Blend FixedV2",
-                          tier: "Tier 1",
-                          cap: "25%",
-                          reason: "Isolated lending pools backed by a live BLND backstop module and Reflector feeds; auto-isolated to WindDown if utilization >90%.",
-                        },
-                        {
-                          tag: "defindex",
-                          name: "DeFindex XLM Vault",
-                          tier: "Tier 1",
-                          cap: "40%",
-                          reason: "Automated PaltaLabs Soroban vault with liquid reserve shares and instant single-sided redemptions.",
-                        },
-                        {
-                          tag: "soroswap",
-                          name: "Soroswap XLM/USDC LP",
-                          tier: "Tier 1",
-                          cap: "30%",
-                          reason: "Deepest Stellar AMM pair (XLM / Circle USDC) with constant-product swap fees and instant LP exit.",
-                        },
-                        {
-                          tag: "soroswap_b",
-                          name: "Soroswap XLM/bUSDC LP",
-                          tier: "Tier 2",
-                          cap: "20%",
-                          reason: "Secondary Stellar AMM pair (XLM / Blend USDC); capped at 20% to bound pool skew and divergence risk.",
-                        },
-                        {
-                          tag: "aquarius",
-                          name: "Aquarius Stableswap LP",
-                          tier: "Tier 2",
-                          cap: "15%",
-                          reason: "Low-slippage Stellar stableswap pool with single-coin exit; capped at 15% to match pool depth.",
-                        },
-                      ].map((p) => (
-                        <TableRow key={p.tag}>
-                          <TableCell className="whitespace-nowrap font-medium text-[var(--fg)]">
-                            <div className="flex items-center gap-2">
-                              <ProtocolLogo
-                                src={getVenueLogoPath(p.tag)}
-                                alt={p.name}
-                                size={20}
-                              />
-                              <span>{p.name}</span>
-                            </div>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap font-mono text-xs">
-                            {p.tier}
-                          </TableCell>
-                          <TableCell className="text-right font-mono text-xs text-[var(--accent)]">
-                            {p.cap}
-                          </TableCell>
-                          <TableCell className="text-xs leading-relaxed text-[var(--fg-body)]">
-                            {p.reason}
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {(() => {
+                        const RATIONALE_BY_TAG: Record<string, string> = {
+                          blend: "Isolated lending pools backed by a live BLND backstop module and Reflector feeds; auto-isolated to WindDown if utilization >90%.",
+                          defindex: "Automated PaltaLabs Soroban vault with liquid reserve shares and instant single-sided redemptions.",
+                          soroswap: "Deepest Stellar AMM pair (XLM / Circle USDC) with constant-product swap fees and instant LP exit.",
+                          soroswap_b: "Secondary Stellar AMM pair (XLM / Blend USDC); capped to bound pool skew and divergence risk.",
+                          aquarius: "Low-slippage Stellar stableswap pool with single-coin exit; capped to match pool depth.",
+                        };
+                        if (venues.length === 0) {
+                          return (
+                            <TableRow>
+                              <TableCell colSpan={4} className="px-4 py-6 text-center font-mono text-xs text-[var(--muted)]">
+                                Syncing live Stellar adapters...
+                              </TableCell>
+                            </TableRow>
+                          );
+                        }
+                        return venues.map((v) => {
+                          const profile = getRiskProfile(v.protocolTag);
+                          const reason =
+                            RATIONALE_BY_TAG[v.protocolTag.toLowerCase()] ??
+                            `${profile.stack.map((s) => `${s.layer}: ${s.entity}`).join(" · ")}.`;
+                          return (
+                            <TableRow key={v.id}>
+                              <TableCell className="whitespace-nowrap font-medium text-[var(--fg)]">
+                                <div className="flex items-center gap-2">
+                                  <ProtocolLogo
+                                    src={getVenueLogoPath(v.name)}
+                                    alt={v.name}
+                                    size={20}
+                                  />
+                                  <span>{v.name}</span>
+                                </div>
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap font-mono text-xs">
+                                Tier {v.riskTier}
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-xs text-[var(--accent)]">
+                                {v.status === "Active"
+                                  ? `${(v.maxAllocationBps / 100).toFixed(0)}%`
+                                  : v.status}
+                              </TableCell>
+                              <TableCell className="text-xs leading-relaxed text-[var(--fg-body)]">
+                                {reason}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        });
+                      })()}
                     </TableBody>
                   </Table>
                 </CardContent>

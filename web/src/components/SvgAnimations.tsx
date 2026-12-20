@@ -4,20 +4,39 @@ import { PROTOCOL_LOGOS, ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 
 export type SecurityScenario = "normal" | "overcap" | "impaired" | "shock";
 
-const TIER_RAILS = [
-  { tier: 1 as const, y: 52,  title: "Tier A · Core",      sub: "15-25% cap", color: "#E4F222", dur: "2.1s", delay: "-0.2s" },
-  { tier: 2 as const, y: 130, title: "Tier B · RWA & LP",  sub: "12% cap",    color: "#2DD4BF", dur: "2.4s", delay: "-0.9s" },
-  { tier: 3 as const, y: 208, title: "Tier C · Satellite", sub: "5-6% cap",   color: "#F59E0B", dur: "2.6s", delay: "-1.5s" },
-] as const;
+const TIER_META: Record<1 | 2 | 3, { title: string; color: string; dur: string; delay: string }> = {
+  1: { title: "Tier A · Core", color: "#E4F222", dur: "2.1s", delay: "-0.2s" },
+  2: { title: "Tier B · RWA & LP", color: "#2DD4BF", dur: "2.4s", delay: "-0.9s" },
+  3: { title: "Tier C · Satellite", color: "#F59E0B", dur: "2.6s", delay: "-1.5s" },
+};
 
-function buildHeroCurvePath(targetY: number): string {
-  return `M 294 130 C 354 130, 364 ${targetY}, 420 ${targetY}`;
+function buildBranchCurvePath(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number
+): string {
+  const c1x = Math.round(startX + (endX - startX) * 0.45);
+  const c2x = Math.round(startX + (endX - startX) * 0.55);
+  return `M ${startX} ${startY} C ${c1x} ${startY}, ${c2x} ${endY}, ${endX} ${endY}`;
+}
+
+function getVenueAccentColor(v: VenueRiskInput): string {
+  if (v.status === "Impaired") return "#EF4444";
+  if (v.status !== "Active") return "#F59E0B";
+  if (v.riskTier === 1) return "#E4F222";
+  if (v.riskTier === 2) return "#2DD4BF";
+  return "#F59E0B";
+}
+
+function truncateLabel(text: string, maxLen = 22): string {
+  return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
 }
 
 export function HeroCircuitSvg({
   venues = [],
   totalAssets = 1,
-  idlePct = 10,
+  idlePct = 0,
 }: {
   venues?: VenueRiskInput[];
   totalAssets?: number;
@@ -26,6 +45,8 @@ export function HeroCircuitSvg({
   const uid = useId().replace(/:/g, "");
   const [selectedTier, setSelectedTier] = useState<1 | 2 | 3 | null>(null);
   const [hoveredTier, setHoveredTier] = useState<1 | 2 | 3 | null>(null);
+  const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
+  const [hoveredVenueId, setHoveredVenueId] = useState<string | null>(null);
 
   const dropId = `${uid}-drop`;
   const bevelId = `${uid}-bevel`;
@@ -36,35 +57,148 @@ export function HeroCircuitSvg({
   const voltCometId = `${uid}-comet-volt`;
   const blueCometId = `${uid}-comet-blue`;
   const usdcClipId = `${uid}-usdc-clip`;
-  const ingressPath = "M 110 130 L 200 130";
 
-  const activeTier = hoveredTier ?? selectedTier;
+  const denom = totalAssets > 0 ? totalAssets : 1;
 
-  const tierStats = useMemo(() => {
-    const denom = totalAssets > 0 ? totalAssets : 1;
-    return TIER_RAILS.map((rail) => {
-      const group = venues.filter((v) => v.riskTier === rail.tier);
-      const sumAssets = group.reduce((acc, v) => acc + v.realAssets, 0);
-      const pct = (sumAssets / denom) * 100;
-      const weightedApy =
-        sumAssets > 0
-          ? group.reduce((acc, v) => acc + v.apyBps * v.realAssets, 0) / sumAssets
-          : group.length > 0
-            ? group.reduce((acc, v) => acc + v.apyBps, 0) / group.length
-            : 0;
-      return {
-        ...rail,
-        count: group.length,
-        pct,
-        apyPct: weightedApy / 100,
-      };
+  const sortedVenues = useMemo(() => {
+    return [...venues].sort((a, b) => {
+      const aAct = a.status === "Active" ? 0 : 1;
+      const bAct = b.status === "Active" ? 0 : 1;
+      if (aAct !== bAct) return aAct - bAct;
+      return b.realAssets - a.realAssets;
     });
-  }, [venues, totalAssets]);
+  }, [venues]);
+
+  const isDirectMode = venues.length > 0 && venues.length <= 6;
+  const activeTier = hoveredTier ?? selectedTier;
+  const activeVenueId = hoveredVenueId ?? selectedVenueId;
+
+  const nonEmptyTiers = useMemo(() => {
+    const present = ([1, 2, 3] as const)
+      .map((tier) => {
+        const group = venues.filter((v) => v.riskTier === tier);
+        if (group.length === 0) return null;
+        const sumAssets = group.reduce((acc, v) => acc + v.realAssets, 0);
+        const pct = (sumAssets / denom) * 100;
+        const weightedApy =
+          sumAssets > 0
+            ? group.reduce((acc, v) => acc + v.apyBps * v.realAssets, 0) / sumAssets
+            : group.reduce((acc, v) => acc + v.apyBps, 0) / group.length;
+        const caps = group.map((v) => Math.round(v.maxAllocationBps / 100)).filter((c) => c > 0);
+        const capLabel =
+          caps.length === 0
+            ? "WindDown"
+            : Math.min(...caps) === Math.max(...caps)
+              ? `${Math.min(...caps)}% cap`
+              : `${Math.min(...caps)}-${Math.max(...caps)}% cap`;
+        return {
+          tier,
+          ...TIER_META[tier],
+          count: group.length,
+          pct,
+          apyPct: weightedApy / 100,
+          capLabel,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    return present;
+  }, [venues, denom]);
 
   const visibleVenues = useMemo(() => {
-    if (selectedTier === null) return venues;
-    return venues.filter((v) => v.riskTier === selectedTier);
-  }, [venues, selectedTier]);
+    if (selectedTier === null) return sortedVenues;
+    return sortedVenues.filter((v) => v.riskTier === selectedTier);
+  }, [sortedVenues, selectedTier]);
+
+  const activeCount = useMemo(
+    () => venues.filter((v) => v.status === "Active").length,
+    [venues]
+  );
+  const isolatedCount = venues.length - activeCount;
+
+  // Dynamic SVG dimensions based on live mode
+  const rowCount = isDirectMode
+    ? sortedVenues.length
+    : nonEmptyTiers.length > 0
+      ? nonEmptyTiers.length
+      : 3;
+  const rowStep = isDirectMode ? 52 : 76;
+  const padY = isDirectMode ? 24 : 36;
+  const svgHeight = Math.max(250, padY * 2 + rowCount * rowStep);
+  const centerY = Math.round(svgHeight / 2);
+
+  const ingressStartX = 106;
+  const routerCenterX = 242;
+  const branchStartX = 288;
+  const nodeX = isDirectMode ? 408 : 420;
+  const nodeWidth = isDirectMode ? 256 : 244;
+  const ingressPath = `M ${ingressStartX} ${centerY} L ${routerCenterX - 46} ${centerY}`;
+
+  // Loading / syncing skeleton state when venues haven't loaded yet
+  if (venues.length === 0) {
+    const skelYs = [58, 130, 202];
+    return (
+      <div
+        style={{ contain: "layout paint" }}
+        className="w-full overflow-hidden rounded-2xl border border-[#2B2925] bg-[#11100E]"
+      >
+        <svg viewBox="0 0 680 260" className="h-auto w-full select-none" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id={discId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#22201D" />
+              <stop offset="100%" stopColor="#12110F" />
+            </linearGradient>
+            <clipPath id={usdcClipId}>
+              <circle cx="0" cy="0" r="22" />
+            </clipPath>
+          </defs>
+          <path d="M 106 130 L 196 130" stroke="#2B2925" strokeWidth="2.5" strokeDasharray="4 4" />
+          {skelYs.map((y) => (
+            <g key={y}>
+              <path
+                d={buildBranchCurvePath(288, 130, 412, y)}
+                stroke="#2B2925"
+                strokeWidth="2"
+                strokeDasharray="4 4"
+              />
+              <rect
+                x="412"
+                y={y - 22}
+                width="250"
+                height="44"
+                rx="10"
+                fill="#171512"
+                stroke="#2B2925"
+                className="animate-pulse"
+              />
+            </g>
+          ))}
+          <g transform="translate(70, 130)">
+            <circle r="32" fill={`url(#${discId})`} stroke="#2B2925" strokeWidth="1.5" />
+            <image
+              href={PROTOCOL_LOGOS.usdc}
+              x="-20"
+              y="-20"
+              width="40"
+              height="40"
+              clipPath={`url(#${usdcClipId})`}
+              preserveAspectRatio="xMidYMid slice"
+            />
+          </g>
+          <g transform="translate(242, 130)">
+            <circle r="34" fill={`url(#${discId})`} stroke="#2B2925" strokeWidth="1.5" />
+            <g transform="translate(-16, -16) scale(0.125)">
+              <path d="M36 42L90 42L132 199L102 222Z" fill="#F4F2F0" />
+              <path d="M142 134L194 44L224 44L158 174Z" fill="#E4F222" />
+            </g>
+          </g>
+        </svg>
+        <div className="flex items-center justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3 font-mono text-[11px] text-[#8F8A83]">
+          <span>Syncing live Stellar adapters...</span>
+          <span>Protocol 30 RPC</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -72,7 +206,7 @@ export function HeroCircuitSvg({
       className="w-full overflow-hidden rounded-2xl border border-[#2B2925] bg-[#11100E]"
     >
       <svg
-        viewBox="0 0 680 260"
+        viewBox={`0 0 680 ${svgHeight}`}
         className="h-auto w-full select-none"
         fill="none"
         aria-hidden="true"
@@ -129,24 +263,41 @@ export function HeroCircuitSvg({
             <circle cx="0" cy="0" r="22" />
           </clipPath>
 
-          {TIER_RAILS.map((rail) => (
-            <radialGradient
-              key={`comet-grad-${rail.tier}`}
-              id={`${uid}-tier-comet-${rail.tier}`}
-              cx="50%"
-              cy="50%"
-              r="50%"
-            >
-              <stop offset="0%" stopColor={rail.color} stopOpacity="0.92" />
-              <stop offset="45%" stopColor={rail.color} stopOpacity="0.35" />
-              <stop offset="100%" stopColor={rail.color} stopOpacity="0" />
-            </radialGradient>
-          ))}
+          {isDirectMode
+            ? sortedVenues.map((v, idx) => {
+                const col = getVenueAccentColor(v);
+                return (
+                  <radialGradient
+                    key={`v-comet-grad-${v.id}`}
+                    id={`${uid}-v-comet-${idx}`}
+                    cx="50%"
+                    cy="50%"
+                    r="50%"
+                  >
+                    <stop offset="0%" stopColor={col} stopOpacity="0.92" />
+                    <stop offset="45%" stopColor={col} stopOpacity="0.35" />
+                    <stop offset="100%" stopColor={col} stopOpacity="0" />
+                  </radialGradient>
+                );
+              })
+            : nonEmptyTiers.map((rail) => (
+                <radialGradient
+                  key={`comet-grad-${rail.tier}`}
+                  id={`${uid}-tier-comet-${rail.tier}`}
+                  cx="50%"
+                  cy="50%"
+                  r="50%"
+                >
+                  <stop offset="0%" stopColor={rail.color} stopOpacity="0.92" />
+                  <stop offset="45%" stopColor={rail.color} stopOpacity="0.35" />
+                  <stop offset="100%" stopColor={rail.color} stopOpacity="0" />
+                </radialGradient>
+              ))}
         </defs>
 
         {/* Ambient radial blooms */}
-        <circle cx="74" cy="130" r="72" fill={`url(#${usdcBloomId})`} />
-        <circle cx="248" cy="130" r="118" fill={`url(#${coreBloomId})`} />
+        <circle cx="70" cy={centerY} r="72" fill={`url(#${usdcBloomId})`} />
+        <circle cx={routerCenterX} cy={centerY} r="118" fill={`url(#${coreBloomId})`} />
 
         {/* Left Ingress Beam */}
         <path d={ingressPath} stroke="#070706" strokeWidth="8" strokeLinecap="round" />
@@ -177,71 +328,134 @@ export function HeroCircuitSvg({
           <rect x="-4.5" y="-1.3" width="9" height="2.6" rx="1.3" fill="#E0F2FE" />
         </g>
 
-        {/* 3 Scalable Risk-Tier Conduits */}
-        {tierStats.map((rail) => {
-          const d = buildHeroCurvePath(rail.y);
-          const isFocused = activeTier === null || activeTier === rail.tier;
-          const isHighlighted = activeTier === rail.tier;
+        {/* Dynamic Branch Conduits */}
+        {isDirectMode
+          ? sortedVenues.map((v, idx) => {
+              const targetY = Math.round(padY + rowStep / 2 + idx * rowStep);
+              const d = buildBranchCurvePath(branchStartX, centerY, nodeX, targetY);
+              const col = getVenueAccentColor(v);
+              const isActiveVenue = v.status === "Active";
+              const isFocused = activeVenueId === null || activeVenueId === v.id;
+              const isHighlighted = activeVenueId === v.id;
 
-          return (
-            <g
-              key={`rail-${rail.tier}`}
-              style={{
-                opacity: isFocused ? 1 : 0.25,
-                transition: "opacity 160ms ease",
-              }}
-            >
-              <path d={d} stroke="#070706" strokeWidth={isHighlighted ? 7 : 5.5} strokeLinecap="round" />
-              <path
-                d={d}
-                stroke={rail.color}
-                strokeWidth="8"
-                strokeLinecap="round"
-                opacity={isHighlighted ? 0.25 : 0.11}
-              />
-              <path
-                d={d}
-                stroke={rail.color}
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                opacity={isHighlighted ? 0.55 : 0.26}
-              />
-              <path
-                d={d}
-                stroke={isHighlighted ? rail.color : `url(#${fiberGradId})`}
-                strokeWidth={isHighlighted ? 2.2 : 1.6}
-                strokeLinecap="round"
-              />
-              <g
-                className="svg-comet"
-                style={{
-                  offsetPath: `path("${d}")`,
-                  animationDuration: isHighlighted ? "1.35s" : rail.dur,
-                  animationDelay: rail.delay,
-                }}
-              >
-                <ellipse
-                  cx="0"
-                  cy="0"
-                  rx={isHighlighted ? 14 : 11}
-                  ry={isHighlighted ? 6 : 4.6}
-                  fill={`url(#${uid}-tier-comet-${rail.tier})`}
-                />
-                <rect
-                  x={isHighlighted ? -5.5 : -4.5}
-                  y={isHighlighted ? -1.5 : -1.2}
-                  width={isHighlighted ? 11 : 9}
-                  height={isHighlighted ? 3 : 2.4}
-                  rx="1.5"
-                  fill="#FFFFFF"
-                />
-              </g>
-            </g>
-          );
-        })}
+              return (
+                <g
+                  key={`v-rail-${v.id}`}
+                  style={{
+                    opacity: isFocused ? (isActiveVenue ? 1 : 0.65) : 0.22,
+                    transition: "opacity 160ms ease",
+                  }}
+                >
+                  <path d={d} stroke="#070706" strokeWidth={isHighlighted ? 7 : 5.5} strokeLinecap="round" />
+                  <path
+                    d={d}
+                    stroke={col}
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                    opacity={isHighlighted ? 0.24 : isActiveVenue ? 0.1 : 0.04}
+                  />
+                  <path
+                    d={d}
+                    stroke={col}
+                    strokeWidth={isActiveVenue ? 2.2 : 1.4}
+                    strokeDasharray={isActiveVenue ? undefined : "4 4"}
+                    strokeLinecap="round"
+                    opacity={isHighlighted ? 0.85 : isActiveVenue ? 0.48 : 0.35}
+                  />
+                  {isActiveVenue && (
+                    <g
+                      className="svg-comet"
+                      style={{
+                        offsetPath: `path("${d}")`,
+                        animationDuration: isHighlighted ? "1.35s" : `${(2.0 + idx * 0.2).toFixed(1)}s`,
+                        animationDelay: `${(-idx * 0.45).toFixed(2)}s`,
+                      }}
+                    >
+                      <ellipse
+                        cx="0"
+                        cy="0"
+                        rx={isHighlighted ? 14 : 11}
+                        ry={isHighlighted ? 6 : 4.6}
+                        fill={`url(#${uid}-v-comet-${idx})`}
+                      />
+                      <rect
+                        x={isHighlighted ? -5.5 : -4.5}
+                        y={isHighlighted ? -1.5 : -1.2}
+                        width={isHighlighted ? 11 : 9}
+                        height={isHighlighted ? 3 : 2.4}
+                        rx="1.5"
+                        fill="#FFFFFF"
+                      />
+                    </g>
+                  )}
+                </g>
+              );
+            })
+          : nonEmptyTiers.map((rail, idx) => {
+              const targetY = Math.round(padY + rowStep / 2 + idx * rowStep);
+              const d = buildBranchCurvePath(branchStartX, centerY, nodeX, targetY);
+              const isFocused = activeTier === null || activeTier === rail.tier;
+              const isHighlighted = activeTier === rail.tier;
+
+              return (
+                <g
+                  key={`rail-${rail.tier}`}
+                  style={{
+                    opacity: isFocused ? 1 : 0.25,
+                    transition: "opacity 160ms ease",
+                  }}
+                >
+                  <path d={d} stroke="#070706" strokeWidth={isHighlighted ? 7 : 5.5} strokeLinecap="round" />
+                  <path
+                    d={d}
+                    stroke={rail.color}
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                    opacity={isHighlighted ? 0.25 : 0.11}
+                  />
+                  <path
+                    d={d}
+                    stroke={rail.color}
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                    opacity={isHighlighted ? 0.55 : 0.26}
+                  />
+                  <path
+                    d={d}
+                    stroke={isHighlighted ? rail.color : `url(#${fiberGradId})`}
+                    strokeWidth={isHighlighted ? 2.2 : 1.6}
+                    strokeLinecap="round"
+                  />
+                  <g
+                    className="svg-comet"
+                    style={{
+                      offsetPath: `path("${d}")`,
+                      animationDuration: isHighlighted ? "1.35s" : rail.dur,
+                      animationDelay: rail.delay,
+                    }}
+                  >
+                    <ellipse
+                      cx="0"
+                      cy="0"
+                      rx={isHighlighted ? 14 : 11}
+                      ry={isHighlighted ? 6 : 4.6}
+                      fill={`url(#${uid}-tier-comet-${rail.tier})`}
+                    />
+                    <rect
+                      x={isHighlighted ? -5.5 : -4.5}
+                      y={isHighlighted ? -1.5 : -1.2}
+                      width={isHighlighted ? 11 : 9}
+                      height={isHighlighted ? 3 : 2.4}
+                      rx="1.5"
+                      fill="#FFFFFF"
+                    />
+                  </g>
+                </g>
+              );
+            })}
 
         {/* Left Ingress Medallion: Official USDC */}
-        <g transform="translate(74, 130)">
+        <g transform={`translate(70, ${centerY})`}>
           <circle r="36" stroke="#3E73C4" strokeWidth="1.4" className="svg-sonar-ring" />
           <circle cy="6" r="44" fill={`url(#${dropId})`} />
           <circle r="34" fill={`url(#${discId})`} stroke={`url(#${bevelId})`} strokeWidth="1.5" />
@@ -276,7 +490,7 @@ export function HeroCircuitSvg({
         </g>
 
         {/* Center Vane Reactor Core */}
-        <g transform="translate(248, 130)">
+        <g transform={`translate(${routerCenterX}, ${centerY})`}>
           <circle
             r="48"
             stroke="#E4F222"
@@ -313,134 +527,262 @@ export function HeroCircuitSvg({
           </text>
         </g>
 
-        {/* 3 Scalable Risk-Tier Nodes (Constant Geometry for 10 or 100+ Protocols) */}
-        {tierStats.map((rail) => {
-          const isFocused = activeTier === null || activeTier === rail.tier;
-          const isHighlighted = activeTier === rail.tier;
-          return (
-            <g
-              key={`tier-node-${rail.tier}`}
-              transform={`translate(420, ${rail.y - 29})`}
-              onMouseEnter={() => setHoveredTier(rail.tier)}
-              onMouseLeave={() => setHoveredTier(null)}
-              onClick={() =>
-                setSelectedTier((prev) => (prev === rail.tier ? null : rail.tier))
-              }
-              style={{
-                opacity: isFocused ? 1 : 0.35,
-                transition: "opacity 160ms ease",
-                cursor: "pointer",
-              }}
-            >
-              <rect
-                x="0"
-                y="0"
-                width="244"
-                height="58"
-                rx="12"
-                fill="#171512"
-                stroke={isHighlighted ? rail.color : "#2E2B26"}
-                strokeWidth={isHighlighted ? "1.6" : "1.1"}
-              />
-              <circle cx="18" cy="21" r="4" fill={rail.color} />
-              <text
-                x="30"
-                y="24"
-                fill="#F4F2F0"
-                fontSize="12.5"
-                fontWeight="600"
-                fontFamily="Hanken Grotesk, sans-serif"
-              >
-                {rail.title}
-              </text>
-              <text
-                x="230"
-                y="24"
-                textAnchor="end"
-                fill={rail.color}
-                fontSize="12"
-                fontWeight="600"
-                fontFamily="JetBrains Mono, monospace"
-              >
-                {rail.pct.toFixed(1)}%
-              </text>
-              <text
-                x="16"
-                y="43"
-                fill="#8F8A83"
-                fontSize="10"
-                fontFamily="JetBrains Mono, monospace"
-              >
-                {rail.count} venues · {rail.sub}
-              </text>
-              <text
-                x="230"
-                y="43"
-                textAnchor="end"
-                fill="#C7C2B8"
-                fontSize="10"
-                fontFamily="JetBrains Mono, monospace"
-              >
-                {rail.apyPct.toFixed(2)}% avg
-              </text>
-            </g>
-          );
-        })}
+        {/* Right-Side Dynamic Nodes */}
+        {isDirectMode
+          ? sortedVenues.map((v, idx) => {
+              const targetY = Math.round(padY + rowStep / 2 + idx * rowStep);
+              const col = getVenueAccentColor(v);
+              const pct = (v.realAssets / denom) * 100;
+              const isActiveVenue = v.status === "Active";
+              const isFocused = activeVenueId === null || activeVenueId === v.id;
+              const isHighlighted = activeVenueId === v.id;
+              const capPct = Math.round(v.maxAllocationBps / 100);
+              const utilPct = Math.round(v.utilizationBps / 100);
+              const subText = isActiveVenue
+                ? `Cap ${capPct}% · ${utilPct}% util`
+                : `${v.status} · ${utilPct}% util`;
+
+              return (
+                <g
+                  key={`v-node-${v.id}`}
+                  transform={`translate(${nodeX}, ${targetY - 22})`}
+                  onMouseEnter={() => setHoveredVenueId(v.id)}
+                  onMouseLeave={() => setHoveredVenueId(null)}
+                  onClick={() =>
+                    setSelectedVenueId((prev) => (prev === v.id ? null : v.id))
+                  }
+                  style={{
+                    opacity: isFocused ? (isActiveVenue ? 1 : 0.72) : 0.35,
+                    transition: "opacity 160ms ease",
+                    cursor: "pointer",
+                  }}
+                >
+                  <rect
+                    x="0"
+                    y="0"
+                    width={nodeWidth}
+                    height="44"
+                    rx="10"
+                    fill="#171512"
+                    stroke={isHighlighted ? col : "#2E2B26"}
+                    strokeWidth={isHighlighted ? "1.6" : "1.1"}
+                  />
+                  <circle cx="15" cy="16" r="3.5" fill={col} />
+                  <text
+                    x="25"
+                    y="19"
+                    fill="#F4F2F0"
+                    fontSize="12"
+                    fontWeight="600"
+                    fontFamily="Hanken Grotesk, sans-serif"
+                  >
+                    {truncateLabel(v.name, 22)}
+                  </text>
+                  <text
+                    x={nodeWidth - 12}
+                    y="19"
+                    textAnchor="end"
+                    fill={col}
+                    fontSize="11.5"
+                    fontWeight="600"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {pct.toFixed(1)}%
+                  </text>
+                  <text
+                    x="15"
+                    y="35"
+                    fill="#8F8A83"
+                    fontSize="9.5"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {subText}
+                  </text>
+                  <text
+                    x={nodeWidth - 12}
+                    y="35"
+                    textAnchor="end"
+                    fill="#C7C2B8"
+                    fontSize="9.5"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {(v.apyBps / 100).toFixed(2)}% APY
+                  </text>
+                </g>
+              );
+            })
+          : nonEmptyTiers.map((rail, idx) => {
+              const targetY = Math.round(padY + rowStep / 2 + idx * rowStep);
+              const isFocused = activeTier === null || activeTier === rail.tier;
+              const isHighlighted = activeTier === rail.tier;
+              return (
+                <g
+                  key={`tier-node-${rail.tier}`}
+                  transform={`translate(${nodeX}, ${targetY - 29})`}
+                  onMouseEnter={() => setHoveredTier(rail.tier)}
+                  onMouseLeave={() => setHoveredTier(null)}
+                  onClick={() =>
+                    setSelectedTier((prev) => (prev === rail.tier ? null : rail.tier))
+                  }
+                  style={{
+                    opacity: isFocused ? 1 : 0.35,
+                    transition: "opacity 160ms ease",
+                    cursor: "pointer",
+                  }}
+                >
+                  <rect
+                    x="0"
+                    y="0"
+                    width={nodeWidth}
+                    height="58"
+                    rx="12"
+                    fill="#171512"
+                    stroke={isHighlighted ? rail.color : "#2E2B26"}
+                    strokeWidth={isHighlighted ? "1.6" : "1.1"}
+                  />
+                  <circle cx="18" cy="21" r="4" fill={rail.color} />
+                  <text
+                    x="30"
+                    y="24"
+                    fill="#F4F2F0"
+                    fontSize="12.5"
+                    fontWeight="600"
+                    fontFamily="Hanken Grotesk, sans-serif"
+                  >
+                    {rail.title}
+                  </text>
+                  <text
+                    x="230"
+                    y="24"
+                    textAnchor="end"
+                    fill={rail.color}
+                    fontSize="12"
+                    fontWeight="600"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {rail.pct.toFixed(1)}%
+                  </text>
+                  <text
+                    x="16"
+                    y="43"
+                    fill="#8F8A83"
+                    fontSize="10"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {rail.count} {rail.count === 1 ? "venue" : "venues"} · {rail.capLabel}
+                  </text>
+                  <text
+                    x="230"
+                    y="43"
+                    textAnchor="end"
+                    fill="#C7C2B8"
+                    fontSize="10"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {rail.apyPct.toFixed(2)}% avg
+                  </text>
+                </g>
+              );
+            })}
       </svg>
 
-      {/* Scalable Protocol Roster Strip */}
+      {/* Dynamic Protocol Roster Strip */}
       <div className="border-t border-[#26231F] bg-[#141210] px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedTier(null)}
-              className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-colors ${
-                selectedTier === null
-                  ? "border-[#E4F222] bg-[#22201A] text-[#F4F2F0]"
-                  : "border-[#2B2925] bg-transparent text-[#8F8A83] hover:text-[#F4F2F0]"
-              }`}
-            >
-              All ({venues.length})
-            </button>
-            {tierStats.map((t) => (
-              <button
-                key={`filter-${t.tier}`}
-                type="button"
-                onClick={() =>
-                  setSelectedTier((prev) => (prev === t.tier ? null : t.tier))
-                }
-                className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-colors ${
-                  selectedTier === t.tier
-                    ? "border-[#E4F222] bg-[#22201A] text-[#F4F2F0]"
-                    : "border-[#2B2925] bg-transparent text-[#8F8A83] hover:text-[#F4F2F0]"
-                }`}
-              >
-                Tier {t.tier === 1 ? "A" : t.tier === 2 ? "B" : "C"} ({t.count})
-              </button>
-            ))}
+        {isDirectMode ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {sortedVenues.map((v) => {
+                const isSelected = selectedVenueId === v.id;
+                const isActiveVenue = v.status === "Active";
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onMouseEnter={() => setHoveredVenueId(v.id)}
+                    onMouseLeave={() => setHoveredVenueId(null)}
+                    onClick={() =>
+                      setSelectedVenueId((prev) => (prev === v.id ? null : v.id))
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 transition-colors ${
+                      isSelected
+                        ? "border-[#E4F222] bg-[#22201A]"
+                        : "border-[#2B2925] bg-[#191714] hover:border-[#3E3A33]"
+                    }`}
+                  >
+                    <ProtocolLogo src={getVenueLogoPath(v.name)} alt={v.name} size={14} />
+                    <span className="text-[11px] font-medium text-[#F4F2F0]">
+                      {v.name.split(" ")[0]}
+                    </span>
+                    <span
+                      className={`font-mono text-[10px] ${
+                        isActiveVenue ? "text-[#E4F222]" : "text-[#F59E0B]"
+                      }`}
+                    >
+                      {isActiveVenue ? `${(v.apyBps / 100).toFixed(2)}%` : v.status}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="font-mono text-[11px] text-[#8F8A83]">
+              {activeCount} Active{isolatedCount > 0 ? ` · ${isolatedCount} Isolated` : ""} · Buffer {idlePct.toFixed(1)}%
+            </span>
           </div>
-          <span className="font-mono text-[11px] text-[#8F8A83]">
-            Buffer {idlePct.toFixed(1)}%
-          </span>
-        </div>
-
-        <div className="flex max-h-[116px] flex-wrap gap-2 overflow-y-auto pt-0.5">
-          {visibleVenues.map((v) => (
-            <div
-              key={v.id}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#2B2925] bg-[#191714] px-2.5 py-1.5"
-            >
-              <ProtocolLogo src={getVenueLogoPath(v.name)} alt={v.name} size={16} />
-              <span className="text-xs font-medium text-[#F4F2F0]">
-                {v.name.split(" ")[0]}
-              </span>
-              <span className="font-mono text-[11px] text-[#E4F222]">
-                {(v.apyBps / 100).toFixed(2)}%
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTier(null)}
+                  className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-colors ${
+                    selectedTier === null
+                      ? "border-[#E4F222] bg-[#22201A] text-[#F4F2F0]"
+                      : "border-[#2B2925] bg-transparent text-[#8F8A83] hover:text-[#F4F2F0]"
+                  }`}
+                >
+                  All ({venues.length})
+                </button>
+                {nonEmptyTiers.map((t) => (
+                  <button
+                    key={`filter-${t.tier}`}
+                    type="button"
+                    onClick={() =>
+                      setSelectedTier((prev) => (prev === t.tier ? null : t.tier))
+                    }
+                    className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-colors ${
+                      selectedTier === t.tier
+                        ? "border-[#E4F222] bg-[#22201A] text-[#F4F2F0]"
+                        : "border-[#2B2925] bg-transparent text-[#8F8A83] hover:text-[#F4F2F0]"
+                    }`}
+                  >
+                    Tier {t.tier === 1 ? "A" : t.tier === 2 ? "B" : "C"} ({t.count})
+                  </button>
+                ))}
+              </div>
+              <span className="font-mono text-[11px] text-[#8F8A83]">
+                Buffer {idlePct.toFixed(1)}%
               </span>
             </div>
-          ))}
-        </div>
+
+            <div className="flex max-h-[116px] flex-wrap gap-2 overflow-y-auto pt-0.5">
+              {visibleVenues.map((v) => (
+                <div
+                  key={v.id}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#2B2925] bg-[#191714] px-2.5 py-1.5"
+                >
+                  <ProtocolLogo src={getVenueLogoPath(v.name)} alt={v.name} size={16} />
+                  <span className="text-xs font-medium text-[#F4F2F0]">
+                    {v.name.split(" ")[0]}
+                  </span>
+                  <span className="font-mono text-[11px] text-[#E4F222]">
+                    {(v.apyBps / 100).toFixed(2)}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

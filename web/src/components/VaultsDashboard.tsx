@@ -249,7 +249,7 @@ export function VaultsDashboard({
                       <div className="p-4">
                         <div className="text-[11px] text-[var(--muted)]">Performance Fee</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                          {vault ? `${(vault.performanceFeeBps / 100).toFixed(0)}% HWM` : "10% HWM"}
+                          {vault ? `${(vault.performanceFeeBps / 100).toFixed(0)}% HWM` : "..."}
                         </div>
                       </div>
                       <div className="p-4">
@@ -282,7 +282,7 @@ export function VaultsDashboard({
                       {
                         step: "03",
                         title: "Instant or Queued Exit",
-                        desc: "Withdraw anytime from the 10% idle buffer or queue large exits cleanly.",
+                        desc: `Withdraw anytime from the ${vault ? `${(vault.idleBufferBps / 100).toFixed(0)}% ` : ""}idle buffer or queue large exits cleanly.`,
                       },
                     ].map((item) => (
                       <div
@@ -322,13 +322,13 @@ export function VaultsDashboard({
                       { label: "Share Token", value: "vUSDC (SEP-41, 7 decimals)" },
                       {
                         label: "Idle Buffer",
-                        value: `${vault ? (vault.idleBufferBps / 100).toFixed(0) : "10"}% (${
+                        value: `${vault ? (vault.idleBufferBps / 100).toFixed(0) : "--"}% (${
                           vault ? fmtUsd(vault.idleAssets) : "$0.00"
                         })`,
                       },
                       {
                         label: "Performance Fee",
-                        value: "10% above High-Water Mark (0% entry/exit)",
+                        value: `${vault ? (vault.performanceFeeBps / 100).toFixed(0) : "--"}% above High-Water Mark (0% entry/exit)`,
                       },
                       { label: "Cap Timelock", value: "24h cap increases / 0s reductions" },
                       { label: "Profit Unlocking", value: "6h linear stream" },

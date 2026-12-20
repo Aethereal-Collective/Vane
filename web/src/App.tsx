@@ -753,7 +753,7 @@ export default function App() {
                           Risk-adjusted USDC yield on Stellar.
                         </h1>
                         <p className="mt-3 text-sm leading-relaxed text-[var(--fg-body)] sm:text-base">
-                          One deposit allocates USDC across ten Stellar protocols under hard on-chain caps.
+                          One deposit dynamically routes USDC across curated Stellar protocols under hard on-chain caps.
                         </p>
                       </div>
 
@@ -783,19 +783,26 @@ export default function App() {
                         <div className="p-4">
                           <div className="text-[11px] text-[var(--muted)]">Net APY</div>
                           <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
-                            {formatApy(weightedApyBps)}
+                            {loading && !vault ? "..." : formatApy(weightedApyBps)}
                           </div>
                         </div>
                         <div className="p-4">
                           <div className="text-[11px] text-[var(--muted)]">TVL</div>
                           <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                            {vault ? formatUsd(vault.totalAssets) : "$0.00"}
+                            {loading && !vault ? "..." : vault ? formatUsd(vault.totalAssets) : "$0.00"}
                           </div>
                         </div>
                         <div className="p-4">
-                          <div className="text-[11px] text-[var(--muted)]">Venues</div>
+                          <div className="text-[11px] text-[var(--muted)]">Active Venues</div>
                           <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                            {venues.length}
+                            {loading && venues.length === 0
+                              ? "..."
+                              : (() => {
+                                  const activeCount = venues.filter((v) => v.status === "Active").length;
+                                  return activeCount < venues.length
+                                    ? `${activeCount}/${venues.length}`
+                                    : String(venues.length);
+                                })()}
                           </div>
                         </div>
                       </div>
@@ -808,7 +815,7 @@ export default function App() {
                         idlePct={
                           vault && vault.totalAssets > 0
                             ? (vault.idleAssets / vault.totalAssets) * 100
-                            : 10
+                            : (vault?.idleBufferBps ?? 0) / 100
                         }
                       />
                     </div>
@@ -874,24 +881,35 @@ export default function App() {
                     </div>
 
                     <div className="mt-8 grid grid-cols-2 gap-6 lg:grid-cols-4">
-                      {[
-                        {
-                          title: "Hard Venue Caps",
-                          sub: "5% to 25% on-chain limits",
-                        },
-                        {
-                          title: "Price Anchor (+/-5%)",
-                          sub: "Auto-pause on abnormal jumps",
-                        },
-                        {
-                          title: "Asymmetric Timelock",
-                          sub: "24h cap hikes, 0s cuts",
-                        },
-                        {
-                          title: "Composable vUSDC",
-                          sub: "SEP-41 yield-bearing token",
-                        },
-                      ].map((pt) => (
+                      {(() => {
+                        const positiveCaps = venues
+                          .map((v) => v.maxAllocationBps / 100)
+                          .filter((c) => c > 0);
+                        const capSummary =
+                          positiveCaps.length > 0
+                            ? Math.min(...positiveCaps) === Math.max(...positiveCaps)
+                              ? `${Math.min(...positiveCaps).toFixed(0)}% on-chain limits`
+                              : `${Math.min(...positiveCaps).toFixed(0)}% to ${Math.max(...positiveCaps).toFixed(0)}% on-chain limits`
+                            : "Per-venue on-chain limits";
+                        return [
+                          {
+                            title: "Hard Venue Caps",
+                            sub: capSummary,
+                          },
+                          {
+                            title: "Price Anchor (+/-5%)",
+                            sub: "Auto-pause on abnormal jumps",
+                          },
+                          {
+                            title: "Asymmetric Timelock",
+                            sub: "24h cap hikes, 0s cuts",
+                          },
+                          {
+                            title: "Composable vUSDC",
+                            sub: "SEP-41 yield-bearing token",
+                          },
+                        ];
+                      })().map((pt) => (
                         <div
                           key={pt.title}
                           className="border-t border-[var(--band-line)] pt-4"
@@ -909,7 +927,11 @@ export default function App() {
                 </section>
 
                 {/* 4. MINIMAL FAQ */}
-                <FaqSection onOpenDocs={(ch) => openDocs(ch ?? "overview")} />
+                <FaqSection
+                  vault={vault}
+                  venues={venues}
+                  onOpenDocs={(ch) => openDocs(ch ?? "overview")}
+                />
               </main>
             ) : view === "risk" ? (
               <main className="animate-panel-enter mx-auto max-w-[1200px] px-4 py-10 sm:px-6 space-y-10">

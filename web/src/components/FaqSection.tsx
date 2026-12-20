@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
+import type { VenueRiskInput } from "../lib/risk";
+import type { LiveVaultState } from "../lib/stellar";
 import type { DocChapterId } from "./DocsPortal";
 
 interface FaqItem {
@@ -8,45 +10,66 @@ interface FaqItem {
   answer: string;
 }
 
-const FAQ_ITEMS: FaqItem[] = [
-  {
-    id: "vusdc",
-    question: "What do I receive when I deposit USDC?",
-    answer:
-      "You receive vUSDC, a composable SEP-41 yield-bearing token whose exchange rate appreciates as underlying protocols generate yield.",
-  },
-  {
-    id: "yield-routing",
-    question: "How is yield generated across ten venues?",
-    answer:
-      "Capital is allocated using Marginal Risk-Adjusted APY across ten Stellar lending, RWA, and liquidity protocols under hard on-chain exposure caps.",
-  },
-  {
-    id: "withdrawals",
-    question: "How do withdrawals work?",
-    answer:
-      "Withdrawals within the 10% liquid buffer settle in a single ledger. Larger redemptions queue asynchronously and unwind positions in liquidity order.",
-  },
-  {
-    id: "protection",
-    question: "What protects against exploits or sudden rate spikes?",
-    answer:
-      "Every venue is bounded by hard caps (5% to 25%), a +/-5% Rolling Price Anchor auto-pause, a 24-hour cap-increase timelock, and isolated Guardian unwind controls.",
-  },
-  {
-    id: "fees",
-    question: "What are the fees?",
-    answer:
-      "Deposit and withdrawal fees are 0%. A 10% performance fee is accrued strictly on net new yield above the historical High-Water Mark.",
-  },
-];
-
 interface FaqSectionProps {
+  vault?: LiveVaultState | null;
+  venues?: VenueRiskInput[];
   onOpenDocs: (chapter?: DocChapterId) => void;
 }
 
-export function FaqSection({ onOpenDocs }: FaqSectionProps) {
-  const [openId, setOpenId] = useState<string>(FAQ_ITEMS[0].id);
+export function FaqSection({
+  vault = null,
+  venues = [],
+  onOpenDocs,
+}: FaqSectionProps) {
+  const faqItems = useMemo<FaqItem[]>(() => {
+    const bufferLabel = vault
+      ? `${(vault.idleBufferBps / 100).toFixed(0)}% `
+      : "";
+    const feeLabel = vault
+      ? `A ${(vault.performanceFeeBps / 100).toFixed(0)}% performance fee`
+      : "A performance fee";
+    const positiveCaps = venues
+      .map((v) => v.maxAllocationBps / 100)
+      .filter((c) => c > 0);
+    const capRangeLabel =
+      positiveCaps.length > 0
+        ? Math.min(...positiveCaps) === Math.max(...positiveCaps)
+          ? `hard caps (${Math.min(...positiveCaps).toFixed(0)}%)`
+          : `hard caps (${Math.min(...positiveCaps).toFixed(0)}% to ${Math.max(...positiveCaps).toFixed(0)}%)`
+        : "per-venue hard caps";
+
+    return [
+      {
+        id: "vusdc",
+        question: "What do I receive when I deposit USDC?",
+        answer:
+          "You receive vUSDC, a composable SEP-41 yield-bearing token whose exchange rate appreciates as underlying protocols generate yield.",
+      },
+      {
+        id: "yield-routing",
+        question: "How is yield generated across multiple protocols?",
+        answer:
+          "Capital is allocated using Marginal Risk-Adjusted APY across curated Stellar lending, vault, and liquidity protocols under hard on-chain exposure caps.",
+      },
+      {
+        id: "withdrawals",
+        question: "How do withdrawals work?",
+        answer: `Withdrawals within the ${bufferLabel}liquid buffer settle in a single ledger. Larger redemptions queue asynchronously and unwind positions in liquidity order.`,
+      },
+      {
+        id: "protection",
+        question: "What protects against exploits or sudden rate spikes?",
+        answer: `Every venue is bounded by ${capRangeLabel}, a +/-5% Rolling Price Anchor auto-pause, a 24-hour cap-increase timelock, and isolated Guardian unwind controls.`,
+      },
+      {
+        id: "fees",
+        question: "What are the fees?",
+        answer: `Deposit and withdrawal fees are 0%. ${feeLabel} is accrued strictly on net new yield above the historical High-Water Mark.`,
+      },
+    ];
+  }, [vault, venues]);
+
+  const [openId, setOpenId] = useState<string>("vusdc");
 
   return (
     <section id="faq" className="mx-auto max-w-[1200px] px-4 pt-20 pb-4 sm:px-6">
@@ -69,7 +92,7 @@ export function FaqSection({ onOpenDocs }: FaqSectionProps) {
 
         <div className="lg:col-span-8">
           <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border)]">
-            {FAQ_ITEMS.map((item) => {
+            {faqItems.map((item) => {
               const isOpen = openId === item.id;
               return (
                 <div key={item.id}>
