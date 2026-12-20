@@ -922,7 +922,13 @@ export default function App() {
                   </p>
                 </div>
 
-                <RiskGraphPanel venues={venues} vault={vault} latestTxHash={txHash} />
+                <RiskGraphPanel
+                  venues={venues}
+                  vault={vault}
+                  latestTxHash={txHash}
+                  walletAddr={walletAddr}
+                  onConnect={() => void handleConnect()}
+                />
 
                 <VenueRiskTable
                   vault={vault}

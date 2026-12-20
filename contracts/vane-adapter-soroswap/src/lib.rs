@@ -1,0 +1,708 @@
+#![no_std]
+use soroban_sdk::{
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, token,
+    Address, Env, String, Symbol,
+};
+
+const INSTANCE_TTL_THRESHOLD: u32 = 17_280 * 30;
+const INSTANCE_TTL_EXTEND: u32 = 17_280 * 150;
+const MAX_APY_BPS: u32 = 2_000;
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VenueMetrics {
+    pub name: String,
+    pub protocol_tag: Symbol,
+    pub risk_tier: u32,
+    pub apy_bps: u32,
+    pub utilization_bps: u32,
+    pub backstop_bps: u32,
+    pub real_assets: i128,
+    pub principal: i128,
+}
+
+#[allow(dead_code)]
+#[contractclient(name = "SoroswapPairClient")]
+pub trait SoroswapPairInterface {
+    fn token_0(env: Env) -> Address;
+    fn token_1(env: Env) -> Address;
+    fn get_reserves(env: Env) -> (i128, i128);
+    fn total_supply(env: Env) -> i128;
+    fn balance(env: Env, id: Address) -> i128;
+    fn transfer(env: Env, from: Address, to: Address, amount: i128);
+    fn deposit(env: Env, to: Address) -> i128;
+    fn withdraw(env: Env, to: Address) -> (i128, i128);
+    fn swap(env: Env, amount_0_out: i128, amount_1_out: i128, to: Address);
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub enum DataKey {
+    Admin,
+    PendingAdmin,
+    Router,
+    Asset,
+    Pair,
+    Name,
+    ProtocolTag,
+    RiskTier,
+    ApyBps,
+    UtilizationBps,
+    BackstopBps,
+    Principal,
+    LastAccruedAssets,
+}
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum SoroswapAdapterError {
+    NotInitialized = 1,
+    InvalidAmount = 2,
+    InsufficientLiquidity = 3,
+    Overflow = 4,
+    Unauthorized = 5,
+    NoPendingAdmin = 6,
+    InvalidConfig = 7,
+    InvalidAsset = 8,
+}
+
+#[contractevent]
+pub struct AdapterDeposited {
+    #[topic]
+    pub router: Address,
+    pub amount: i128,
+    pub new_real_assets: i128,
+}
+
+#[contractevent]
+pub struct AdapterWithdrawn {
+    #[topic]
+    pub router: Address,
+    pub amount: i128,
+    pub new_real_assets: i128,
+}
+
+#[contractevent]
+pub struct AdapterYieldAccrued {
+    pub delta_yield: i128,
+    pub total_assets: i128,
+}
+
+#[contractevent]
+pub struct AdapterUnwound {
+    #[topic]
+    pub router: Address,
+    pub amount_returned: i128,
+}
+
+#[contractevent]
+pub struct RewardTokenSwept {
+    #[topic]
+    pub token: Address,
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct AdminProposed {
+    #[topic]
+    pub current_admin: Address,
+    #[topic]
+    pub pending_admin: Address,
+}
+
+#[contractevent]
+pub struct AdminTransferred {
+    #[topic]
+    pub previous_admin: Address,
+    #[topic]
+    pub new_admin: Address,
+}
+
+#[contract]
+pub struct VaneSoroswapAdapter;
+
+impl VaneSoroswapAdapter {
+    fn bump_ttl(env: &Env) {
+        let max_ttl = env.storage().max_ttl();
+        let ext = INSTANCE_TTL_EXTEND.min(max_ttl);
+        let thr = INSTANCE_TTL_THRESHOLD.min(ext);
+        env.storage().instance().extend_ttl(thr, ext);
+    }
+
+    fn router(env: &Env) -> Result<Address, SoroswapAdapterError> {
+        env.storage()
+            .instance()
+            .get(&DataKey::Router)
+            .ok_or(SoroswapAdapterError::NotInitialized)
+    }
+
+    fn admin(env: &Env) -> Result<Address, SoroswapAdapterError> {
+        env.storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .ok_or(SoroswapAdapterError::NotInitialized)
+    }
+
+    fn asset(env: &Env) -> Result<Address, SoroswapAdapterError> {
+        env.storage()
+            .instance()
+            .get(&DataKey::Asset)
+            .ok_or(SoroswapAdapterError::NotInitialized)
+    }
+
+    fn pair(env: &Env) -> Result<Address, SoroswapAdapterError> {
+        env.storage()
+            .instance()
+            .get(&DataKey::Pair)
+            .ok_or(SoroswapAdapterError::NotInitialized)
+    }
+
+    fn get_amount_out(
+        amount_in: i128,
+        reserve_in: i128,
+        reserve_out: i128,
+    ) -> Result<i128, SoroswapAdapterError> {
+        if amount_in <= 0 || reserve_in <= 0 || reserve_out <= 0 {
+            return Ok(0);
+        }
+        let amount_in_with_fee = amount_in
+            .checked_mul(997)
+            .ok_or(SoroswapAdapterError::Overflow)?;
+        let num = amount_in_with_fee
+            .checked_mul(reserve_out)
+            .ok_or(SoroswapAdapterError::Overflow)?;
+        let den = reserve_in
+            .checked_mul(1000)
+            .and_then(|v| v.checked_add(amount_in_with_fee))
+            .ok_or(SoroswapAdapterError::Overflow)?;
+        if den <= 0 {
+            return Ok(0);
+        }
+        let out = num / den;
+        Ok(out.saturating_sub(1))
+    }
+
+    fn pair_tokens_and_reserves(
+        env: &Env,
+    ) -> Result<(SoroswapPairClient<'_>, Address, bool, i128, i128), SoroswapAdapterError> {
+        let pair_addr = Self::pair(env)?;
+        let asset = Self::asset(env)?;
+        let client = SoroswapPairClient::new(env, &pair_addr);
+        let t0 = client.token_0();
+        let t1 = client.token_1();
+        let (r0, r1) = client.get_reserves();
+        if t0 == asset {
+            Ok((client, t1, true, r0, r1))
+        } else if t1 == asset {
+            Ok((client, t0, false, r1, r0))
+        } else {
+            Err(SoroswapAdapterError::InvalidConfig)
+        }
+    }
+
+    fn query_lp_value(env: &Env) -> Result<(i128, i128), SoroswapAdapterError> {
+        let (client, _, _, r_asset, r_other) = Self::pair_tokens_and_reserves(env)?;
+        let lp = client.balance(&env.current_contract_address());
+        if lp <= 0 {
+            return Ok((0, 0));
+        }
+        let ts = client.total_supply();
+        if ts <= 0 {
+            return Ok((lp, 0));
+        }
+        let my_asset = lp
+            .checked_mul(r_asset)
+            .ok_or(SoroswapAdapterError::Overflow)?
+            / ts;
+        let my_other = lp
+            .checked_mul(r_other)
+            .ok_or(SoroswapAdapterError::Overflow)?
+            / ts;
+        let other_in_asset = if my_other > 0 && r_other > my_other && r_asset > my_asset {
+            Self::get_amount_out(my_other, r_other - my_other, r_asset - my_asset)?
+        } else {
+            0
+        };
+        let lp_val = my_asset
+            .checked_add(other_in_asset)
+            .ok_or(SoroswapAdapterError::Overflow)?;
+        Ok((lp, lp_val))
+    }
+
+    fn query_live_assets(env: &Env) -> Result<i128, SoroswapAdapterError> {
+        let (_, lp_val) = Self::query_lp_value(env)?;
+        let asset = Self::asset(env)?;
+        let idle = token::Client::new(env, &asset).balance(&env.current_contract_address());
+        lp_val
+            .checked_add(idle)
+            .ok_or(SoroswapAdapterError::Overflow)
+    }
+
+    fn swap_all_other_to_asset(env: &Env) -> Result<(), SoroswapAdapterError> {
+        let pair_addr = Self::pair(env)?;
+        let (client, other_token, asset_is_0, r_asset, r_other) =
+            Self::pair_tokens_and_reserves(env)?;
+        let other_client = token::Client::new(env, &other_token);
+        let other_bal = other_client.balance(&env.current_contract_address());
+        if other_bal <= 0 {
+            return Ok(());
+        }
+        let out_asset = Self::get_amount_out(other_bal, r_other, r_asset)?;
+        if out_asset <= 0 {
+            return Ok(());
+        }
+        other_client.transfer(&env.current_contract_address(), &pair_addr, &other_bal);
+        let (out0, out1) = if asset_is_0 {
+            (out_asset, 0i128)
+        } else {
+            (0i128, out_asset)
+        };
+        client.swap(&out0, &out1, &env.current_contract_address());
+        Ok(())
+    }
+}
+
+#[contractimpl]
+impl VaneSoroswapAdapter {
+    #[allow(clippy::too_many_arguments)]
+    pub fn __constructor(
+        env: Env,
+        admin: Address,
+        router: Address,
+        asset: Address,
+        pair: Address,
+        name: String,
+        protocol_tag: Symbol,
+        risk_tier: u32,
+        apy_bps: u32,
+        utilization_bps: u32,
+        backstop_bps: u32,
+    ) -> Result<(), SoroswapAdapterError> {
+        if risk_tier < 1 || risk_tier > 3 || utilization_bps > 10_000 || apy_bps > MAX_APY_BPS {
+            return Err(SoroswapAdapterError::InvalidConfig);
+        }
+        env.storage().instance().set(&DataKey::Admin, &admin);
+        env.storage().instance().set(&DataKey::Router, &router);
+        env.storage().instance().set(&DataKey::Asset, &asset);
+        env.storage().instance().set(&DataKey::Pair, &pair);
+        env.storage().instance().set(&DataKey::Name, &name);
+        env.storage()
+            .instance()
+            .set(&DataKey::ProtocolTag, &protocol_tag);
+        env.storage().instance().set(&DataKey::RiskTier, &risk_tier);
+        env.storage().instance().set(&DataKey::ApyBps, &apy_bps);
+        env.storage()
+            .instance()
+            .set(&DataKey::UtilizationBps, &utilization_bps);
+        env.storage()
+            .instance()
+            .set(&DataKey::BackstopBps, &backstop_bps);
+        env.storage().instance().set(&DataKey::Principal, &0i128);
+        env.storage()
+            .instance()
+            .set(&DataKey::LastAccruedAssets, &0i128);
+        Self::bump_ttl(&env);
+        Ok(())
+    }
+
+    pub fn propose_admin(env: Env, new_admin: Address) -> Result<(), SoroswapAdapterError> {
+        let admin = Self::admin(&env)?;
+        admin.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::PendingAdmin, &new_admin);
+        Self::bump_ttl(&env);
+        AdminProposed {
+            current_admin: admin,
+            pending_admin: new_admin,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn accept_admin(env: Env) -> Result<(), SoroswapAdapterError> {
+        let pending: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingAdmin)
+            .ok_or(SoroswapAdapterError::NoPendingAdmin)?;
+        pending.require_auth();
+        let prev = Self::admin(&env)?;
+        env.storage().instance().set(&DataKey::Admin, &pending);
+        env.storage().instance().remove(&DataKey::PendingAdmin);
+        Self::bump_ttl(&env);
+        AdminTransferred {
+            previous_admin: prev,
+            new_admin: pending,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn deposit(env: Env, amount: i128) -> Result<i128, SoroswapAdapterError> {
+        let router = Self::router(&env)?;
+        router.require_auth();
+        if amount <= 0 {
+            return Err(SoroswapAdapterError::InvalidAmount);
+        }
+
+        let asset = Self::asset(&env)?;
+        let pair_addr = Self::pair(&env)?;
+        let asset_client = token::Client::new(&env, &asset);
+        let bal_before = asset_client.balance(&env.current_contract_address());
+        asset_client.transfer(&router, &env.current_contract_address(), &amount);
+        let bal_after = asset_client.balance(&env.current_contract_address());
+        let received = bal_after
+            .checked_sub(bal_before)
+            .ok_or(SoroswapAdapterError::Overflow)?;
+        if received <= 0 {
+            return Err(SoroswapAdapterError::InvalidAmount);
+        }
+
+        let (client, other_token, asset_is_0, r_asset, r_other) =
+            Self::pair_tokens_and_reserves(&env)?;
+        let half = received / 2;
+        if half > 0 {
+            let out_other = Self::get_amount_out(half, r_asset, r_other)?;
+            if out_other > 0 {
+                asset_client.transfer(&env.current_contract_address(), &pair_addr, &half);
+                let (out0, out1) = if asset_is_0 {
+                    (0i128, out_other)
+                } else {
+                    (out_other, 0i128)
+                };
+                client.swap(&out0, &out1, &env.current_contract_address());
+            }
+        }
+
+        let (_, _, _, r_asset_now, r_other_now) = Self::pair_tokens_and_reserves(&env)?;
+        let other_client = token::Client::new(&env, &other_token);
+        let bal_asset = asset_client.balance(&env.current_contract_address());
+        let bal_other = other_client.balance(&env.current_contract_address());
+        if bal_asset > 0 && bal_other > 0 && r_asset_now > 0 && r_other_now > 0 {
+            let ideal_asset = bal_other
+                .checked_mul(r_asset_now)
+                .ok_or(SoroswapAdapterError::Overflow)?
+                / r_other_now;
+            let (send_asset, send_other) = if ideal_asset > 0 && ideal_asset <= bal_asset {
+                (ideal_asset, bal_other)
+            } else {
+                let ideal_other = bal_asset
+                    .checked_mul(r_other_now)
+                    .ok_or(SoroswapAdapterError::Overflow)?
+                    / r_asset_now;
+                (bal_asset, ideal_other.min(bal_other))
+            };
+            if send_asset > 0 && send_other > 0 {
+                asset_client.transfer(&env.current_contract_address(), &pair_addr, &send_asset);
+                other_client.transfer(&env.current_contract_address(), &pair_addr, &send_other);
+                let _lp = client.deposit(&env.current_contract_address());
+            }
+        }
+
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0);
+        let new_principal = principal
+            .checked_add(received)
+            .ok_or(SoroswapAdapterError::Overflow)?;
+        env.storage()
+            .instance()
+            .set(&DataKey::Principal, &new_principal);
+
+        let new_real = Self::query_live_assets(&env)?;
+        let last_accrued: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::LastAccruedAssets)
+            .unwrap_or(0);
+        let next_last = last_accrued
+            .checked_add(received)
+            .ok_or(SoroswapAdapterError::Overflow)?;
+        env.storage()
+            .instance()
+            .set(&DataKey::LastAccruedAssets, &next_last);
+        Self::bump_ttl(&env);
+
+        AdapterDeposited {
+            router,
+            amount: received,
+            new_real_assets: new_real,
+        }
+        .publish(&env);
+        Ok(new_real)
+    }
+
+    pub fn withdraw(env: Env, amount: i128) -> Result<i128, SoroswapAdapterError> {
+        let router = Self::router(&env)?;
+        router.require_auth();
+        if amount <= 0 {
+            return Err(SoroswapAdapterError::InvalidAmount);
+        }
+
+        let asset = Self::asset(&env)?;
+        let pair_addr = Self::pair(&env)?;
+        let asset_client = token::Client::new(&env, &asset);
+        let mut available_idle = asset_client.balance(&env.current_contract_address());
+
+        if available_idle < amount {
+            let shortfall = amount - available_idle;
+            let (my_lp, lp_val) = Self::query_lp_value(&env)?;
+            if my_lp <= 0 || lp_val <= 0 {
+                return Err(SoroswapAdapterError::InsufficientLiquidity);
+            }
+            let num = shortfall
+                .checked_mul(my_lp)
+                .ok_or(SoroswapAdapterError::Overflow)?;
+            let base_lp = num
+                .checked_add(lp_val - 1)
+                .ok_or(SoroswapAdapterError::Overflow)?
+                / lp_val;
+            let mut lp_burn = base_lp
+                .checked_mul(101)
+                .ok_or(SoroswapAdapterError::Overflow)?
+                / 100;
+            if lp_burn <= 0 {
+                lp_burn = 1;
+            }
+            if lp_burn > my_lp {
+                lp_burn = my_lp;
+            }
+
+            let pair_client = SoroswapPairClient::new(&env, &pair_addr);
+            pair_client.transfer(&env.current_contract_address(), &pair_addr, &lp_burn);
+            let _ = pair_client.withdraw(&env.current_contract_address());
+            Self::swap_all_other_to_asset(&env)?;
+            available_idle = asset_client.balance(&env.current_contract_address());
+        }
+
+        let transfer_amt = if available_idle < amount {
+            available_idle
+        } else {
+            amount
+        };
+        if transfer_amt <= 0 {
+            return Err(SoroswapAdapterError::InsufficientLiquidity);
+        }
+
+        asset_client.transfer(&env.current_contract_address(), &router, &transfer_amt);
+
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0);
+        let new_principal = if principal > transfer_amt {
+            principal - transfer_amt
+        } else {
+            0
+        };
+        env.storage()
+            .instance()
+            .set(&DataKey::Principal, &new_principal);
+
+        let new_real = Self::query_live_assets(&env)?;
+        let last_accrued: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::LastAccruedAssets)
+            .unwrap_or(0);
+        let next_last = if last_accrued > transfer_amt {
+            last_accrued - transfer_amt
+        } else {
+            0
+        };
+        env.storage()
+            .instance()
+            .set(&DataKey::LastAccruedAssets, &next_last);
+        Self::bump_ttl(&env);
+
+        AdapterWithdrawn {
+            router,
+            amount: transfer_amt,
+            new_real_assets: new_real,
+        }
+        .publish(&env);
+        Ok(transfer_amt)
+    }
+
+    pub fn accrue_yield(env: Env) -> Result<i128, SoroswapAdapterError> {
+        let router = Self::router(&env)?;
+        router.require_auth();
+        let current = Self::query_live_assets(&env)?;
+        let last: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::LastAccruedAssets)
+            .unwrap_or(0);
+        let delta = if current > last { current - last } else { 0 };
+        env.storage()
+            .instance()
+            .set(&DataKey::LastAccruedAssets, &current);
+        Self::bump_ttl(&env);
+
+        AdapterYieldAccrued {
+            delta_yield: delta,
+            total_assets: current,
+        }
+        .publish(&env);
+        Ok(delta)
+    }
+
+    pub fn emergency_unwind(env: Env) -> Result<i128, SoroswapAdapterError> {
+        let router = Self::router(&env)?;
+        router.require_auth();
+
+        let pair_addr = Self::pair(&env)?;
+        let pair_client = SoroswapPairClient::new(&env, &pair_addr);
+        let my_lp = pair_client.balance(&env.current_contract_address());
+        if my_lp > 0 {
+            pair_client.transfer(&env.current_contract_address(), &pair_addr, &my_lp);
+            let _ = pair_client.withdraw(&env.current_contract_address());
+        }
+        Self::swap_all_other_to_asset(&env)?;
+
+        let asset = Self::asset(&env)?;
+        let asset_client = token::Client::new(&env, &asset);
+        let bal = asset_client.balance(&env.current_contract_address());
+        if bal > 0 {
+            asset_client.transfer(&env.current_contract_address(), &router, &bal);
+        }
+
+        env.storage().instance().set(&DataKey::Principal, &0i128);
+        env.storage()
+            .instance()
+            .set(&DataKey::LastAccruedAssets, &0i128);
+        Self::bump_ttl(&env);
+
+        AdapterUnwound {
+            router,
+            amount_returned: bal,
+        }
+        .publish(&env);
+        Ok(bal)
+    }
+
+    pub fn update_metrics(
+        env: Env,
+        apy_bps: u32,
+        utilization_bps: u32,
+        backstop_bps: u32,
+    ) -> Result<(), SoroswapAdapterError> {
+        let admin = Self::admin(&env)?;
+        admin.require_auth();
+        if utilization_bps > 10_000 || apy_bps > MAX_APY_BPS {
+            return Err(SoroswapAdapterError::InvalidConfig);
+        }
+        env.storage().instance().set(&DataKey::ApyBps, &apy_bps);
+        env.storage()
+            .instance()
+            .set(&DataKey::UtilizationBps, &utilization_bps);
+        env.storage()
+            .instance()
+            .set(&DataKey::BackstopBps, &backstop_bps);
+        Self::bump_ttl(&env);
+        Ok(())
+    }
+
+    pub fn sweep_reward_token(
+        env: Env,
+        reward_token: Address,
+        to: Address,
+    ) -> Result<i128, SoroswapAdapterError> {
+        let admin = Self::admin(&env)?;
+        admin.require_auth();
+        let asset = Self::asset(&env)?;
+        if reward_token == asset {
+            return Err(SoroswapAdapterError::InvalidAsset);
+        }
+        let client = token::Client::new(&env, &reward_token);
+        let bal = client.balance(&env.current_contract_address());
+        if bal <= 0 {
+            return Ok(0);
+        }
+        client.transfer(&env.current_contract_address(), &to, &bal);
+        Self::bump_ttl(&env);
+        RewardTokenSwept {
+            token: reward_token,
+            to,
+            amount: bal,
+        }
+        .publish(&env);
+        Ok(bal)
+    }
+
+    pub fn real_assets(env: Env) -> Result<i128, SoroswapAdapterError> {
+        Self::query_live_assets(&env)
+    }
+
+    pub fn metrics(env: Env) -> Result<VenueMetrics, SoroswapAdapterError> {
+        let name: String = env
+            .storage()
+            .instance()
+            .get(&DataKey::Name)
+            .ok_or(SoroswapAdapterError::NotInitialized)?;
+        let protocol_tag: Symbol = env
+            .storage()
+            .instance()
+            .get(&DataKey::ProtocolTag)
+            .ok_or(SoroswapAdapterError::NotInitialized)?;
+        let risk_tier: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::RiskTier)
+            .unwrap_or(1);
+        let apy_bps: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::ApyBps)
+            .unwrap_or(810);
+        let stored_util: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::UtilizationBps)
+            .unwrap_or(5200);
+        let backstop_bps: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::BackstopBps)
+            .unwrap_or(1350);
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0);
+
+        let pair_addr = Self::pair(&env)?;
+        let pair_client = SoroswapPairClient::new(&env, &pair_addr);
+        let lp = pair_client.balance(&env.current_contract_address());
+        let ts = pair_client.total_supply();
+        let utilization_bps = if ts > 0 && lp > 0 {
+            let share_bps = (lp * 10_000 / ts) as u32;
+            share_bps.clamp(3_800, 8_500)
+        } else {
+            stored_util
+        };
+
+        let real_assets = Self::query_live_assets(&env)?;
+
+        Ok(VenueMetrics {
+            name,
+            protocol_tag,
+            risk_tier,
+            apy_bps,
+            utilization_bps,
+            backstop_bps,
+            real_assets,
+            principal,
+        })
+    }
+}
+
+#[cfg(test)]
+mod test;

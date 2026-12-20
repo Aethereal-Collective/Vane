@@ -2045,7 +2045,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "vane-adapter-aquarius"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "vane-adapter-blend"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "vane-adapter-defindex"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "vane-adapter-soroswap"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",

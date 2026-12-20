@@ -154,11 +154,10 @@ export function HeroRoutingWorkbench({
 
 const APY_DATA = [
   { name: "DeFindex", apy: 5.8, accent: false },
-  { name: "Curve", apy: 6.4, accent: false },
   { name: "Blend V2", apy: 7.2, accent: true },
-  { name: "Templar", apy: 7.5, accent: true },
-  { name: "Spectra", apy: 8.4, accent: true },
-  { name: "Zenex", apy: 11.2, accent: true },
+  { name: "Soroswap bUSDC", apy: 7.4, accent: true },
+  { name: "Aquarius", apy: 7.8, accent: true },
+  { name: "Soroswap USDC", apy: 8.1, accent: true },
 ];
 
 export function ApySpreadChart() {
@@ -211,10 +210,10 @@ export function ApySpreadChart() {
 }
 
 const UTIL_ROWS = [
-  { name: "Curve Stable Pool", util: 48.0, cap: 90 },
-  { name: "Templar Precept", util: 58.0, cap: 90 },
-  { name: "Blend FixedV2", util: 64.0, cap: 90 },
-  { name: "Zenex Perps Vault", util: 71.0, cap: 80 },
+  { name: "DeFindex XLM Vault", util: 45.0, cap: 90 },
+  { name: "Soroswap XLM/USDC", util: 52.0, cap: 90 },
+  { name: "Aquarius Stableswap", util: 55.0, cap: 85 },
+  { name: "Soroswap XLM/bUSDC", util: 58.0, cap: 85 },
 ];
 
 export function UtilizationCeilingMonitor() {
@@ -442,19 +441,19 @@ export function StrategyAllocationChart({
   const rows =
     variant === "conservative"
       ? [
-          { name: "Templar + Blend + XOXNO", pct: 60, apy: "7.20%" },
-          { name: "Curve + DeFindex", pct: 30, apy: "6.10%" },
+          { name: "DeFindex + Blend V2", pct: 60, apy: "6.40%" },
+          { name: "Soroswap XLM/USDC", pct: 30, apy: "8.10%" },
           { name: "Idle Buffer", pct: 10, apy: "Instant" },
         ]
       : variant === "balanced"
         ? [
-            { name: "Templar + Blend + Curve + XOXNO", pct: 55, apy: "7.15%" },
-            { name: "Spectra + Aquarius + Soroswap", pct: 25, apy: "8.10%" },
-            { name: "Zenex + AXIS + Idle Buffer", pct: 20, apy: "10.40%" },
+            { name: "DeFindex + Blend V2", pct: 40, apy: "6.40%" },
+            { name: "Soroswap XLM/USDC + bUSDC", pct: 35, apy: "7.80%" },
+            { name: "Aquarius + Idle Buffer", pct: 25, apy: "7.80%" },
           ]
         : [
-            { name: "Spectra RWA + Curve Stable", pct: 50, apy: "7.40%" },
-            { name: "Templar + Blend Institutional", pct: 35, apy: "7.35%" },
+            { name: "DeFindex Liquid Vault", pct: 45, apy: "5.80%" },
+            { name: "Soroswap + Aquarius", pct: 40, apy: "7.90%" },
             { name: "Idle Buffer", pct: 15, apy: "Instant" },
           ];
 

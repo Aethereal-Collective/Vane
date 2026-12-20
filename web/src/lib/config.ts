@@ -10,7 +10,7 @@ export const NETWORK_CONFIG = {
     explorerContractBase: "https://stellar.expert/explorer/testnet/contract/",
     usdcContract: import.meta.env.VITE_ASSET_CONTRACT_ID || "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     blendPool: "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
-    defindexVault: "CBMVK2JK6NTOT2O4HNQAIQFJY232BHKGLIMXDVQVHIIZKDACXDFZDWHN",
+    defindexVault: "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6",
   },
   mainnet: {
     name: "Stellar Mainnet",
@@ -31,14 +31,9 @@ export const VANE_CONTRACTS = {
   adapters: {
     blend: import.meta.env.VITE_ADAPTER_BLEND_ID || "",
     defindex: import.meta.env.VITE_ADAPTER_DEFINDEX_ID || "",
-    spectra: import.meta.env.VITE_ADAPTER_SPECTRA_ID || "",
-    curve: import.meta.env.VITE_ADAPTER_CURVE_ID || "",
-    templar: import.meta.env.VITE_ADAPTER_TEMPLAR_ID || "",
-    xoxno: import.meta.env.VITE_ADAPTER_XOXNO_ID || "",
-    aquarius: import.meta.env.VITE_ADAPTER_AQUARIUS_ID || "",
     soroswap: import.meta.env.VITE_ADAPTER_SOROSWAP_ID || "",
-    zenex: import.meta.env.VITE_ADAPTER_ZENEX_ID || "",
-    axis: import.meta.env.VITE_ADAPTER_AXIS_ID || "",
+    soroswap_b: import.meta.env.VITE_ADAPTER_SOROSWAP_B_ID || "",
+    aquarius: import.meta.env.VITE_ADAPTER_AQUARIUS_ID || "",
   },
 };
 

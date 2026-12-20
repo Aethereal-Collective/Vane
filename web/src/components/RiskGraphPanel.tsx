@@ -7,6 +7,7 @@ import { INDEXER_URL } from "../lib/config";
 import { getPoolTvlUsd, type VenueRiskInput } from "../lib/risk";
 import { getRiskProfile, type LetterGrade } from "../lib/riskGraph";
 import {
+  executeX402Payment,
   fetchProtocol30Status,
   type LiveVaultState,
   type Protocol30Status,
@@ -17,6 +18,8 @@ interface RiskGraphPanelProps {
   venues: VenueRiskInput[];
   vault: LiveVaultState | null;
   latestTxHash?: string;
+  walletAddr?: string;
+  onConnect?: () => void;
 }
 
 function gradeBadgeVariant(grade: LetterGrade): "positive" | "warning" | "danger" {
@@ -25,7 +28,13 @@ function gradeBadgeVariant(grade: LetterGrade): "positive" | "warning" | "danger
   return "danger";
 }
 
-export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPanelProps) {
+export function RiskGraphPanel({
+  venues,
+  vault,
+  latestTxHash = "",
+  walletAddr = "",
+  onConnect,
+}: RiskGraphPanelProps) {
   const [selectedTag, setSelectedTag] = useState<string>(
     venues[0]?.protocolTag || "blend"
   );
@@ -174,9 +183,13 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
               Grade {profile.grade}
             </Badge>
             <Badge variant="outline" className="font-mono text-xs">
-              {profile.executionMode === "live-cpi"
+              {profile.protocolTag === "blend"
                 ? "Live Blend V2 CPI"
-                : "Testnet Sandbox"}
+                : profile.protocolTag === "defindex"
+                  ? "Live DeFindex CPI"
+                  : profile.protocolTag === "aquarius"
+                    ? "Live Aquarius CPI"
+                    : "Live Soroswap CPI"}
             </Badge>
           </div>
         </CardHeader>
@@ -259,7 +272,7 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
                 On-Chain Accounting
               </div>
               <p className="mt-1 text-xs text-[var(--fg-body)]">
-                {vault ? `${vault.adapterCount} adapters live` : "10 adapters live"} with hard caps, rolling price anchor, and async redemption queue.
+                {vault ? `${vault.adapterCount} live CPI adapters` : "5 live CPI adapters"} with hard caps, rolling price anchor, and async redemption queue.
               </p>
             </div>
 
@@ -340,6 +353,43 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
               >
                 Verify TX (x402)
               </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="accent"
+                disabled={apiLoading}
+                onClick={async () => {
+                  if (!walletAddr) {
+                    onConnect?.();
+                    return;
+                  }
+                  setApiLoading(true);
+                  try {
+                    const hash = await executeX402Payment(
+                      walletAddr,
+                      "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL"
+                    );
+                    setTxProofInput(hash);
+                    await callApi("paid", "/api/v1/agent/risk-graph", hash);
+                  } catch (err) {
+                    setApiStatus(402);
+                    setApiBody(
+                      JSON.stringify(
+                        {
+                          error: "Wallet x402 payment failed",
+                          detail: err instanceof Error ? err.message : String(err),
+                        },
+                        null,
+                        2
+                      )
+                    );
+                    setApiLoading(false);
+                  }
+                }}
+                className="font-mono text-xs"
+              >
+                {walletAddr ? "Pay 0.01 XLM & Unlock" : "Connect Wallet (x402)"}
+              </Button>
             </div>
 
             <pre className="max-h-56 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
@@ -362,10 +412,10 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
           </div>
           <p className="font-mono text-xs text-[var(--muted)] break-all">
             {p30Status?.muxedAddress ||
-              "WASMFF7EWS4Q7HHSDDKIVEPZ5IXX4OH2KDSDT2DL6XS3A4P4WYG6IAAAAAAAAAAECIMMK"}
+              "WD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQAAAAAAAAAAECKNXM"}
           </p>
           <a
-            href="https://stellar.expert/explorer/testnet/tx/b9504f4d95c9ac7daec03744aa7dd35f07fd0c55ab546ec273d15cf4acad1553"
+            href="https://stellar.expert/explorer/testnet/tx/cdbeba14e6e44646166b15396601735c7c44306d0bd0ab2646800a3925426cb9"
             target="_blank"
             rel="noreferrer"
             className="inline-block font-mono text-xs text-[var(--accent)] hover:underline"
@@ -390,7 +440,7 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
           </p>
           <div className="flex flex-wrap gap-4 font-mono text-xs">
             <a
-              href="https://stellar.expert/explorer/testnet/tx/a4b2779af504baa1684c7168e47e86f415ff9e225e1cbb7bcaeb3f17ab57a60b"
+              href="https://stellar.expert/explorer/testnet/tx/4a073f495491c39d2dd190b8376242c136a6128c9a40a39f9b36859811c342f1"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
@@ -398,7 +448,7 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
               PQ Pause TX
             </a>
             <a
-              href="https://stellar.expert/explorer/testnet/tx/8021e30e7254017e85b68d3ba1b0d7bf2c653aaf24c76c161e3bb6eb85283379"
+              href="https://stellar.expert/explorer/testnet/tx/1fc493365f9e1449353379dddb5b5cffb2e9eb32a1f5474fca976b53253aabdf"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
@@ -406,7 +456,7 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
               PQ Unpause TX
             </a>
             <a
-              href="https://stellar.expert/explorer/testnet/tx/c6f84aca33ce01d0aa1fc8cdd3f86525cb86301d21b22ce511828fea55955f17"
+              href="https://stellar.expert/explorer/testnet/tx/5a1ee4b3a848b53c5170662c7d48d55735156c08d8bcf6598061d8df67eee67c"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"

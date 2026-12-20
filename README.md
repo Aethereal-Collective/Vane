@@ -19,14 +19,14 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 
 | Capability | Proof Detail | Stellar Expert |
 |---|---|---|
-| **CAP-84 `W...` Muxed Contract Sub-Account** | `deposit_muxed` (`muxed_id: 1042`, `WASMFF7EWS4Q7HHSDDKIVEPZ5IXX4OH2KDSDT2DL6XS3A4P4WYG6IAAAAAAAAAAECIMMK`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/b9504f4d95c9ac7daec03744aa7dd35f07fd0c55ab546ec273d15cf4acad1553) |
-| **CAP-87 `ML-DSA-65` PQ Key Registration** | `set_guardian_pq_key` (`1,952`-byte NIST FIPS-204 verifying key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/b1edfa4dca5a58f3797246f87c5721294bcf376733d50ee660f2c7319a48e43b) |
-| **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` verified by `env.crypto().ml_dsa_65_verify` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/a4b2779af504baa1684c7168e47e86f415ff9e225e1cbb7bcaeb3f17ab57a60b) |
-| **CAP-87 `ML-DSA-65` PQ Unpause (Nonce #1)** | `pq_emergency_pause(false)` with replay-protected nonce increment | [Verify TX](https://stellar.expert/explorer/testnet/tx/8021e30e7254017e85b68d3ba1b0d7bf2c653aaf24c76c161e3bb6eb85283379) |
-| **ERC-4626 Exact-Out `mint` & `withdraw_assets`** | Exact-share `mint(5 vUSDC)` + exact-asset `withdraw_assets(5 USDC)` with ceiling rounding | [Mint TX](https://stellar.expert/explorer/testnet/tx/d48abe2fae433f68a7c1c00a62e939974d4dce40ad430d4863711c0d1d17d8ab) / [Withdraw TX](https://stellar.expert/explorer/testnet/tx/86df9499f9750ae963cdd2ec556355cfc864ef60a88d127053db9f2d4958cbee) |
-| **Timelocked WASM Upgrade & Guardian Revoke** | `submit_upgrade(sha256)` 24h user exit window + `revoke_pending_upgrade` | [Submit TX](https://stellar.expert/explorer/testnet/tx/c6f84aca33ce01d0aa1fc8cdd3f86525cb86301d21b22ce511828fea55955f17) / [Revoke TX](https://stellar.expert/explorer/testnet/tx/53f936d7293eca8ef3e08880ef20f2451d58d0dd0b0a5b8101c834c53cb76697) |
-| **Live Blend V2 CPI Utilization Guard** | Live Blend V2 pool `CCEBVD...4HGF` at `97.85%` util auto-isolated into `WindDown` (`0%` cap) | [Router State](https://stellar.expert/explorer/testnet/contract/CASMFF7EWS4Q7HHSDDKIVEPZ5IXX4OH2KDSDT2DL6XS3A4P4WYG6IZIZ) |
-| **Live Horizon `x402` Payment Proof** | Confirmed Horizon payment to `GDKGQ63Q...GFXBCL` (`0.01 XLM`, issuer-checked) | [Verify TX](https://stellar.expert/explorer/testnet/tx/2c3e7d7689b3da8acc237c3323d4ba8edd1fe1c76235696a3a6422de61dc1455) |
+| **CAP-84 `W...` Muxed Contract Sub-Account** | `deposit_muxed` (`muxed_id: 1042`, `WD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQAAAAAAAAAAECKNXM`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/cdbeba14e6e44646166b15396601735c7c44306d0bd0ab2646800a3925426cb9) |
+| **CAP-87 `ML-DSA-65` PQ Key Registration** | `set_guardian_pq_key` (`1,952`-byte NIST FIPS-204 verifying key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/a1cda9b631224daad48398de5d107ccd0235dec663f2610d6e6443984a8419f1) |
+| **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` verified by `env.crypto().ml_dsa_65_verify` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/4a073f495491c39d2dd190b8376242c136a6128c9a40a39f9b36859811c342f1) |
+| **CAP-87 `ML-DSA-65` PQ Unpause (Nonce #1)** | `pq_emergency_pause(false)` with replay-protected nonce increment | [Verify TX](https://stellar.expert/explorer/testnet/tx/1fc493365f9e1449353379dddb5b5cffb2e9eb32a1f5474fca976b53253aabdf) |
+| **ERC-4626 Exact-Out `mint` & `withdraw_assets`** | Exact-share `mint(5 vUSDC)` + exact-asset `withdraw_assets(5 USDC)` with ceiling rounding | [Mint TX](https://stellar.expert/explorer/testnet/tx/06c516e85d2116e79f61ee5065cd1a1de9f2badec0066db5ce84e953ba470bf9) / [Withdraw TX](https://stellar.expert/explorer/testnet/tx/51f4ce8b50699d5e761bd07e1ac41786205668dbca8ba9dcd2201efe1aee2641) |
+| **Timelocked WASM Upgrade & Guardian Revoke** | `submit_upgrade(sha256)` 24h user exit window + `revoke_pending_upgrade` | [Submit TX](https://stellar.expert/explorer/testnet/tx/5a1ee4b3a848b53c5170662c7d48d55735156c08d8bcf6598061d8df67eee67c) / [Revoke TX](https://stellar.expert/explorer/testnet/tx/3999777685b28eb7ae8238c3dc696bbbad4075a2ce19ebd8aa54a986cedf3913) |
+| **Live Blend V2 CPI Utilization Guard** | Live Blend V2 pool `CCEBVD...4HGF` at `97.88%` util auto-isolated into `WindDown` (`0%` cap) | [Router State](https://stellar.expert/explorer/testnet/contract/CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G) |
+| **Live Horizon `x402` Payment Proof** | Confirmed Horizon payment to `GDKGQ63Q...GFXBCL` (`0.01 XLM`, issuer-checked) | [Verify TX](https://stellar.expert/explorer/testnet/tx/4d274e5bd211f19879c1bff051f5cac6e7360dfd3275d9929a74eb8f6d99d95a) |
 
 ## Architecture & Security Design
 
@@ -36,29 +36,27 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 - **Asymmetric Timelock & Anti-Sandwich:** `24h` timelock for cap hikes, fee increases, timelock reductions, and un-impairment; `0s` instant cuts, Guardian `force_mark_impaired`, `VIRTUAL_OFFSET = 1_000_000`, `TrackedIdleAssets`, and weighted linear `ProfitUnlockPeriod` (`6h`).
 - **High-Water Mark (HWM) Fees:** 0% deposit/withdraw fees, 0% management fee, and a 10% performance fee strictly above the historical High-Water Mark (70% Curator / 30% Protocol Treasury).
 
-## Live Stellar Testnet Deployments (Protocol 30)
+## Live Stellar Testnet Deployments (Protocol 30, 100% Real CPI)
 
-| Component | Mode | Contract ID |
+| Component | Target Protocol / Mode | Contract ID |
 |---|---|---|
-| `vane-router` | Core Vault (`CAP-84` + `CAP-87`) | `CASMFF7EWS4Q7HHSDDKIVEPZ5IXX4OH2KDSDT2DL6XS3A4P4WYG6IZIZ` |
-| `Blend FixedV2 Pool` | **Live Blend V2 CPI** (`vane-adapter-blend`) | `CD3WZDCPIO74WXNB4GR6NOG3HEG6OZABKAMCHDZ73VVPJWDDBTRSUHSN` |
-| `DeFindex Autocompound Vault` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CDU7EHUWNOBHLKJLKK2J54NEXZ5DFJQFQPXIM7UQE63SZNTKXSVY6SZH` |
-| `Spectra Fixed-Rate RWA` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CCMDF3ARQ4JYKH4XFGZVCU34VQQFIFJWBTQ6TPJ3SPQGE2CKNSWDVJJY` |
-| `Curve Stable Pool` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CDGOECCTZSG6TZWVK4ODTNFEHRUTCFRQWOWN57U4WJ35YCTOJHL4VRWZ` |
-| `Templar Precept Lending` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CDDF5PQUXCSSRMS6HSM6S6XTBXGBGZKGGVLOMFL5AODSDYNUZAOPBXKH` |
-| `XOXNO Lending Hub` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CAVHVAYQHPKUYJ2WHEWDLLTDLUW7NOYUAMCUNU4TUE7LDNVJXDO6P64F` |
-| `Aquarius Stable LP` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CBTBH5U76J5XQZ4YJE5AFXKH6WRDPB6AQ5QTVYLVSBMM2EQV33ZMZKO2` |
-| `Soroswap Stable LP` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CA6FSDOTMT7RGY3B4LZCEJ4WXIQ45NNIL3DOUI25HU7TCNJPJ55OT65Y` |
-| `Zenex Perps Vault` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CBEHXXZBWHPV4SWACPUFVGTAJJBSX2LKEWLDFYXA2IWTHEGRKWK2Z6PC` |
-| `AXIS Orderbook Vault` | Testnet Sandbox Reserve Adapter (`vane-adapter`) | `CD6ZEFEP3KQ7PIC4XVZA4MTIO2JCDMF5HR6K3NLCRMFTKVTC6X3VVFJW` |
+| `vane-router` | Core Vault (`CAP-84` + `CAP-87`) | `CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G` |
+| `Blend FixedV2 Pool` | **Live Blend V2 CPI** (`CCEBVD...4HGF`) | `CC7VOPJJ5UFIJZO34PGT2UDL4Z3L5XWSNTHA4RTRDCJMX4FHL5IBGBRD` |
+| `DeFindex XLM Vault` | **Live DeFindex CPI** (`CCLV4H...FSF6`) | `CCQXODJW35XRKYABQN6GLDABVRIWEIKYOSFGNGRKF4KXG5A7ZHOQ7RIC` |
+| `Soroswap XLM/USDC LP` | **Live Soroswap CPI** (`CCBX3N...7RQS`) | `CATOGEOB5CKMUTAXX6NWKVIMYZYFYMH32VSITDVCFYZBC2GQMT6WXVZN` |
+| `Soroswap XLM/bUSDC LP` | **Live Soroswap CPI** (`CBR76W...YM3V`) | `CAN4AWFHJGWVUIHGO2V3G6KOPCSQW42CL5GA5FYF3OX4HUXYLF4COQDS` |
+| `Aquarius Stableswap LP` | **Live Aquarius CPI** (`CDYWN3...QJPB`) | `CA3XUBAKVTVHKSP2KLB3XRGTHR56OE3P77R5KKYR4ZBJY3FOJEMPIJQ3` |
 
-*(Honest Deployment Disclosure: Slot #1 `Blend FixedV2 Pool` executes real live Soroban CPI calls against Blend V2 Testnet pool `CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF`. Slots #2 to #10 use `vane-adapter` testnet sandbox reserve contracts to demonstrate multi-venue water-filling rebalancing and risk isolation prior to SCF Mainnet Milestone 1 production CPI audits.)*
+*(Zero Testnet sandbox adapters deployed: 100% of active routing slots execute real Soroban CPI calls against live Stellar Protocol 30 Testnet DeFi contracts.)*
 
 ## Repository Structure
 
 - `contracts/vane-router/`: Core curated yield router vault (`soroban-sdk 30.0.0`, 75 unit/E2E/audit/CAP-84/CAP-87/ERC-4626/upgrade tests).
 - `contracts/vane-adapter-blend/`: Live Blend V2 protocol CPI adapter (`b_rate` `1e12` accounting, on-chain `BlendReserveData` utilization/backstop/APY derivation, `BLND` reward sweep, 4 tests).
-- `contracts/vane-adapter/`: Standardized SEP-41 testnet sandbox yield venue adapter.
+- `contracts/vane-adapter-defindex/`: Live DeFindex protocol CPI adapter (`CCLV4H...FSF6` share NAV & single-sided withdrawal, 1 test).
+- `contracts/vane-adapter-soroswap/`: Live Soroswap AMM pair CPI adapter (`CCBX3N...7RQS` & `CBR76W...YM3V` zap LP deposit/withdraw, 1 test).
+- `contracts/vane-adapter-aquarius/`: Live Aquarius Stableswap CPI adapter (`CDYWN3...QJPB` single-coin exit & kill-switch guard, 1 test).
+- `contracts/vane-adapter/`: Standardized SEP-41 adapter trait mock used in router unit tests.
 - `packages/sdk/`: `@vane/sdk` TypeScript SDK and embeddable Partner Widget builder.
 - `packages/cli/`: `@vane/cli` Operator & Guardian CLI (`--dry-run` / `--send`).
 - `services/keeper/`: `@vane/keeper` automated water-filling rebalancer and Telegram/Discord alerting Worker.
@@ -69,7 +67,7 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 ## Quick Start
 
 ```bash
-# 1. Smart contracts (79 Rust tests)
+# 1. Smart contracts (82 Rust tests)
 cd contracts && cargo test && stellar contract build
 
 # 2. Frontend

@@ -9,7 +9,7 @@ import {
 import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID =
-  "CASMFF7EWS4Q7HHSDDKIVEPZ5IXX4OH2KDSDT2DL6XS3A4P4WYG6IZIZ";
+  "CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G";
 const DEFAULT_X402_PAY_TO =
   "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
 const DEFAULT_TESTNET_USDC_ISSUER =
@@ -21,13 +21,10 @@ const STROOPS = 10_000_000;
 
 const DEFILLAMA_SLUG_MAP: Record<string, string[]> = {
   blend: ["blend-pools-v2", "blend-pools"],
-  curve: ["curve-dex"],
   defindex: ["defindex"],
   aquarius: ["aquarius-stellar"],
   soroswap: ["soroswap"],
-  spectra: ["spectra-v2", "spectra"],
-  xoxno: ["xoxno"],
-  templar: ["templar-protocol", "templar"],
+  soroswap_b: ["soroswap"],
 };
 
 function parseStatus(raw: unknown): "Active" | "WindDown" | "Impaired" | "Removed" {

@@ -1,16 +1,25 @@
-# Deploy Vane V2 (SEP-41 vUSDC + Asymmetric Timelock + Linear Profit Unlocking + 10 Adapters) to Stellar Testnet
+# Deploy Vane Protocol (100% Real Stellar Testnet CPI Adapters: Blend V2 + DeFindex + Soroswap + Aquarius)
 $ErrorActionPreference = "Stop"
 
 $stellar = Join-Path $env:USERPROFILE ".cargo\bin\stellar.exe"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $wasmDir = Join-Path $repoRoot "contracts\target\wasm32v1-none\release"
 $routerWasm = Join-Path $wasmDir "vane_router.wasm"
-$adapterWasm = Join-Path $wasmDir "vane_adapter.wasm"
 $blendAdapterWasm = Join-Path $wasmDir "vane_adapter_blend.wasm"
-$liveBlendPoolId = "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF"
+$defindexAdapterWasm = Join-Path $wasmDir "vane_adapter_defindex.wasm"
+$soroswapAdapterWasm = Join-Path $wasmDir "vane_adapter_soroswap.wasm"
+$aquariusAdapterWasm = Join-Path $wasmDir "vane_adapter_aquarius.wasm"
 
-if (-not (Test-Path $routerWasm) -or -not (Test-Path $adapterWasm) -or -not (Test-Path $blendAdapterWasm)) {
-  throw "WASM artifacts not found in $wasmDir. Run 'stellar contract build' first."
+$liveBlendPoolId = "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF"
+$liveDefindexVaultId = "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6"
+$liveSoroswapCirclePairId = "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS"
+$liveSoroswapBlendPairId = "CBR76WMT6J733CCVBP23M2EL5QGP5HXLPEFNFZGZ7IB6QHOJAHP7YM3V"
+$liveAquariusStablePoolId = "CDYWN3AWG6TDICN6D2AQBOVFPH62GWMFIKOK43NFQEAY6LX4PMTOQJPB"
+
+foreach ($w in @($routerWasm, $blendAdapterWasm, $defindexAdapterWasm, $soroswapAdapterWasm, $aquariusAdapterWasm)) {
+  if (-not (Test-Path $w)) {
+    throw "WASM artifact not found: $w. Run 'stellar contract build' first."
+  }
 }
 
 Write-Host "=== 1. Ensuring funded Testnet identity (vane-deployer) ==="
@@ -29,7 +38,7 @@ Write-Host "Deployer: $deployer"
 $assetId = (& $stellar contract id asset --asset native --network testnet).Trim()
 Write-Host "Asset SAC: $assetId"
 
-Write-Host "`n=== 2. Deploying upgraded vane-router (Protocol 30) ==="
+Write-Host "`n=== 2. Deploying vane-router (Protocol 30) ==="
 $rolesFile = Join-Path $env:TEMP "vane_roles_v2.json"
 @{
   owner = $deployer
@@ -52,146 +61,157 @@ $routerId = (& $stellar contract deploy `
 Remove-Item -Path $rolesFile -ErrorAction SilentlyContinue
 Write-Host "VaneRouter deployed: $routerId"
 
-Write-Host "`n=== 3. Deploying & Configuring 10 Yield Venue Adapters (Slot #1 = Live Blend V2 CPI) ==="
-$specs = @(
-  @{ env="VITE_ADAPTER_BLEND_ID";    name="Blend FixedV2 Pool";           tag="blend";    tier=1; apy=720;  util=6400; backstop=1850; maxAlloc=2500; maxCap="250000000000"; maxUtil=9000 },
-  @{ env="VITE_ADAPTER_DEFINDEX_ID"; name="DeFindex Autocompound Vault";  tag="defindex"; tier=1; apy=580;  util=5100; backstop=2400; maxAlloc=1500; maxCap="150000000000"; maxUtil=9000 },
-  @{ env="VITE_ADAPTER_SPECTRA_ID";  name="Spectra Fixed-Rate RWA";       tag="spectra";  tier=2; apy=840;  util=4200; backstop=1500; maxAlloc=1200; maxCap="120000000000"; maxUtil=8500 },
-  @{ env="VITE_ADAPTER_CURVE_ID";    name="Curve Stable Pool";            tag="curve";    tier=1; apy=640;  util=4800; backstop=2200; maxAlloc=2000; maxCap="200000000000"; maxUtil=9000 },
-  @{ env="VITE_ADAPTER_TEMPLAR_ID";  name="Templar Precept Lending";      tag="templar";  tier=1; apy=750;  util=5800; backstop=1900; maxAlloc=2000; maxCap="200000000000"; maxUtil=9000 },
-  @{ env="VITE_ADAPTER_XOXNO_ID";    name="XOXNO Lending Hub";            tag="xoxno";    tier=1; apy=690;  util=5500; backstop=1750; maxAlloc=1500; maxCap="150000000000"; maxUtil=9000 },
-  @{ env="VITE_ADAPTER_AQUARIUS_ID"; name="Aquarius Stable LP";           tag="aquarius"; tier=2; apy=780;  util=6100; backstop=1400; maxAlloc=1200; maxCap="120000000000"; maxUtil=8500 },
-  @{ env="VITE_ADAPTER_SOROSWAP_ID"; name="Soroswap Stable LP";           tag="soroswap"; tier=2; apy=810;  util=6300; backstop=1350; maxAlloc=1200; maxCap="120000000000"; maxUtil=8500 },
-  @{ env="VITE_ADAPTER_ZENEX_ID";    name="Zenex Perps Vault";            tag="zenex";    tier=3; apy=1120; util=7100; backstop=1100; maxAlloc=600;  maxCap="60000000000";  maxUtil=8000 },
-  @{ env="VITE_ADAPTER_AXIS_ID";     name="AXIS Orderbook Vault";         tag="axis";     tier=3; apy=960;  util=6600; backstop=1200; maxAlloc=500;  maxCap="50000000000";  maxUtil=8000 }
-)
-
+Write-Host "`n=== 3. Deploying 5 Real Live Stellar CPI Adapters (Zero Sandbox) ==="
 $deployed = @{}
-foreach ($s in $specs) {
-  if ($s.tag -eq "blend") {
-    $id = (& $stellar contract deploy `
-      --wasm $blendAdapterWasm `
-      --source vane-deployer `
-      --network testnet `
-      -- `
-      --admin $deployer `
-      --router $routerId `
-      --asset $assetId `
-      --blend_pool $liveBlendPoolId `
-      --reserve_index 0 `
-      --name $s.name `
-      --protocol_tag $s.tag `
-      --risk_tier $s.tier `
-      --apy_bps $s.apy `
-      --utilization_bps $s.util `
-      --backstop_bps $s.backstop).Trim()
-  } else {
-    $id = (& $stellar contract deploy `
-      --wasm $adapterWasm `
-      --source vane-deployer `
-      --network testnet `
-      -- `
-      --admin $deployer `
-      --router $routerId `
-      --asset $assetId `
-      --name $s.name `
-      --protocol_tag $s.tag `
-      --risk_tier $s.tier `
-      --apy_bps $s.apy `
-      --utilization_bps $s.util `
-      --backstop_bps $s.backstop).Trim()
-  }
-  $deployed[$s.env] = $id
-  & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- add_adapter --adapter $id --risk_tier $s.tier --max_util_bps $s.maxUtil | Out-Null
-  & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $id --max_allocation_bps $s.maxAlloc --max_absolute_cap $s.maxCap --status 0 | Out-Null
-  Write-Host "Deployed & configured $($s.tag): $id"
-}
 
-Write-Host "`n=== 3b. Configuring Risk Groups, Deposit Limit ($5M), & Checking Live Blend Pool Utilization ==="
+# 1. Blend V2 Lending Pool
+$blendId = (& $stellar contract deploy `
+  --wasm $blendAdapterWasm `
+  --source vane-deployer `
+  --network testnet `
+  -- `
+  --admin $deployer `
+  --router $routerId `
+  --asset $assetId `
+  --blend_pool $liveBlendPoolId `
+  --reserve_index 0 `
+  --name "Blend FixedV2 Pool" `
+  --protocol_tag "blend" `
+  --risk_tier 1 `
+  --apy_bps 720 `
+  --utilization_bps 6400 `
+  --backstop_bps 1850).Trim()
+$deployed["VITE_ADAPTER_BLEND_ID"] = $blendId
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- add_adapter --adapter $blendId --risk_tier 1 --max_util_bps 9000 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $blendId --max_allocation_bps 2500 --max_absolute_cap 250000000000 --status 0 | Out-Null
+Write-Host "Deployed Blend V2 CPI: $blendId"
+
+# 2. DeFindex XLM Vault
+$defindexId = (& $stellar contract deploy `
+  --wasm $defindexAdapterWasm `
+  --source vane-deployer `
+  --network testnet `
+  -- `
+  --admin $deployer `
+  --router $routerId `
+  --asset $assetId `
+  --defindex_vault $liveDefindexVaultId `
+  --name "DeFindex XLM Vault" `
+  --protocol_tag "defindex" `
+  --risk_tier 1 `
+  --apy_bps 580 `
+  --utilization_bps 4500 `
+  --backstop_bps 2200).Trim()
+$deployed["VITE_ADAPTER_DEFINDEX_ID"] = $defindexId
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- add_adapter --adapter $defindexId --risk_tier 1 --max_util_bps 9000 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $defindexId --max_allocation_bps 4000 --max_absolute_cap 400000000000 --status 0 | Out-Null
+Write-Host "Deployed DeFindex CPI: $defindexId"
+
+# 3. Soroswap XLM/CircleUSDC Pair
+$soroswapId = (& $stellar contract deploy `
+  --wasm $soroswapAdapterWasm `
+  --source vane-deployer `
+  --network testnet `
+  -- `
+  --admin $deployer `
+  --router $routerId `
+  --asset $assetId `
+  --pair $liveSoroswapCirclePairId `
+  --name "Soroswap XLM/USDC LP" `
+  --protocol_tag "soroswap" `
+  --risk_tier 1 `
+  --apy_bps 810 `
+  --utilization_bps 5200 `
+  --backstop_bps 1500).Trim()
+$deployed["VITE_ADAPTER_SOROSWAP_ID"] = $soroswapId
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- add_adapter --adapter $soroswapId --risk_tier 1 --max_util_bps 9000 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $soroswapId --max_allocation_bps 3000 --max_absolute_cap 300000000000 --status 0 | Out-Null
+Write-Host "Deployed Soroswap XLM/USDC CPI: $soroswapId"
+
+# 4. Soroswap XLM/BlendUSDC Pair
+$soroswapBId = (& $stellar contract deploy `
+  --wasm $soroswapAdapterWasm `
+  --source vane-deployer `
+  --network testnet `
+  -- `
+  --admin $deployer `
+  --router $routerId `
+  --asset $assetId `
+  --pair $liveSoroswapBlendPairId `
+  --name "Soroswap XLM/bUSDC LP" `
+  --protocol_tag "soroswap_b" `
+  --risk_tier 2 `
+  --apy_bps 740 `
+  --utilization_bps 5800 `
+  --backstop_bps 1350).Trim()
+$deployed["VITE_ADAPTER_SOROSWAP_B_ID"] = $soroswapBId
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- add_adapter --adapter $soroswapBId --risk_tier 2 --max_util_bps 8500 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $soroswapBId --max_allocation_bps 2000 --max_absolute_cap 200000000000 --status 0 | Out-Null
+Write-Host "Deployed Soroswap XLM/bUSDC CPI: $soroswapBId"
+
+# 5. Aquarius Stableswap Pool
+$aquariusId = (& $stellar contract deploy `
+  --wasm $aquariusAdapterWasm `
+  --source vane-deployer `
+  --network testnet `
+  -- `
+  --admin $deployer `
+  --router $routerId `
+  --asset $assetId `
+  --aqua_pool $liveAquariusStablePoolId `
+  --coin_index 1 `
+  --num_coins 2 `
+  --name "Aquarius Stableswap LP" `
+  --protocol_tag "aquarius" `
+  --risk_tier 2 `
+  --apy_bps 780 `
+  --utilization_bps 5500 `
+  --backstop_bps 1400).Trim()
+$deployed["VITE_ADAPTER_AQUARIUS_ID"] = $aquariusId
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- add_adapter --adapter $aquariusId --risk_tier 2 --max_util_bps 8500 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $aquariusId --max_allocation_bps 1500 --max_absolute_cap 150000000000 --status 0 | Out-Null
+Write-Host "Deployed Aquarius Stableswap CPI: $aquariusId"
+
+Write-Host "`n=== 3b. Configuring Risk Groups, Deposit Limit ($5M), Slippage (100 bps) & Checking Live Blend Util ==="
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_deposit_limit --limit 50000000000000 | Out-Null
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group lending --max_group_bps 5500 | Out-Null
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group dex_lp --max_group_bps 3500 | Out-Null
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group rwa_perp --max_group_bps 2500 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_max_rebalance_slippage_bps --bps 100 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group lending --max_group_bps 3500 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group vaults --max_group_bps 4500 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group amm_lp --max_group_bps 6500 | Out-Null
 
-$groupMap = @{
-  "VITE_ADAPTER_BLEND_ID"    = "lending"
-  "VITE_ADAPTER_TEMPLAR_ID"  = "lending"
-  "VITE_ADAPTER_XOXNO_ID"    = "lending"
-  "VITE_ADAPTER_DEFINDEX_ID" = "dex_lp"
-  "VITE_ADAPTER_CURVE_ID"    = "dex_lp"
-  "VITE_ADAPTER_AQUARIUS_ID" = "dex_lp"
-  "VITE_ADAPTER_SOROSWAP_ID" = "dex_lp"
-  "VITE_ADAPTER_SPECTRA_ID"  = "rwa_perp"
-  "VITE_ADAPTER_ZENEX_ID"    = "rwa_perp"
-  "VITE_ADAPTER_AXIS_ID"     = "rwa_perp"
-}
-foreach ($kv in $groupMap.GetEnumerator()) {
-  & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $deployed[$kv.Key] --group $kv.Value | Out-Null
-}
-
-$blendId    = $deployed["VITE_ADAPTER_BLEND_ID"]
-$defindexId = $deployed["VITE_ADAPTER_DEFINDEX_ID"]
-$spectraId  = $deployed["VITE_ADAPTER_SPECTRA_ID"]
-$curveId    = $deployed["VITE_ADAPTER_CURVE_ID"]
-$templarId  = $deployed["VITE_ADAPTER_TEMPLAR_ID"]
-$xoxnoId    = $deployed["VITE_ADAPTER_XOXNO_ID"]
-$aquariusId = $deployed["VITE_ADAPTER_AQUARIUS_ID"]
-$soroswapId = $deployed["VITE_ADAPTER_SOROSWAP_ID"]
-$zenexId    = $deployed["VITE_ADAPTER_ZENEX_ID"]
-$axisId     = $deployed["VITE_ADAPTER_AXIS_ID"]
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $blendId --group lending | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $defindexId --group vaults | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $soroswapId --group amm_lp | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $soroswapBId --group amm_lp | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $aquariusId --group amm_lp | Out-Null
 
 $blendMetricsRaw = (& $stellar contract invoke --id $blendId --source vane-deployer --network testnet -- metrics) | Out-String
 $blendUtilBps = 0
 if ($blendMetricsRaw -match '"utilization_bps"\s*:\s*(\d+)') {
   $blendUtilBps = [int]$Matches[1]
 }
-$blendOverUtil = $blendUtilBps -gt 9000
-if ($blendOverUtil) {
+if ($blendUtilBps -gt 9000) {
   Write-Host "Live Blend V2 Testnet pool utilization is $blendUtilBps bps (>9000 bps hard cap). Placing Blend in WindDown (0% cap)."
   & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $blendId --max_allocation_bps 0 --max_absolute_cap 0 --status 1 | Out-Null
 } else {
   Write-Host "Live Blend V2 Testnet pool utilization is $blendUtilBps bps (within 9000 bps hard cap)."
 }
 
-Write-Host "`n=== 4. Seed Deposit ($3,500) + Partner Gateway ($500) + Water-Filling Rebalance across Healthy Venues ==="
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- deposit --user $deployer --amount 30000000000 | Out-Null
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- deposit_with_partner --user $deployer --amount 5000000000 --min_shares_out 4950000000 --partner_id 1042 | Out-Null
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- route_idle --max_hops 6 | Out-Null
-
-$moves = @()
-if (-not $blendOverUtil) {
-  $moves += @{ from=$blendId; to=$curveId;    amt="2000000000"; label="Blend -> Curve ($200)" }
-  $moves += @{ from=$blendId; to=$defindexId; amt="1500000000"; label="Blend -> DeFindex ($150)" }
-}
-$moves += @(
-  @{ from=$templarId;  to=$curveId;    amt="1500000000"; label="Templar -> Curve ($150)" },
-  @{ from=$templarId;  to=$defindexId; amt="600000000";  label="Templar -> DeFindex ($60)" },
-  @{ from=$xoxnoId;    to=$aquariusId; amt="1750000000"; label="XOXNO -> Aquarius ($175)" },
-  @{ from=$soroswapId; to=$aquariusId; amt="700000000";  label="Soroswap -> Aquarius ($70)" },
-  @{ from=$soroswapId; to=$defindexId; amt="700000000";  label="Soroswap -> DeFindex ($70)" },
-  @{ from=$spectraId;  to=$axisId;     amt="1050000000"; label="Spectra -> AXIS ($105)" },
-  @{ from=$zenexId;    to=$axisId;     amt="175000000";  label="Zenex -> AXIS ($17.50)" }
-)
-
-foreach ($m in $moves) {
-  & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- rebalance --from_adapter $m.from --to_adapter $m.to --amount $m.amt | Out-Null
-  Write-Host "Rebalanced: $($m.label)"
-}
-
-# Fund small yield reserve on DeFindex sandbox adapter so harvest has backed sandbox yield alongside live Blend b_rate
-& $stellar contract invoke --id $defindexId --source vane-deployer --network testnet -- fund_yield --funder $deployer --amount 50000000 | Out-Null
+Write-Host "`n=== 4. Seed Deposit ($1,000) + Partner Gateway ($200) + Auto-Route across Live Stellar Protocols ==="
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- deposit --user $deployer --amount 8000000000 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- deposit_with_partner --user $deployer --amount 2000000000 --min_shares_out 1900000000 --partner_id 1042 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- route_idle --max_hops 5 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- rebalance --from_adapter $soroswapId --to_adapter $defindexId --amount 150000000 | Out-Null
+Write-Host "Live CPI Rebalance #1 confirmed: Soroswap -> DeFindex ($15)"
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- rebalance --from_adapter $aquariusId --to_adapter $defindexId --amount 100000000 | Out-Null
+Write-Host "Live CPI Rebalance #2 confirmed: Aquarius -> DeFindex ($10)"
 
 Write-Host "`n=== 5. Activating Institutional Safeguards (Timelock + Profit Unlocking + Price Anchor) ==="
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_profit_unlock_period --seconds 21600 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_timelock --seconds 86400 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- harvest_and_accrue | Out-Null
 $anchorOk = (& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- check_price_anchor).Trim()
-$sym = (& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- symbol).Trim()
-$bal = (& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- balance --id $deployer).Trim()
-$pVol = (& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- partner_volume --partner_id 1042).Trim()
-$maxSlip = (& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- max_rebalance_slippage_bps).Trim()
-Write-Host "Price Anchor Healthy: $anchorOk | Token Symbol: $sym | Deployer vUSDC: $bal | Partner #1042 Vol: $pVol | Max Slippage Bps: $maxSlip"
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- get_user_position --user $deployer
+Write-Host "Price Anchor Healthy: $anchorOk"
 
 Write-Host "`n=== 6. Writing web/.env ==="
 $envContent = @"
@@ -199,14 +219,9 @@ VITE_VANE_ROUTER_ID=$routerId
 VITE_VANE_ASSET_ID=$assetId
 VITE_ADAPTER_BLEND_ID=$blendId
 VITE_ADAPTER_DEFINDEX_ID=$defindexId
-VITE_ADAPTER_SPECTRA_ID=$spectraId
-VITE_ADAPTER_CURVE_ID=$curveId
-VITE_ADAPTER_TEMPLAR_ID=$templarId
-VITE_ADAPTER_XOXNO_ID=$xoxnoId
-VITE_ADAPTER_AQUARIUS_ID=$aquariusId
 VITE_ADAPTER_SOROSWAP_ID=$soroswapId
-VITE_ADAPTER_ZENEX_ID=$zenexId
-VITE_ADAPTER_AXIS_ID=$axisId
+VITE_ADAPTER_SOROSWAP_B_ID=$soroswapBId
+VITE_ADAPTER_AQUARIUS_ID=$aquariusId
 "@
 Set-Content -Path (Join-Path $repoRoot "web\.env") -Value $envContent -Encoding utf8
 

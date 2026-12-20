@@ -2,7 +2,10 @@
 resolver = "2"
 members = [
   "vane-adapter",
+  "vane-adapter-aquarius",
   "vane-adapter-blend",
+  "vane-adapter-defindex",
+  "vane-adapter-soroswap",
   "vane-router",
 ]
 

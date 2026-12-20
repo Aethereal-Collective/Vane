@@ -88,7 +88,11 @@ export function VenueRiskTable({
                           <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
                             {venue.protocolTag === "blend"
                               ? "Live Blend V2 CPI"
-                              : "Testnet Sandbox"}{" "}
+                              : venue.protocolTag === "defindex"
+                                ? "Live DeFindex CPI"
+                                : venue.protocolTag === "aquarius"
+                                  ? "Live Aquarius CPI"
+                                  : "Live Soroswap CPI"}{" "}
                             / {venue.exitProfile}
                             {(() => {
                               const tvl = getPoolTvlUsd(venue.protocolTag);

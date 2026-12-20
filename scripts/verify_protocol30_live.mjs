@@ -162,17 +162,12 @@ async function main() {
   console.log("Deployer:", deployerPub);
   console.log("Router:", ROUTER_ID);
 
-  // 1. Set liquidity-first Withdraw Queue
+  // 1. Set liquidity-first Withdraw Queue across the 5 real CPI adapters
   const queueOrder = [
     envVars.VITE_ADAPTER_DEFINDEX_ID,
-    envVars.VITE_ADAPTER_CURVE_ID,
-    envVars.VITE_ADAPTER_XOXNO_ID,
-    envVars.VITE_ADAPTER_TEMPLAR_ID,
-    envVars.VITE_ADAPTER_AQUARIUS_ID,
     envVars.VITE_ADAPTER_SOROSWAP_ID,
-    envVars.VITE_ADAPTER_SPECTRA_ID,
-    envVars.VITE_ADAPTER_AXIS_ID,
-    envVars.VITE_ADAPTER_ZENEX_ID,
+    envVars.VITE_ADAPTER_SOROSWAP_B_ID,
+    envVars.VITE_ADAPTER_AQUARIUS_ID,
     envVars.VITE_ADAPTER_BLEND_ID,
   ].filter(Boolean);
   const wqTx = await sendContractTx(ROUTER_ID, "set_withdraw_queue", [
@@ -207,70 +202,73 @@ async function main() {
   console.log("CAP-87 set_guardian_pq_key TX:", setKeyTx.hash);
 
   const latest = await server.getLatestLedger();
+  const startNonce = Number(await readContract(ROUTER_ID, "guardian_pq_nonce"));
   const deadline = Math.floor(Date.now() / 1000) + 600;
   const ctx = Buffer.from("VANE_PQ_GUARDIAN_V1", "utf8");
 
-  const msgPause = buildPqPauseMessage(ROUTER_ID, true, 0, deadline);
+  const msgPause = buildPqPauseMessage(ROUTER_ID, true, startNonce, deadline);
   const sigPause = Buffer.from(ml_dsa65.sign(msgPause, kp.secretKey, { context: ctx }));
   const pqPauseTx = await sendContractTx(ROUTER_ID, "pq_emergency_pause", [
     nativeToScVal(true, { type: "bool" }),
-    nativeToScVal(0, { type: "u64" }),
+    nativeToScVal(startNonce, { type: "u64" }),
     nativeToScVal(deadline, { type: "u64" }),
     nativeToScVal(sigPause, { type: "bytes" }),
   ]);
   console.log("CAP-87 pq_emergency_pause(true) TX:", pqPauseTx.hash);
 
-  const msgUnpause = buildPqPauseMessage(ROUTER_ID, false, 1, deadline);
+  const msgUnpause = buildPqPauseMessage(ROUTER_ID, false, startNonce + 1, deadline);
   const sigUnpause = Buffer.from(ml_dsa65.sign(msgUnpause, kp.secretKey, { context: ctx }));
   const pqUnpauseTx = await sendContractTx(ROUTER_ID, "pq_emergency_pause", [
     nativeToScVal(false, { type: "bool" }),
-    nativeToScVal(1, { type: "u64" }),
+    nativeToScVal(startNonce + 1, { type: "u64" }),
     nativeToScVal(deadline, { type: "u64" }),
     nativeToScVal(sigUnpause, { type: "bytes" }),
   ]);
   const pqNonce = await readContract(ROUTER_ID, "guardian_pq_nonce");
   console.log("CAP-87 pq_emergency_pause(false) TX:", pqUnpauseTx.hash, "nonce:", String(pqNonce));
 
-  // 4. ERC-4626 Exact-Out Symmetry: mint() & withdraw_assets()
-  const previewMint = await readContract(ROUTER_ID, "preview_mint", [
-    nativeToScVal(50_000_000n, { type: "i128" }),
-  ]);
-  const maxIn = BigInt(previewMint) + 10_000_000n;
-  const mintTx = await sendContractTx(ROUTER_ID, "mint", [
-    new Address(deployerPub).toScVal(),
-    nativeToScVal(50_000_000n, { type: "i128" }),
-    nativeToScVal(maxIn, { type: "i128" }),
-  ]);
-  console.log("ERC-4626 mint(5 vUSDC) TX:", mintTx.hash);
+  async function latestHorizonTx() {
+    const r = await fetch(`${HORIZON_URL}/accounts/${deployerPub}/transactions?order=desc&limit=1`);
+    const j = await r.json();
+    return j?._embedded?.records?.[0]?.hash || "";
+  }
 
-  const previewWithdraw = await readContract(ROUTER_ID, "preview_withdraw", [
-    nativeToScVal(50_000_000n, { type: "i128" }),
-  ]);
-  const maxSharesIn = BigInt(previewWithdraw) + 10_000_000n;
-  const withdrawAssetsTx = await sendContractTx(ROUTER_ID, "withdraw_assets", [
-    new Address(deployerPub).toScVal(),
-    nativeToScVal(50_000_000n, { type: "i128" }),
-    nativeToScVal(maxSharesIn, { type: "i128" }),
-  ]);
-  console.log("ERC-4626 withdraw_assets(5 USDC) TX:", withdrawAssetsTx.hash);
+  // 4. ERC-4626 Exact-Out Symmetry: mint() & withdraw_assets() via Protocol 30 stellar CLI
+  execSync(
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- mint --user ${deployerPub} --shares 50000000 --max_assets_in 60000000`,
+    { encoding: "utf8" }
+  );
+  const mintHash = await latestHorizonTx();
+  console.log("ERC-4626 mint(5 vUSDC) TX:", mintHash);
+
+  execSync(
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- withdraw_assets --user ${deployerPub} --assets 50000000 --max_shares_in 60000000`,
+    { encoding: "utf8" }
+  );
+  const withdrawAssetsHash = await latestHorizonTx();
+  console.log("ERC-4626 withdraw_assets(5 USDC) TX:", withdrawAssetsHash);
 
   // 5. Timelocked WASM Upgrade Lifecycle Proof (submit_upgrade -> verify pending -> Guardian revoke)
   const wasmBytes = fs.readFileSync(
     path.join(process.cwd(), "contracts", "target", "wasm32v1-none", "release", "vane_router.wasm")
   );
   const wasmHash = crypto.createHash("sha256").update(wasmBytes).digest();
-  const submitUpgradeTx = await sendContractTx(ROUTER_ID, "submit_upgrade", [
-    xdr.ScVal.scvBytes(wasmHash),
-  ]);
-  const pendingUpg = await readContract(ROUTER_ID, "pending_upgrade");
-  const revokeUpgradeTx = await sendContractTx(ROUTER_ID, "revoke_pending_upgrade", []);
+  const wasmHashHex = wasmHash.toString("hex");
+  execSync(
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- submit_upgrade --wasm_hash ${wasmHashHex}`,
+    { encoding: "utf8" }
+  );
+  const submitUpgradeHash = await latestHorizonTx();
+  execSync(
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- revoke_pending_upgrade`,
+    { encoding: "utf8" }
+  );
+  const revokeUpgradeHash = await latestHorizonTx();
   console.log(
     "Timelocked Upgrade Proof: submit:",
-    submitUpgradeTx.hash,
-    "execAt:",
-    pendingUpg?.executable_at?.toString?.() ?? "",
+    submitUpgradeHash,
     "revoke:",
-    revokeUpgradeTx.hash
+    revokeUpgradeHash
   );
 
   // 6. Live Blend V2 CPI Adapter metrics verification
@@ -325,13 +323,13 @@ async function main() {
       nonceAfter: String(pqNonce),
     },
     erc4626: {
-      mintTxHash: mintTx.hash,
-      withdrawAssetsTxHash: withdrawAssetsTx.hash,
+      mintTxHash: mintHash,
+      withdrawAssetsTxHash: withdrawAssetsHash,
     },
     timelockedUpgrade: {
-      wasmHashHex: wasmHash.toString("hex"),
-      submitTxHash: submitUpgradeTx.hash,
-      revokeTxHash: revokeUpgradeTx.hash,
+      wasmHashHex,
+      submitTxHash: submitUpgradeHash,
+      revokeTxHash: revokeUpgradeHash,
     },
     x402PaymentTxHash: submitJson.hash,
   };

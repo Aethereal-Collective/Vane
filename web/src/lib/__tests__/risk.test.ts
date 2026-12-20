@@ -156,17 +156,17 @@ describe("Vane Water-Filling & Risk Engine", () => {
     expect(formatUsd(0)).toBe("$0.00");
   });
 
-  it("maintains 10 graded Risk Graph profiles with 5 dependency layers and zero XLM/em-dash strings", () => {
+  it("maintains 5 live-CPI graded Risk Graph profiles with 5 dependency layers and zero em-dash strings", () => {
     const profiles = Object.values(RISK_GRAPH_PROFILES);
-    expect(profiles).toHaveLength(10);
+    expect(profiles).toHaveLength(5);
     for (const p of profiles) {
+      expect(p.executionMode).toBe("live-cpi");
       expect(p.stack).toHaveLength(5);
       expect(p.closedLoop.receiverVaultOnly).toBe(true);
       expect(p.closedLoop.zeroApprovalReset).toBe(true);
       expect(p.closedLoop.noArbitraryCalls).toBe(true);
       expect(p.closedLoop.rollingPriceAnchor).toBe(true);
       const serialized = JSON.stringify(p);
-      expect(serialized).not.toMatch(/\b(v?xlm)\b/i);
       expect(serialized).not.toContain("—");
     }
   });

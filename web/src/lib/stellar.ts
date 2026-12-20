@@ -824,6 +824,50 @@ export async function executeRevokePendingUpgrade(userAddress: string): Promise<
   return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "revoke_pending_upgrade", []);
 }
 
+export async function fundTestnetFriendbot(address: string): Promise<void> {
+  const res = await fetch(`https://friendbot.stellar.org?addr=${encodeURIComponent(address)}`);
+  if (!res.ok) {
+    const txt = await res.text().catch(() => "");
+    throw new Error(`Friendbot request failed (${res.status}): ${txt.slice(0, 120)}`);
+  }
+}
+
+export async function executeX402Payment(walletAddr: string, payTo: string): Promise<string> {
+  const { Asset, Networks, Operation } = await import("@stellar/stellar-sdk");
+  const horizonUrl = NETWORK_CONFIG.testnet.horizonUrl;
+  const accRes = await fetch(`${horizonUrl}/accounts/${walletAddr}`);
+  if (!accRes.ok) {
+    throw new Error("Account not funded on Stellar Testnet yet. Fund with Friendbot first.");
+  }
+  const accJson = (await accRes.json()) as { sequence: string };
+  const sourceAcc = new Account(walletAddr, accJson.sequence);
+  const tx = new TransactionBuilder(sourceAcc, {
+    fee: "1000",
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(
+      Operation.payment({
+        destination: payTo,
+        asset: Asset.native(),
+        amount: "0.0100000",
+      })
+    )
+    .setTimeout(60)
+    .build();
+
+  const signedXdr = await signTransactionXdr(tx.toXDR(), walletAddr);
+  const submitRes = await fetch(`${horizonUrl}/transactions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ tx: signedXdr }),
+  });
+  const submitJson = (await submitRes.json()) as { hash?: string; successful?: boolean; title?: string };
+  if (!submitRes.ok || !submitJson.hash) {
+    throw new Error(submitJson.title || `Horizon x402 payment failed (${submitRes.status})`);
+  }
+  return submitJson.hash;
+}
+
 export interface IndexedHistoryPoint {
   day: string;
   price: number;
@@ -854,7 +898,7 @@ export async function fetchProtocol30Status(
       pqKeyConfigured: pqKey !== null && pqKey !== undefined,
       pqNonce: Number(pqNonce ?? 0),
       muxedId: 1042,
-      muxedAddress: "WASMFF7EWS4Q7HHSDDKIVEPZ5IXX4OH2KDSDT2DL6XS3A4P4WYG6IAAAAAAAAAAECIMMK",
+      muxedAddress: "WD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQAAAAAAAAAAECKNXM",
       muxedVolumeUsd: Number(muxedVol ?? 0) / 10_000_000,
     };
   } catch {
