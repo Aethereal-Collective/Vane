@@ -170,7 +170,7 @@ export function VaultBreakdownPanel({
 
         <CardContent className="p-5">
           <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-12">
-            <div className="relative h-[210px] md:col-span-5">
+            <div className="relative h-[200px] md:col-span-4">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
@@ -231,7 +231,7 @@ export function VaultBreakdownPanel({
               </div>
             </div>
 
-            <div className="space-y-2 md:col-span-7">
+            <div className="space-y-2 md:col-span-8">
               <AnimatePresence mode="popLayout" initial={false}>
                 {slices.map((s, idx) => {
                   const sharePct = totalAssets > 0 ? (s.assets / totalAssets) * 100 : 0;
@@ -255,7 +255,7 @@ export function VaultBreakdownPanel({
                       onMouseLeave={() => setHoveredLabel(null)}
                       className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs transition-colors hover:border-[var(--border-strong)]"
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
                         <span className="font-mono text-[11px] text-[var(--muted)]">
                           {String(idx + 1).padStart(2, "0")}
                         </span>
@@ -263,18 +263,17 @@ export function VaultBreakdownPanel({
                           className="h-2.5 w-2.5 shrink-0 rounded-sm"
                           style={{ backgroundColor: SLICE_COLORS[idx % SLICE_COLORS.length] }}
                         />
-                        <span className="truncate font-medium text-[var(--fg)]">{s.label}</span>
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-[var(--fg)]">{s.label}</div>
+                          <div className="font-mono text-[10px] text-[var(--accent)] tabular-nums">
+                            +{contribApyPct.toFixed(2)}% net contrib
+                          </div>
+                        </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-3 font-mono tabular-nums whitespace-nowrap">
                         <span className="text-[var(--muted)]">{formatApy(s.apyBps)}</span>
-                        <span
-                          title="Weighted APY contribution"
-                          className="hidden text-[11px] text-[var(--accent)] sm:inline"
-                        >
-                          +{contribApyPct.toFixed(2)}%
-                        </span>
                         <span className="text-[var(--fg)]">{fmtAmt(s.assets)}</span>
-                        <span className="w-12 text-right font-semibold text-[var(--fg)]">
+                        <span className="w-11 text-right font-semibold text-[var(--fg)]">
                           {sharePct.toFixed(1)}%
                         </span>
                       </div>
