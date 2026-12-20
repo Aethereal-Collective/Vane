@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
-import { ArrowUpRight, ChevronDown, ChevronUp, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react";
+import { StatusIcon } from "@/components/motion/status-icon";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -186,11 +187,11 @@ export function VenueRiskTable({
                               : "text-[var(--danger)]"
                           }`}
                         >
-                          {venue.status === "Active" ? (
-                            <ShieldCheck className="h-3.5 w-3.5" />
-                          ) : (
-                            <ShieldAlert className="h-3.5 w-3.5" />
-                          )}
+                          <StatusIcon
+                            size={15}
+                            decorative
+                            status={venue.status === "Active" ? "success" : "warning"}
+                          />
                           {venue.status}
                         </span>
                       </TableCell>

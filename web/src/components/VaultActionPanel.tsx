@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
+import { TextMorph } from "@/components/motion/text-morph";
 import type { NetworkMode } from "../lib/config";
 import {
   formatApy,
@@ -408,23 +409,25 @@ export function VaultActionPanel({
           }
           className="mt-5 w-full"
         >
-          {network === "mainnet"
-            ? "Mainnet Read-Only"
-            : submitting
-              ? "Confirming..."
-              : !walletAddr
-                ? tab === "deposit"
-                  ? "Connect Wallet to Deposit"
-                  : tab === "withdraw"
-                    ? "Connect Wallet to Withdraw"
-                    : "Connect Wallet to Transfer"
-                : tab === "deposit"
-                  ? "Deposit USDC"
-                  : tab === "withdraw"
-                    ? isSyncWithdraw
-                      ? "Withdraw USDC"
-                      : "Request Async Redeem"
-                    : "Transfer vUSDC"}
+          <TextMorph>
+            {network === "mainnet"
+              ? "Mainnet Read-Only"
+              : submitting
+                ? "Confirming..."
+                : !walletAddr
+                  ? tab === "deposit"
+                    ? "Connect Wallet to Deposit"
+                    : tab === "withdraw"
+                      ? "Connect Wallet to Withdraw"
+                      : "Connect Wallet to Transfer"
+                  : tab === "deposit"
+                    ? "Deposit USDC"
+                    : tab === "withdraw"
+                      ? isSyncWithdraw
+                        ? "Withdraw USDC"
+                        : "Request Async Redeem"
+                      : "Transfer vUSDC"}
+          </TextMorph>
         </Button>
 
         {tab === "withdraw" && walletAddr && pendingRedeem > 0 && network === "testnet" && (
@@ -490,7 +493,10 @@ export function VaultActionPanel({
         )}
 
         {errorMsg && (
-          <div className="mt-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-3 text-xs text-[var(--danger)]">
+          <div
+            key={errorMsg}
+            className="t-input is-error is-shaking mt-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-3 text-xs text-[var(--danger)]"
+          >
             {errorMsg}
           </div>
         )}

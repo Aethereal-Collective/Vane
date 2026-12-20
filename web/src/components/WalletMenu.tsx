@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeftRight,
   ArrowUpRight,
-  Check,
   ChevronDown,
-  Copy,
   LogOut,
   RefreshCw,
   Wallet,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { CopyButton } from "@/components/motion/copy-button";
 import type { NetworkMode } from "../lib/config";
 import { formatUsd, shortAddr } from "../lib/risk";
 import { Button } from "./ui/button";
@@ -99,31 +99,31 @@ export function WalletMenu({
         <ChevronDown className="h-3.5 w-3.5 text-[var(--muted)]" />
       </Button>
 
-      {open && (
-        <div
-          role="menu"
-          className="absolute right-0 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl z-50"
-        >
-          <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-            <div>
-              <div className="text-[11px] text-[var(--muted)]">Connected Account</div>
-              <div className="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">
-                {shortAddr(walletAddr)}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            initial={{ opacity: 0, scale: 0.97, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.99, y: -2 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            style={{ transformOrigin: "top right" }}
+            className="absolute right-0 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl z-50"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <div>
+                <div className="text-[11px] text-[var(--muted)]">Connected Account</div>
+                <div className="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">
+                  {shortAddr(walletAddr)}
+                </div>
               </div>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                aria-label="Copy connected wallet address"
-                onClick={() => onCopy(walletAddr)}
-                className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--fg)]"
-              >
-                {copiedId === walletAddr ? (
-                  <Check className="h-3.5 w-3.5 text-[var(--positive)]" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-              </button>
+              <div className="flex items-center gap-1">
+                <CopyButton
+                  value={walletAddr}
+                  onCopy={() => onCopy(walletAddr)}
+                  aria-label="Copy connected wallet address"
+                  className="h-7 w-7 justify-center rounded-lg border-transparent"
+                />
               <a
                 href={accountExplorerUrl}
                 target="_blank"
@@ -198,8 +198,9 @@ export function WalletMenu({
               Disconnect
             </button>
           </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

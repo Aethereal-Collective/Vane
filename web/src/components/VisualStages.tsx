@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { Activity, Lock, ShieldAlert, ShieldCheck } from "lucide-react";
+import { TextMorph } from "@/components/motion/text-morph";
 import { Badge } from "./ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 import {
@@ -412,7 +413,9 @@ export function InteractiveSecurityPipeline() {
           </TabsList>
         </Tabs>
 
-        <Badge variant={current.variant}>{current.verdict}</Badge>
+        <Badge variant={current.variant}>
+          <TextMorph>{current.verdict}</TextMorph>
+        </Badge>
       </div>
 
       <SecurityGateSvg scenario={scenario} />

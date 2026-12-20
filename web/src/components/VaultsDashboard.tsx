@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Check, Clock, Copy } from "lucide-react";
+import { ArrowUpRight, Clock } from "lucide-react";
+import { CopyButton } from "@/components/motion/copy-button";
+import { NumberTicker } from "@/components/motion/number-ticker";
 import { NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "../lib/config";
 import {
   formatApy,
@@ -187,19 +189,41 @@ export function VaultsDashboard({
           <div>
             <div className="text-[11px] text-[var(--muted)]">Net APY</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--accent)]">
-              {formatApy(blendedApyBps)}
+              <NumberTicker
+                value={blendedApyBps / 100}
+                decimals={2}
+                suffix="%"
+                startOnView={false}
+              />
             </div>
           </div>
           <div>
             <div className="text-[11px] text-[var(--muted)]">TVL</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
-              {vault ? fmtUsd(vault.totalAssets) : "$0.00"}
+              {vault && !compactNumbers ? (
+                <NumberTicker
+                  value={vault.totalAssets / 10_000_000}
+                  decimals={2}
+                  prefix="$"
+                  locale="en-US"
+                  startOnView={false}
+                />
+              ) : vault ? (
+                fmtUsd(vault.totalAssets)
+              ) : (
+                "$0.00"
+              )}
             </div>
           </div>
           <div>
             <div className="text-[11px] text-[var(--muted)]">Share Price</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
-              ${sharePrice.toFixed(4)}
+              <NumberTicker
+                value={sharePrice}
+                decimals={4}
+                prefix="$"
+                startOnView={false}
+              />
             </div>
           </div>
           {walletAddr && (
@@ -352,18 +376,12 @@ export function VaultsDashboard({
                       {routerId ? (
                         <div className="flex items-center gap-2 font-mono">
                           <span className="text-[var(--fg)]">{shortAddr(routerId)}</span>
-                          <button
-                            type="button"
+                          <CopyButton
+                            value={routerId}
+                            onCopy={() => onCopy(routerId)}
                             aria-label="Copy router contract address"
-                            onClick={() => onCopy(routerId)}
-                            className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)]"
-                          >
-                            {copiedId === routerId ? (
-                              <Check className="h-3.5 w-3.5 text-[var(--positive)]" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                          </button>
+                            className="h-7 w-7 justify-center rounded-md border-transparent"
+                          />
                           <a
                             href={`${explorerContractBase}${routerId}`}
                             target="_blank"

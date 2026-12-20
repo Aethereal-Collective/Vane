@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Cookie, ShieldAlert, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { LegalDocId } from "./LegalPortal";
 import { Button } from "./ui/button";
 
@@ -20,14 +21,18 @@ export function CookieConsentBar({
   onEssentialOnly,
   onOpenPrivacy,
 }: CookieConsentBarProps) {
-  if (!visible) return null;
-
   return (
-    <div
-      role="region"
-      aria-label="Cookie consent"
-      className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-[960px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-lg sm:p-5"
-    >
+    <AnimatePresence>
+      {visible && (
+        <motion.div
+          role="region"
+          aria-label="Cookie consent"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 16 }}
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-[960px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-lg sm:p-5"
+        >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)]">
@@ -59,8 +64,10 @@ export function CookieConsentBar({
             Accept All
           </Button>
         </div>
-      </div>
-    </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -89,8 +96,6 @@ export function TermsAcceptanceModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onOpenChange]);
 
-  if (!open) return null;
-
   const canProceed = checkedTerms && checkedRisk;
 
   const handleConfirm = () => {
@@ -99,17 +104,27 @@ export function TermsAcceptanceModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="vane-terms-modal-title"
-      onClick={() => onOpenChange(false)}
-    >
-      <div
-        className="w-full max-w-[520px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vane-terms-modal-title"
+          onClick={() => onOpenChange(false)}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 6 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full max-w-[520px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="mb-1 flex items-center gap-2 text-xs font-mono text-[var(--muted)]">
@@ -197,7 +212,9 @@ export function TermsAcceptanceModal({
             Accept &amp; Continue
           </Button>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

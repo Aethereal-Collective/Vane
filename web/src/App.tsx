@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Moon, Sun } from "lucide-react";
+import { AnimatePresence, MotionConfig, motion, useScroll, useSpring } from "motion/react";
+import { NumberTicker } from "@/components/motion/number-ticker";
+import { ScrollReveal } from "@/components/motion/scroll-reveal";
+import { SPRING_SWAP } from "@/lib/ease";
 import { AnimatedHwmChart } from "./components/AnimatedHwmChart";
 import { AllocationMethodology } from "./components/AllocationMethodology";
 import {
@@ -612,12 +616,36 @@ export default function App() {
 
   const explorerContractBase = NETWORK_CONFIG[network].explorerContractBase;
   const explorerTxBase = NETWORK_CONFIG[network].explorerTxBase;
+  const { scrollYProgress } = useScroll();
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 260,
+    damping: 34,
+    restDelta: 0.001,
+  });
+
+  function toggleThemeWithTransition() {
+    const next = theme === "light" ? "dark" : "light";
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => void;
+    };
+    if (typeof doc.startViewTransition === "function") {
+      doc.startViewTransition(() => setTheme(next));
+    } else {
+      setTheme(next);
+    }
+  }
 
   return (
+    <MotionConfig reducedMotion="user">
     <TooltipProvider>
       <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
           {/* Sticky Top Navbar */}
           <header className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--bg)]/92 backdrop-blur-md">
+            <motion.div
+              style={{ scaleX: smoothProgress, transformOrigin: "0% 50%" }}
+              className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-[var(--accent)]"
+              aria-hidden="true"
+            />
             <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
               <div className="flex items-center gap-8">
                 <button
@@ -643,7 +671,11 @@ export default function App() {
                   >
                     Vaults
                     {view === "vaults" && (
-                      <span className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--accent)]" />
+                      <motion.span
+                        layoutId="vane-nav-indicator"
+                        transition={SPRING_SWAP}
+                        className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--accent)]"
+                      />
                     )}
                   </button>
                   <button
@@ -657,7 +689,11 @@ export default function App() {
                   >
                     Risk
                     {view === "risk" && (
-                      <span className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--accent)]" />
+                      <motion.span
+                        layoutId="vane-nav-indicator"
+                        transition={SPRING_SWAP}
+                        className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--accent)]"
+                      />
                     )}
                   </button>
                   <button
@@ -671,7 +707,11 @@ export default function App() {
                   >
                     Docs
                     {view === "docs" && (
-                      <span className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--accent)]" />
+                      <motion.span
+                        layoutId="vane-nav-indicator"
+                        transition={SPRING_SWAP}
+                        className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--accent)]"
+                      />
                     )}
                   </button>
                 </nav>
@@ -683,14 +723,25 @@ export default function App() {
                   variant="outline"
                   size="icon"
                   aria-label="Toggle color theme"
-                  onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+                  onClick={toggleThemeWithTransition}
                   className="rounded-lg"
                 >
-                  {theme === "light" ? (
-                    <Moon className="h-4 w-4" />
-                  ) : (
-                    <Sun className="h-4 w-4" />
-                  )}
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={theme}
+                      initial={{ opacity: 0, rotate: -20, scale: 0.8 }}
+                      animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                      exit={{ opacity: 0, rotate: 20, scale: 0.8 }}
+                      transition={{ duration: 0.16 }}
+                      className="inline-flex"
+                    >
+                      {theme === "light" ? (
+                        <Moon className="h-4 w-4" />
+                      ) : (
+                        <Sun className="h-4 w-4" />
+                      )}
+                    </motion.span>
+                  </AnimatePresence>
                 </Button>
 
                 <Tabs
@@ -783,13 +834,34 @@ export default function App() {
                         <div className="p-4">
                           <div className="text-[11px] text-[var(--muted)]">Net APY</div>
                           <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
-                            {loading && !vault ? "..." : formatApy(weightedApyBps)}
+                            {loading && !vault ? (
+                              "..."
+                            ) : (
+                              <NumberTicker
+                                value={weightedApyBps / 100}
+                                decimals={2}
+                                suffix="%"
+                                startOnView={false}
+                              />
+                            )}
                           </div>
                         </div>
                         <div className="p-4">
                           <div className="text-[11px] text-[var(--muted)]">TVL</div>
                           <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                            {loading && !vault ? "..." : vault ? formatUsd(vault.totalAssets) : "$0.00"}
+                            {loading && !vault ? (
+                              "..."
+                            ) : vault ? (
+                              <NumberTicker
+                                value={vault.totalAssets / 10_000_000}
+                                decimals={2}
+                                prefix="$"
+                                locale="en-US"
+                                startOnView={false}
+                              />
+                            ) : (
+                              "$0.00"
+                            )}
                           </div>
                         </div>
                         <div className="p-4">
@@ -823,6 +895,7 @@ export default function App() {
                 </section>
 
                 {/* 2. YIELD SIMULATOR & LIVE ALLOCATION */}
+                <ScrollReveal y={12} blur={4} duration={0.45} amount={0.12}>
                 <section id="routing" className="mx-auto max-w-[1200px] px-4 pt-16 sm:px-6">
                   <h2 className="text-2xl font-medium leading-tight text-[var(--fg)] sm:text-3xl">
                     Where your USDC earns.
@@ -840,8 +913,10 @@ export default function App() {
                     />
                   </div>
                 </section>
+                </ScrollReveal>
 
                 {/* 3. SECURITY BAND */}
+                <ScrollReveal y={12} blur={4} duration={0.45} amount={0.12}>
                 <section
                   id="security"
                   className="on-dark mt-20 border-y border-[var(--band-line)] bg-[var(--band)] py-14 text-[var(--fg)]"
@@ -925,13 +1000,16 @@ export default function App() {
                     </div>
                   </div>
                 </section>
+                </ScrollReveal>
 
                 {/* 4. MINIMAL FAQ */}
+                <ScrollReveal y={12} blur={4} duration={0.45} amount={0.12}>
                 <FaqSection
                   vault={vault}
                   venues={venues}
                   onOpenDocs={(ch) => openDocs(ch ?? "overview")}
                 />
+                </ScrollReveal>
               </main>
             ) : view === "risk" ? (
               <main className="animate-panel-enter mx-auto max-w-[1200px] px-4 py-10 sm:px-6 space-y-10">
@@ -1068,5 +1146,6 @@ export default function App() {
           />
         </div>
       </TooltipProvider>
+    </MotionConfig>
   );
 }

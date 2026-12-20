@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Settings } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Switch } from "@/components/motion/switch";
 import { Button } from "./ui/button";
 
 interface SettingsPopoverProps {
@@ -51,74 +53,53 @@ export function SettingsPopover({
         <Settings className="h-4 w-4" />
       </Button>
 
-      {open && (
-        <div
-          role="menu"
-          className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl"
-        >
-          <div className="border-b border-[var(--border)] pb-2.5 text-xs font-semibold text-[var(--fg)]">
-            Display Preferences
-          </div>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            initial={{ opacity: 0, scale: 0.97, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.99, y: -2 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            style={{ transformOrigin: "top right" }}
+            className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl"
+          >
+            <div className="border-b border-[var(--border)] pb-2.5 text-xs font-semibold text-[var(--fg)]">
+              Display Preferences
+            </div>
 
-          <div className="mt-3 space-y-3">
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={compactNumbers}
-              onClick={onToggleCompactNumbers}
-              className="flex w-full items-center justify-between gap-3 text-left"
-            >
-              <div>
-                <div className="text-xs font-medium text-[var(--fg)]">Compact numbers</div>
-                <div className="text-[11px] text-[var(--muted)]">
-                  Format large amounts as $3.50K
+            <div className="mt-3 space-y-3">
+              <div className="flex w-full items-center justify-between gap-3 text-left">
+                <div>
+                  <div className="text-xs font-medium text-[var(--fg)]">Compact numbers</div>
+                  <div className="text-[11px] text-[var(--muted)]">
+                    Format large amounts as $3.50K
+                  </div>
                 </div>
-              </div>
-              <span
-                className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
-                  compactNumbers
-                    ? "border-[var(--accent)] bg-[var(--accent)] justify-end"
-                    : "border-[var(--border)] bg-[var(--bg)] justify-start"
-                } p-0.5`}
-              >
-                <span
-                  className={`h-3.5 w-3.5 rounded-full transition-colors ${
-                    compactNumbers ? "bg-[var(--accent-fg)]" : "bg-[var(--muted)]"
-                  }`}
+                <Switch
+                  checked={compactNumbers}
+                  onCheckedChange={onToggleCompactNumbers}
+                  ariaLabel="Toggle compact numbers"
                 />
-              </span>
-            </button>
+              </div>
 
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={hideBalances}
-              onClick={onToggleHideBalances}
-              className="flex w-full items-center justify-between gap-3 text-left"
-            >
-              <div>
-                <div className="text-xs font-medium text-[var(--fg)]">Hide balances</div>
-                <div className="text-[11px] text-[var(--muted)]">
-                  Mask wallet amounts; hover to reveal
+              <div className="flex w-full items-center justify-between gap-3 text-left">
+                <div>
+                  <div className="text-xs font-medium text-[var(--fg)]">Hide balances</div>
+                  <div className="text-[11px] text-[var(--muted)]">
+                    Mask wallet amounts; hover to reveal
+                  </div>
                 </div>
-              </div>
-              <span
-                className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
-                  hideBalances
-                    ? "border-[var(--accent)] bg-[var(--accent)] justify-end"
-                    : "border-[var(--border)] bg-[var(--bg)] justify-start"
-                } p-0.5`}
-              >
-                <span
-                  className={`h-3.5 w-3.5 rounded-full transition-colors ${
-                    hideBalances ? "bg-[var(--accent-fg)]" : "bg-[var(--muted)]"
-                  }`}
+                <Switch
+                  checked={hideBalances}
+                  onCheckedChange={onToggleHideBalances}
+                  ariaLabel="Toggle hide balances"
                 />
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

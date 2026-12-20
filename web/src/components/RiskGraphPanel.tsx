@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Lock, ShieldCheck, Terminal } from "lucide-react";
+import { StatusIcon } from "@/components/motion/status-icon";
+import { TextMorph } from "@/components/motion/text-morph";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -180,7 +182,9 @@ export function RiskGraphPanel({
               size={28}
             />
             <div>
-              <CardTitle className="text-lg">{profile.name}</CardTitle>
+              <CardTitle className="text-lg">
+                <TextMorph>{profile.name}</TextMorph>
+              </CardTitle>
               <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
                 Annualized severe-loss probability: {(profile.lossProbBps / 100).toFixed(2)}%
               </div>
@@ -317,10 +321,27 @@ export function RiskGraphPanel({
               <Terminal className="h-4 w-4 text-[var(--accent)]" />
               <CardTitle className="text-sm">Live Risk Graph API Inspector</CardTitle>
             </div>
-            {apiStatus !== null && (
-              <Badge variant={apiStatus === 200 ? "positive" : apiStatus === 402 ? "warning" : "danger"}>
-                HTTP {apiStatus}
-              </Badge>
+            {(apiLoading || apiStatus !== null) && (
+              <div className="flex items-center gap-2">
+                <StatusIcon
+                  size={16}
+                  decorative
+                  status={
+                    apiLoading
+                      ? "syncing"
+                      : apiStatus === 200
+                        ? "success"
+                        : apiStatus === 402
+                          ? "warning"
+                          : "error"
+                  }
+                />
+                {apiStatus !== null && (
+                  <Badge variant={apiStatus === 200 ? "positive" : apiStatus === 402 ? "warning" : "danger"}>
+                    HTTP {apiStatus}
+                  </Badge>
+                )}
+              </div>
             )}
           </CardHeader>
           <CardContent className="space-y-3 p-4">

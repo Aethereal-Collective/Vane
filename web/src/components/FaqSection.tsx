@@ -95,7 +95,7 @@ export function FaqSection({
             {faqItems.map((item) => {
               const isOpen = openId === item.id;
               return (
-                <div key={item.id}>
+                <div key={item.id} className="t-acc" data-open={isOpen ? "true" : "false"}>
                   <button
                     type="button"
                     aria-expanded={isOpen}
@@ -105,21 +105,13 @@ export function FaqSection({
                     <span className="text-sm font-semibold text-[var(--fg)] sm:text-[15px]">
                       {item.question}
                     </span>
-                    <ChevronDown
-                      className={`h-4 w-4 shrink-0 text-[var(--muted)] transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-                        isOpen ? "rotate-180 text-[var(--fg)]" : ""
-                      }`}
-                    />
+                    <span className="t-acc-chevron">
+                      <ChevronDown className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+                    </span>
                   </button>
 
-                  <div
-                    className="grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
-                    style={{
-                      gridTemplateRows: isOpen ? "1fr" : "0fr",
-                      opacity: isOpen ? 1 : 0,
-                    }}
-                  >
-                    <div className="overflow-hidden">
+                  <div className="t-acc-panel">
+                    <div className="t-acc-panel-inner">
                       <p className="border-t border-[var(--border)]/60 bg-[var(--bg-2)]/30 px-5 py-4 text-xs leading-relaxed text-[var(--fg-body)] sm:text-[13px]">
                         {item.answer}
                       </p>

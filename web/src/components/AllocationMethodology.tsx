@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { NumberTicker } from "@/components/motion/number-ticker";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -170,13 +171,25 @@ export function AllocationMethodology({
               <div>
                 <div className="text-[11px] text-[var(--muted)]">Projected Annual Yield</div>
                 <div className="mt-0.5 font-mono text-lg font-semibold text-[var(--accent)] tabular-nums">
-                  +{formatUsd(Math.round((projectedAnnualUsd ?? 0) * 10_000_000))}
+                  <NumberTicker
+                    value={projectedAnnualUsd ?? 0}
+                    decimals={2}
+                    prefix="+$"
+                    locale="en-US"
+                    startOnView={false}
+                  />
                 </div>
               </div>
               <div className="border-l border-[var(--border)] pl-4">
                 <div className="text-[11px] text-[var(--muted)]">Estimated Monthly</div>
                 <div className="mt-0.5 font-mono text-lg font-semibold text-[var(--fg)] tabular-nums">
-                  +{formatUsd(Math.round((projectedMonthlyUsd ?? 0) * 10_000_000))}
+                  <NumberTicker
+                    value={projectedMonthlyUsd ?? 0}
+                    decimals={2}
+                    prefix="+$"
+                    locale="en-US"
+                    startOnView={false}
+                  />
                 </div>
               </div>
             </div>

@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
+import { motion } from "motion/react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import { SPRING_SWAP } from "@/lib/ease";
 import {
   formatApy,
   formatCompactUsd,
@@ -136,13 +138,21 @@ export function VaultBreakdownPanel({
                 key={opt.id}
                 type="button"
                 onClick={() => setGroupBy(opt.id)}
-                className={`rounded-md px-2.5 py-1 transition-colors ${
+                className={`relative rounded-md px-2.5 py-1 transition-colors ${
                   groupBy === opt.id
-                    ? "bg-[var(--surface)] font-semibold text-[var(--fg)]"
+                    ? "font-semibold text-[var(--fg)]"
                     : "text-[var(--muted)] hover:text-[var(--fg)]"
                 }`}
               >
-                {opt.label}
+                {groupBy === opt.id && (
+                  <motion.span
+                    layoutId="breakdown-group-pill"
+                    transition={SPRING_SWAP}
+                    className="absolute inset-0 rounded-md bg-[var(--surface)] shadow-xs"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{opt.label}</span>
               </button>
             ))}
           </div>
