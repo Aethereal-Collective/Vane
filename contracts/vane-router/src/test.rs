@@ -2635,3 +2635,91 @@ fn test_multi_dimensional_group_cap_blocks_contagion_concentration() {
         Err(Ok(RouterError::GroupCapExceeded))
     );
 }
+
+#[test]
+fn test_timelocked_upgrade_submit_reject_early_and_guardian_revoke() {
+    use soroban_sdk::BytesN;
+
+    let h = setup();
+    h.router.set_timelock(&86_400u64);
+    let wasm_hash = BytesN::from_array(&h.env, &[7u8; 32]);
+
+    let exec_at = h.router.submit_upgrade(&wasm_hash);
+    assert_eq!(exec_at, h.env.ledger().timestamp() + 86_400);
+    let pending = h.router.pending_upgrade().unwrap();
+    assert_eq!(pending.wasm_hash, wasm_hash);
+    assert_eq!(pending.executable_at, exec_at);
+
+    // Early acceptance must fail with TimelockNotElapsed
+    assert_eq!(
+        h.router.try_accept_upgrade(),
+        Err(Ok(RouterError::TimelockNotElapsed))
+    );
+
+    // Guardian can revoke malicious/unwanted upgrade during the 24h window
+    h.router.revoke_pending_upgrade();
+    assert!(h.router.pending_upgrade().is_none());
+    assert_eq!(
+        h.router.try_revoke_pending_upgrade(),
+        Err(Ok(RouterError::NoPendingUpgrade))
+    );
+}
+
+#[test]
+fn test_erc4626_mint_and_withdraw_assets_rounding_and_slippage() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &500_0000000);
+
+    let preview_in = h.router.preview_mint(&100_0000000);
+    assert_eq!(preview_in, 100_0000000);
+
+    // Slippage guard rejects if max_assets_in is below preview_mint
+    assert_eq!(
+        h.router
+            .try_mint(&user, &100_0000000, &(preview_in - 1)),
+        Err(Ok(RouterError::SlippageExceeded))
+    );
+
+    let paid = h.router.mint(&user, &100_0000000, &preview_in);
+    assert_eq!(paid, preview_in);
+    assert_eq!(h.router.balance(&user), 100_0000000);
+
+    // Exact-assets withdrawal
+    let preview_shares = h.router.preview_withdraw(&40_0000000);
+    assert_eq!(
+        h.router
+            .try_withdraw_assets(&user, &40_0000000, &(preview_shares - 1)),
+        Err(Ok(RouterError::SlippageExceeded))
+    );
+
+    let bal_before = h.token.balance(&user);
+    let shares_burned = h
+        .router
+        .withdraw_assets(&user, &40_0000000, &preview_shares);
+    assert_eq!(shares_burned, preview_shares);
+    assert_eq!(h.token.balance(&user), bal_before + 40_0000000);
+    assert_eq!(h.router.balance(&user), 100_0000000 - shares_burned);
+}
+
+#[test]
+fn test_sep41_burn_and_burn_from() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    let spender = Address::generate(&h.env);
+    h.token_admin.mint(&user, &200_0000000);
+
+    let shares = h.router.deposit(&user, &200_0000000);
+    assert_eq!(h.router.balance(&user), shares);
+
+    // Direct burn
+    h.router.burn(&user, &50_0000000);
+    assert_eq!(h.router.balance(&user), shares - 50_0000000);
+
+    // Approved burn_from
+    let exp_ledger = h.env.ledger().sequence() + 100;
+    h.router.approve(&user, &spender, &30_0000000, &exp_ledger);
+    h.router.burn_from(&spender, &user, &30_0000000);
+    assert_eq!(h.router.balance(&user), shares - 80_0000000);
+    assert_eq!(h.router.allowance(&user, &spender), 0);
+}

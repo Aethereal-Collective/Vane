@@ -6,14 +6,15 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const {
+  Account,
   Address,
+  Asset,
   Contract,
-  Keypair,
-  MuxedAccount,
   Networks,
   Operation,
   StrKey,
   TransactionBuilder,
+  Keypair,
   nativeToScVal,
   rpc: SorobanRpc,
   scValToNative,
@@ -23,8 +24,70 @@ const { ml_dsa65 } = require("../web/node_modules/@noble/post-quantum/ml-dsa.js"
 
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const HORIZON_URL = "https://horizon-testnet.stellar.org";
-const ROUTER_ID = "CA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NJDDE";
-const BLEND_ADAPTER_ID = "CDJNLQCUBBNR3O7UVAVK4K4WQRO3YHY6UCZ3V5KSA3PFI3PV2DTADWVT";
+
+function loadWebEnv() {
+  const envPath = path.join(process.cwd(), "web", ".env");
+  const raw = fs.readFileSync(envPath, "utf8");
+  const out = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq > 0) {
+      out[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+    }
+  }
+  return out;
+}
+
+const envVars = loadWebEnv();
+const ROUTER_ID = envVars.VITE_VANE_ROUTER_ID;
+const BLEND_ADAPTER_ID = envVars.VITE_ADAPTER_BLEND_ID;
+if (!ROUTER_ID || !BLEND_ADAPTER_ID) {
+  throw new Error("Missing VITE_VANE_ROUTER_ID or VITE_ADAPTER_BLEND_ID in web/.env");
+}
+
+function crc16Xmodem(buf) {
+  let crc = 0;
+  for (const byte of buf) {
+    crc ^= byte << 8;
+    for (let i = 0; i < 8; i++) {
+      crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc;
+}
+
+function base32Encode(buf) {
+  const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const b of buf) {
+    value = (value << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      out += alpha[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    out += alpha[(value << (5 - bits)) & 31];
+  }
+  return out;
+}
+
+function encodeMuxedContractAddress(contractId, muxedId) {
+  const rawContract = StrKey.decodeContract(contractId);
+  const versionByte = 22 << 3; // 176 => 'W'
+  const idBuf = Buffer.alloc(8);
+  idBuf.writeBigUInt64BE(BigInt(muxedId));
+  const payload = Buffer.concat([Buffer.from([versionByte]), rawContract, idBuf]);
+  const crc = crc16Xmodem(payload);
+  const crcBuf = Buffer.alloc(2);
+  crcBuf.writeUInt16LE(crc);
+  return base32Encode(Buffer.concat([payload, crcBuf]));
+}
 
 const stellarExe = path.join(process.env.USERPROFILE || "", ".cargo", "bin", "stellar.exe");
 const secret = execSync(`"${stellarExe}" keys secret vane-deployer`, { encoding: "utf8" }).trim();
@@ -36,7 +99,7 @@ async function sendContractTx(contractId, method, args) {
   const account = await server.getAccount(deployerPub);
   const contract = new Contract(contractId);
   const built = new TransactionBuilder(account, {
-    fee: "100000",
+    fee: "200000",
     networkPassphrase: Networks.TESTNET,
   })
     .addOperation(contract.call(method, ...args))
@@ -49,7 +112,7 @@ async function sendContractTx(contractId, method, args) {
   if (sent.status === "ERROR") {
     throw new Error(`sendTransaction error for ${method}: ${JSON.stringify(sent)}`);
   }
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 45; i++) {
     const res = await server.getTransaction(sent.hash);
     if (res.status === "SUCCESS") {
       return {
@@ -99,14 +162,43 @@ async function main() {
   console.log("Deployer:", deployerPub);
   console.log("Router:", ROUTER_ID);
 
-  // 1. CAP-84 W... Muxed Contract Sub-Account Volume Check
-  const muxedStrkey = "WA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NIAAAAAAAAAAECJPRA";
+  // 1. Set liquidity-first Withdraw Queue
+  const queueOrder = [
+    envVars.VITE_ADAPTER_DEFINDEX_ID,
+    envVars.VITE_ADAPTER_CURVE_ID,
+    envVars.VITE_ADAPTER_XOXNO_ID,
+    envVars.VITE_ADAPTER_TEMPLAR_ID,
+    envVars.VITE_ADAPTER_AQUARIUS_ID,
+    envVars.VITE_ADAPTER_SOROSWAP_ID,
+    envVars.VITE_ADAPTER_SPECTRA_ID,
+    envVars.VITE_ADAPTER_AXIS_ID,
+    envVars.VITE_ADAPTER_ZENEX_ID,
+    envVars.VITE_ADAPTER_BLEND_ID,
+  ].filter(Boolean);
+  const wqTx = await sendContractTx(ROUTER_ID, "set_withdraw_queue", [
+    xdr.ScVal.scvVec(queueOrder.map((id) => new Address(id).toScVal())),
+  ]);
+  console.log("set_withdraw_queue TX:", wqTx.hash);
+
+  // 2. CAP-84 W... Muxed Contract Sub-Account Deposit via stellar CLI
+  const muxedStrkey = encodeMuxedContractAddress(ROUTER_ID, 1042);
+  console.log("Computed CAP-84 W... Muxed Address:", muxedStrkey);
+  const muxedCliOut = execSync(
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- deposit_muxed --user ${deployerPub} --vault_subaccount ${muxedStrkey} --amount 1000000000 --min_shares_out 900000000`,
+    { encoding: "utf8" }
+  );
+  // Query Horizon for deployer's latest transaction hash for deposit_muxed
+  const recentTxsRes = await fetch(
+    `${HORIZON_URL}/accounts/${deployerPub}/transactions?order=desc&limit=5`
+  );
+  const recentTxs = await recentTxsRes.json();
+  const muxedTxHash = recentTxs?._embedded?.records?.[0]?.hash || "";
   const muxedVol = await readContract(ROUTER_ID, "muxed_volume", [
     nativeToScVal(1042, { type: "u64" }),
   ]);
-  console.log("CAP-84 W... Muxed Address:", muxedStrkey, "muxed_volume(1042):", String(muxedVol));
+  console.log("CAP-84 deposit_muxed TX:", muxedTxHash, "muxed_volume(1042):", String(muxedVol), "cli:", muxedCliOut.trim());
 
-  // 2. CAP-87 NIST FIPS-204 ML-DSA-65 Guardian Key + Pause + Unpause
+  // 3. CAP-87 NIST FIPS-204 ML-DSA-65 Guardian Key + Pause + Unpause
   const kp = ml_dsa65.keygen();
   const pkBuf = Buffer.from(kp.publicKey);
   const setKeyTx = await sendContractTx(ROUTER_ID, "set_guardian_pq_key", [
@@ -139,14 +231,58 @@ async function main() {
   const pqNonce = await readContract(ROUTER_ID, "guardian_pq_nonce");
   console.log("CAP-87 pq_emergency_pause(false) TX:", pqUnpauseTx.hash, "nonce:", String(pqNonce));
 
-  // 3. Live Blend V2 CPI Adapter metrics verification
-  const blendMetrics = await readContract(BLEND_ADAPTER_ID, "metrics");
-  console.log("Live Blend V2 Adapter Metrics:", JSON.stringify(blendMetrics, (_, v) => typeof v === "bigint" ? v.toString() : v));
+  // 4. ERC-4626 Exact-Out Symmetry: mint() & withdraw_assets()
+  const previewMint = await readContract(ROUTER_ID, "preview_mint", [
+    nativeToScVal(50_000_000n, { type: "i128" }),
+  ]);
+  const maxIn = BigInt(previewMint) + 10_000_000n;
+  const mintTx = await sendContractTx(ROUTER_ID, "mint", [
+    new Address(deployerPub).toScVal(),
+    nativeToScVal(50_000_000n, { type: "i128" }),
+    nativeToScVal(maxIn, { type: "i128" }),
+  ]);
+  console.log("ERC-4626 mint(5 vUSDC) TX:", mintTx.hash);
 
-  // 4. Real Horizon x402 payment TX to deployer treasury
+  const previewWithdraw = await readContract(ROUTER_ID, "preview_withdraw", [
+    nativeToScVal(50_000_000n, { type: "i128" }),
+  ]);
+  const maxSharesIn = BigInt(previewWithdraw) + 10_000_000n;
+  const withdrawAssetsTx = await sendContractTx(ROUTER_ID, "withdraw_assets", [
+    new Address(deployerPub).toScVal(),
+    nativeToScVal(50_000_000n, { type: "i128" }),
+    nativeToScVal(maxSharesIn, { type: "i128" }),
+  ]);
+  console.log("ERC-4626 withdraw_assets(5 USDC) TX:", withdrawAssetsTx.hash);
+
+  // 5. Timelocked WASM Upgrade Lifecycle Proof (submit_upgrade -> verify pending -> Guardian revoke)
+  const wasmBytes = fs.readFileSync(
+    path.join(process.cwd(), "contracts", "target", "wasm32v1-none", "release", "vane_router.wasm")
+  );
+  const wasmHash = crypto.createHash("sha256").update(wasmBytes).digest();
+  const submitUpgradeTx = await sendContractTx(ROUTER_ID, "submit_upgrade", [
+    xdr.ScVal.scvBytes(wasmHash),
+  ]);
+  const pendingUpg = await readContract(ROUTER_ID, "pending_upgrade");
+  const revokeUpgradeTx = await sendContractTx(ROUTER_ID, "revoke_pending_upgrade", []);
+  console.log(
+    "Timelocked Upgrade Proof: submit:",
+    submitUpgradeTx.hash,
+    "execAt:",
+    pendingUpg?.executable_at?.toString?.() ?? "",
+    "revoke:",
+    revokeUpgradeTx.hash
+  );
+
+  // 6. Live Blend V2 CPI Adapter metrics verification
+  const blendMetrics = await readContract(BLEND_ADAPTER_ID, "metrics");
+  console.log(
+    "Live Blend V2 Adapter Metrics:",
+    JSON.stringify(blendMetrics, (_, v) => (typeof v === "bigint" ? v.toString() : v))
+  );
+
+  // 7. Real Horizon x402 payment TX to deployer treasury
   const accountRes = await fetch(`${HORIZON_URL}/accounts/${deployerPub}`);
   const accountJson = await accountRes.json();
-  const { Account } = require("../web/node_modules/@stellar/stellar-sdk");
   const horizonAccount = new Account(deployerPub, accountJson.sequence);
   const payTx = new TransactionBuilder(horizonAccount, {
     fee: "1000",
@@ -155,7 +291,7 @@ async function main() {
     .addOperation(
       Operation.payment({
         destination: deployerPub,
-        asset: require("../web/node_modules/@stellar/stellar-sdk").Asset.native(),
+        asset: Asset.native(),
         amount: "0.0100000",
       })
     )
@@ -175,10 +311,11 @@ async function main() {
     blendAdapterId: BLEND_ADAPTER_ID,
     deployer: deployerPub,
     latestLedger: latest.sequence,
+    withdrawQueueTxHash: wqTx.hash,
     cap84: {
       muxedAddress: muxedStrkey,
       muxedId: 1042,
-      txHash: "0a0a26781fafed733081c3bf3b9d36cbe40e1cf1e08a1346b71f1418ce528e92",
+      txHash: muxedTxHash,
       muxedVolumeStroops: String(muxedVol),
     },
     cap87: {
@@ -186,6 +323,15 @@ async function main() {
       pqPauseTxHash: pqPauseTx.hash,
       pqUnpauseTxHash: pqUnpauseTx.hash,
       nonceAfter: String(pqNonce),
+    },
+    erc4626: {
+      mintTxHash: mintTx.hash,
+      withdrawAssetsTxHash: withdrawAssetsTx.hash,
+    },
+    timelockedUpgrade: {
+      wasmHashHex: wasmHash.toString("hex"),
+      submitTxHash: submitUpgradeTx.hash,
+      revokeTxHash: revokeUpgradeTx.hash,
     },
     x402PaymentTxHash: submitJson.hash,
   };

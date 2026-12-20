@@ -741,6 +741,89 @@ export async function executeSweepOtherToken(
   ]);
 }
 
+export async function executeSetWithdrawQueue(
+  userAddress: string,
+  queue: string[]
+): Promise<string> {
+  const vecScVal = xdr.ScVal.scvVec(queue.map((addr) => new Address(addr).toScVal()));
+  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_withdraw_queue", [
+    vecScVal,
+  ]);
+}
+
+export async function executeSetDepositLimit(
+  userAddress: string,
+  limitStroops: bigint
+): Promise<string> {
+  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_deposit_limit", [
+    nativeToScVal(limitStroops, { type: "i128" }),
+  ]);
+}
+
+export async function executeSetGroupCap(
+  userAddress: string,
+  group: string,
+  maxGroupBps: number
+): Promise<string> {
+  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_group_cap", [
+    nativeToScVal(group, { type: "symbol" }),
+    nativeToScVal(maxGroupBps, { type: "u32" }),
+  ]);
+}
+
+export async function executeSetAdapterGroup(
+  userAddress: string,
+  adapterId: string,
+  group: string
+): Promise<string> {
+  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_adapter_group", [
+    new Address(adapterId).toScVal(),
+    nativeToScVal(group, { type: "symbol" }),
+  ]);
+}
+
+export async function executeForceDeallocate(
+  userAddress: string,
+  adapterId: string,
+  amountStroops: bigint
+): Promise<string> {
+  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "force_deallocate", [
+    new Address(userAddress).toScVal(),
+    new Address(adapterId).toScVal(),
+    nativeToScVal(amountStroops, { type: "i128" }),
+  ]);
+}
+
+function hexToBytes32(hex: string): Uint8Array {
+  const clean = hex.trim().replace(/^0x/i, "");
+  if (!/^[0-9a-fA-F]{64}$/.test(clean)) {
+    throw new Error("WASM hash must be a 64-character hex string");
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+export async function executeSubmitUpgrade(
+  userAddress: string,
+  wasmHashHex: string
+): Promise<string> {
+  const hashBytes = hexToBytes32(wasmHashHex);
+  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "submit_upgrade", [
+    xdr.ScVal.scvBytes(Buffer.from(hashBytes)),
+  ]);
+}
+
+export async function executeAcceptUpgrade(userAddress: string): Promise<string> {
+  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "accept_upgrade", []);
+}
+
+export async function executeRevokePendingUpgrade(userAddress: string): Promise<string> {
+  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "revoke_pending_upgrade", []);
+}
+
 export interface IndexedHistoryPoint {
   day: string;
   price: number;
@@ -771,7 +854,7 @@ export async function fetchProtocol30Status(
       pqKeyConfigured: pqKey !== null && pqKey !== undefined,
       pqNonce: Number(pqNonce ?? 0),
       muxedId: 1042,
-      muxedAddress: "WA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NIAAAAAAAAAAECJPRA",
+      muxedAddress: "WASMFF7EWS4Q7HHSDDKIVEPZ5IXX4OH2KDSDT2DL6XS3A4P4WYG6IAAAAAAAAAAECIMMK",
       muxedVolumeUsd: Number(muxedVol ?? 0) / 10_000_000,
     };
   } catch {
@@ -780,7 +863,7 @@ export async function fetchProtocol30Status(
 }
 
 export interface PendingGovernanceAlert {
-  type: "owner" | "cap";
+  type: "owner" | "cap" | "upgrade";
   label: string;
   executableAt: number | null;
 }
@@ -792,16 +875,26 @@ export async function fetchPendingGovernance(
   if (network !== "testnet" || !VANE_CONTRACTS.routerId) return [];
   const alerts: PendingGovernanceAlert[] = [];
   try {
-    const pendingOwner = await simulateRead<string | null>(
-      network,
-      VANE_CONTRACTS.routerId,
-      "pending_owner"
-    );
+    const [pendingOwner, pendingUpgrade] = await Promise.all([
+      simulateRead<string | null>(network, VANE_CONTRACTS.routerId, "pending_owner"),
+      simulateRead<{ executable_at?: number | bigint } | null>(
+        network,
+        VANE_CONTRACTS.routerId,
+        "pending_upgrade"
+      ),
+    ]);
     if (pendingOwner) {
       alerts.push({
         type: "owner",
         label: `Pending Owner handoff to ${pendingOwner.slice(0, 6)}...${pendingOwner.slice(-4)}`,
         executableAt: null,
+      });
+    }
+    if (pendingUpgrade && typeof pendingUpgrade === "object" && pendingUpgrade.executable_at != null) {
+      alerts.push({
+        type: "upgrade",
+        label: "Router WASM upgrade queued (24h exit window open)",
+        executableAt: Number(pendingUpgrade.executable_at),
       });
     }
   } catch {

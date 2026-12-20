@@ -41,6 +41,13 @@ pub struct PendingCapChange {
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingUpgrade {
+    pub wasm_hash: BytesN<32>,
+    pub executable_at: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VenueMetrics {
     pub name: String,
     pub protocol_tag: Symbol,
@@ -164,6 +171,7 @@ pub enum DataKey {
     DepositLimit,
     AdapterGroup(Address),
     GroupCapBps(Symbol),
+    PendingUpgrade,
 }
 
 #[contracterror]
@@ -202,6 +210,7 @@ pub enum RouterError {
     DepositLimitExceeded = 30,
     GroupCapExceeded = 31,
     DeallocateNotPermitted = 32,
+    NoPendingUpgrade = 33,
 }
 
 #[contractevent]
@@ -497,6 +506,34 @@ pub struct ForceDeallocated {
     pub caller: Address,
     #[topic]
     pub adapter: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct UpgradeSubmitted {
+    #[topic]
+    pub owner: Address,
+    pub wasm_hash: BytesN<32>,
+    pub executable_at: u64,
+}
+
+#[contractevent]
+pub struct UpgradeAccepted {
+    #[topic]
+    pub owner: Address,
+    pub wasm_hash: BytesN<32>,
+}
+
+#[contractevent]
+pub struct UpgradeRevoked {
+    #[topic]
+    pub guardian: Address,
+}
+
+#[contractevent]
+pub struct Burned {
+    #[topic]
+    pub from: Address,
     pub amount: i128,
 }
 
@@ -1120,6 +1157,52 @@ impl VaneRouter {
             .checked_add(VIRTUAL_OFFSET)
             .ok_or(RouterError::Overflow)?;
         Ok(num / den)
+    }
+
+    fn div_ceil_pos(num: i128, den: i128) -> Result<i128, RouterError> {
+        if num <= 0 || den <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        let adjusted = num
+            .checked_add(den - 1)
+            .ok_or(RouterError::Overflow)?;
+        Ok(adjusted / den)
+    }
+
+    fn convert_to_shares_ceil(
+        assets: i128,
+        total_assets: i128,
+        total_shares: i128,
+    ) -> Result<i128, RouterError> {
+        let num = assets
+            .checked_mul(
+                total_shares
+                    .checked_add(VIRTUAL_OFFSET)
+                    .ok_or(RouterError::Overflow)?,
+            )
+            .ok_or(RouterError::Overflow)?;
+        let den = total_assets
+            .checked_add(VIRTUAL_OFFSET)
+            .ok_or(RouterError::Overflow)?;
+        Self::div_ceil_pos(num, den)
+    }
+
+    fn convert_to_assets_ceil(
+        shares: i128,
+        total_assets: i128,
+        total_shares: i128,
+    ) -> Result<i128, RouterError> {
+        let num = shares
+            .checked_mul(
+                total_assets
+                    .checked_add(VIRTUAL_OFFSET)
+                    .ok_or(RouterError::Overflow)?,
+            )
+            .ok_or(RouterError::Overflow)?;
+        let den = total_shares
+            .checked_add(VIRTUAL_OFFSET)
+            .ok_or(RouterError::Overflow)?;
+        Self::div_ceil_pos(num, den)
     }
 
     /// Computes max deployable capacity for an adapter under both relative and absolute caps.
@@ -3527,6 +3610,335 @@ impl VaneRouter {
         Self::convert_to_assets(shares, ta, ts)
     }
 
+    pub fn preview_mint(env: Env, shares: i128) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
+        if shares <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        let ta = Self::effective_total_assets(&env)?;
+        let ts = Self::total_shares(env);
+        Self::convert_to_assets_ceil(shares, ta, ts)
+    }
+
+    pub fn preview_withdraw(env: Env, assets: i128) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
+        if assets <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        let ta = Self::effective_total_assets(&env)?;
+        let ts = Self::total_shares(env);
+        Self::convert_to_shares_ceil(assets, ta, ts)
+    }
+
+    /// ERC-4626 exact-shares mint with `max_assets_in` slippage guard.
+    pub fn mint(
+        env: Env,
+        user: Address,
+        shares: i128,
+        max_assets_in: i128,
+    ) -> Result<i128, RouterError> {
+        if Self::is_paused(&env) {
+            return Err(RouterError::Paused);
+        }
+        user.require_auth();
+        if shares <= 0 || max_assets_in < 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+
+        Self::run_nonreentrant(&env, || {
+            let (_, _, _, raw_total_before, cached, cached_len) = Self::internal_harvest(&env)?;
+            let locked_now = Self::current_locked_profit(&env);
+            let total_assets_before = if locked_now >= raw_total_before {
+                0
+            } else {
+                raw_total_before - locked_now
+            };
+            let total_shares_before: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::TotalShares)
+                .unwrap_or(0);
+            Self::verify_price_within_anchor(&env, total_assets_before, total_shares_before)?;
+
+            let assets_needed =
+                Self::convert_to_assets_ceil(shares, total_assets_before, total_shares_before)?;
+            if assets_needed <= 0 {
+                return Err(RouterError::InvalidAmount);
+            }
+            if assets_needed > max_assets_in {
+                return Err(RouterError::SlippageExceeded);
+            }
+            let dep_limit = Self::deposit_limit_val(&env);
+            if dep_limit > 0 {
+                let projected = raw_total_before
+                    .checked_add(assets_needed)
+                    .ok_or(RouterError::Overflow)?;
+                if projected > dep_limit {
+                    return Err(RouterError::DepositLimitExceeded);
+                }
+            }
+
+            let asset = Self::asset(&env)?;
+            let bal_before = Self::raw_token_balance(&env)?;
+            let token_client = token::Client::new(&env, &asset);
+            token_client.transfer(&user, &env.current_contract_address(), &assets_needed);
+            let bal_after = Self::raw_token_balance(&env)?;
+            let received = bal_after
+                .checked_sub(bal_before)
+                .ok_or(RouterError::Overflow)?;
+            if received < assets_needed {
+                return Err(RouterError::SlippageExceeded);
+            }
+
+            let new_total_shares = total_shares_before
+                .checked_add(shares)
+                .ok_or(RouterError::Overflow)?;
+            env.storage()
+                .instance()
+                .set(&DataKey::TotalShares, &new_total_shares);
+            let prev_user_shares = Self::get_shares(&env, &user);
+            let next_user_shares = prev_user_shares
+                .checked_add(shares)
+                .ok_or(RouterError::Overflow)?;
+            Self::set_shares(&env, &user, next_user_shares);
+
+            Self::add_tracked_idle(&env, received)?;
+            Self::adjust_last_accounted(&env, received)?;
+            Self::add_cost_basis(&env, &user, received)?;
+
+            let post_deposit_raw = raw_total_before
+                .checked_add(received)
+                .ok_or(RouterError::Overflow)?;
+            let routed_count = Self::auto_route_idle(
+                &env,
+                post_deposit_raw,
+                &cached,
+                cached_len,
+                MAX_AUTO_ROUTE_HOPS,
+            )?;
+            Self::bump_instance(&env);
+
+            Deposited {
+                user,
+                assets: received,
+                shares,
+                routed_adapter_count: routed_count,
+            }
+            .publish(&env);
+            Ok(received)
+        })
+    }
+
+    /// ERC-4626 exact-assets withdrawal with `max_shares_in` slippage guard.
+    pub fn withdraw_assets(
+        env: Env,
+        user: Address,
+        assets: i128,
+        max_shares_in: i128,
+    ) -> Result<i128, RouterError> {
+        user.require_auth();
+        if assets <= 0 || max_shares_in <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+
+        Self::run_nonreentrant(&env, || {
+            let (_, _, _, raw_total_assets, _, _) = Self::internal_harvest(&env)?;
+            let locked_now = Self::current_locked_profit(&env);
+            let total_assets = if locked_now >= raw_total_assets {
+                0
+            } else {
+                raw_total_assets - locked_now
+            };
+            let total_shares: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::TotalShares)
+                .unwrap_or(0);
+            let shares_needed = Self::convert_to_shares_ceil(assets, total_assets, total_shares)?;
+            if shares_needed <= 0 {
+                return Err(RouterError::InvalidAmount);
+            }
+            if shares_needed > max_shares_in {
+                return Err(RouterError::SlippageExceeded);
+            }
+
+            let user_shares = Self::get_shares(&env, &user);
+            if shares_needed > user_shares {
+                return Err(RouterError::InsufficientShares);
+            }
+
+            let pending_shares = Self::get_pending_redeem(&env, &user);
+            let total_user_shares_before = user_shares
+                .checked_add(pending_shares)
+                .ok_or(RouterError::Overflow)?;
+            Self::reduce_cost_basis_proportional(
+                &env,
+                &user,
+                shares_needed,
+                total_user_shares_before,
+            )?;
+
+            let next_user_shares = user_shares
+                .checked_sub(shares_needed)
+                .ok_or(RouterError::Overflow)?;
+            let next_total_shares = total_shares
+                .checked_sub(shares_needed)
+                .ok_or(RouterError::Overflow)?;
+            Self::set_shares(&env, &user, next_user_shares);
+            env.storage()
+                .instance()
+                .set(&DataKey::TotalShares, &next_total_shares);
+
+            if next_total_shares == 0 {
+                env.storage()
+                    .instance()
+                    .set(&DataKey::LockedProfit, &0i128);
+                env.storage()
+                    .instance()
+                    .set(&DataKey::ProfitUnlockEndTs, &0u64);
+                env.storage()
+                    .instance()
+                    .set(&DataKey::HighWaterMark, &SCALE);
+                env.storage()
+                    .instance()
+                    .set(&DataKey::AnchorSharePrice, &SCALE);
+            }
+
+            let mut available = Self::idle_balance(&env)?;
+            if available < assets {
+                let mut shortfall = assets - available;
+                let list = Self::ordered_withdraw_adapters(&env);
+                for i in 0..list.len() {
+                    if shortfall <= 0 {
+                        break;
+                    }
+                    let cfg = list.get(i).unwrap();
+                    if cfg.status == AdapterStatus::Active
+                        || cfg.status == AdapterStatus::WindDown
+                    {
+                        let client = YieldAdapterClient::new(&env, &cfg.adapter);
+                        let Ok(Ok(adapter_bal)) = client.try_real_assets() else {
+                            continue;
+                        };
+                        if adapter_bal > 0 {
+                            let pull = if adapter_bal < shortfall {
+                                adapter_bal
+                            } else {
+                                shortfall
+                            };
+                            let bal_before = Self::raw_token_balance(&env)?;
+                            if client.try_withdraw(&pull).is_err() {
+                                continue;
+                            }
+                            let bal_after = Self::raw_token_balance(&env)?;
+                            let got = bal_after
+                                .checked_sub(bal_before)
+                                .ok_or(RouterError::Overflow)?;
+                            Self::add_tracked_idle(&env, got)?;
+                            shortfall -= got;
+                            available += got;
+                        }
+                    }
+                }
+                if available < assets {
+                    return Err(RouterError::InsufficientLiquidity);
+                }
+            }
+
+            Self::sub_tracked_idle(&env, assets)?;
+            Self::adjust_last_accounted(&env, -assets)?;
+            let asset = Self::asset(&env)?;
+            let token_client = token::Client::new(&env, &asset);
+            token_client.transfer(&env.current_contract_address(), &user, &assets);
+            Self::bump_instance(&env);
+
+            Withdrawn {
+                user,
+                shares: shares_needed,
+                assets,
+            }
+            .publish(&env);
+            Ok(shares_needed)
+        })
+    }
+
+    fn burn_shares_core(env: &Env, from: &Address, amount: i128) -> Result<(), RouterError> {
+        if amount <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        let user_shares = Self::get_shares(env, from);
+        if amount > user_shares {
+            return Err(RouterError::InsufficientShares);
+        }
+        let total_shares: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalShares)
+            .unwrap_or(0);
+        let pending_shares = Self::get_pending_redeem(env, from);
+        let total_user_shares_before = user_shares
+            .checked_add(pending_shares)
+            .ok_or(RouterError::Overflow)?;
+        Self::reduce_cost_basis_proportional(env, from, amount, total_user_shares_before)?;
+
+        let next_user_shares = user_shares
+            .checked_sub(amount)
+            .ok_or(RouterError::Overflow)?;
+        let next_total_shares = total_shares
+            .checked_sub(amount)
+            .ok_or(RouterError::Overflow)?;
+        Self::set_shares(env, from, next_user_shares);
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalShares, &next_total_shares);
+
+        if next_total_shares == 0 {
+            env.storage()
+                .instance()
+                .set(&DataKey::LockedProfit, &0i128);
+            env.storage()
+                .instance()
+                .set(&DataKey::ProfitUnlockEndTs, &0u64);
+            env.storage()
+                .instance()
+                .set(&DataKey::HighWaterMark, &SCALE);
+            env.storage()
+                .instance()
+                .set(&DataKey::AnchorSharePrice, &SCALE);
+        }
+        Self::bump_instance(env);
+        Burned {
+            from: from.clone(),
+            amount,
+        }
+        .publish(env);
+        Ok(())
+    }
+
+    pub fn burn(env: Env, from: Address, amount: i128) -> Result<(), RouterError> {
+        from.require_auth();
+        Self::burn_shares_core(&env, &from, amount)
+    }
+
+    pub fn burn_from(
+        env: Env,
+        spender: Address,
+        from: Address,
+        amount: i128,
+    ) -> Result<(), RouterError> {
+        spender.require_auth();
+        if amount <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        let entry = Self::get_allowance_entry(&env, &from, &spender);
+        if amount > entry.amount {
+            return Err(RouterError::InsufficientAllowance);
+        }
+        let next_allowance = entry.amount - amount;
+        Self::set_allowance_entry(&env, &from, &spender, next_allowance, entry.expiration_ledger);
+        Self::burn_shares_core(&env, &from, amount)
+    }
+
     // --- Morpho V2 / Yearn V3 Vault Controls: Withdraw Queue, Deposit Limit, Group Caps, Force Deallocate ---
 
     pub fn set_withdraw_queue(env: Env, queue: Vec<Address>) -> Result<(), RouterError> {
@@ -3747,6 +4159,72 @@ impl VaneRouter {
             .publish(&env);
             Ok(received)
         })
+    }
+
+    // --- Timelocked WASM Upgradeability (24h User Exit Window) ---
+
+    pub fn submit_upgrade(env: Env, wasm_hash: BytesN<32>) -> Result<u64, RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.owner.require_auth();
+        let timelock = Self::timelock_seconds(env.clone());
+        let executable_at = env.ledger().timestamp().saturating_add(timelock);
+        let pending = PendingUpgrade {
+            wasm_hash: wasm_hash.clone(),
+            executable_at,
+        };
+        env.storage()
+            .instance()
+            .set(&DataKey::PendingUpgrade, &pending);
+        Self::bump_instance(&env);
+        UpgradeSubmitted {
+            owner: roles.owner,
+            wasm_hash,
+            executable_at,
+        }
+        .publish(&env);
+        Ok(executable_at)
+    }
+
+    pub fn accept_upgrade(env: Env) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.owner.require_auth();
+        let pending: PendingUpgrade = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingUpgrade)
+            .ok_or(RouterError::NoPendingUpgrade)?;
+        if env.ledger().timestamp() < pending.executable_at {
+            return Err(RouterError::TimelockNotElapsed);
+        }
+        env.storage().instance().remove(&DataKey::PendingUpgrade);
+        Self::bump_instance(&env);
+        UpgradeAccepted {
+            owner: roles.owner,
+            wasm_hash: pending.wasm_hash.clone(),
+        }
+        .publish(&env);
+        env.deployer()
+            .update_current_contract_wasm(pending.wasm_hash);
+        Ok(())
+    }
+
+    pub fn revoke_pending_upgrade(env: Env) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.guardian.require_auth();
+        if !env.storage().instance().has(&DataKey::PendingUpgrade) {
+            return Err(RouterError::NoPendingUpgrade);
+        }
+        env.storage().instance().remove(&DataKey::PendingUpgrade);
+        Self::bump_instance(&env);
+        UpgradeRevoked {
+            guardian: roles.guardian,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn pending_upgrade(env: Env) -> Option<PendingUpgrade> {
+        env.storage().instance().get(&DataKey::PendingUpgrade)
     }
 }
 

@@ -5,8 +5,10 @@ import { formatUsd, shortAddr, type VenueRiskInput } from "../lib/risk";
 import {
   executeAcceptCapIncrease,
   executeAcceptOwner,
+  executeAcceptUpgrade,
   executeCheckPriceAnchor,
   executeEmergencyPause,
+  executeForceDeallocate,
   executeForceMarkImpaired,
   executeHarvest,
   executeMarkImpairedAndUnwind,
@@ -14,11 +16,17 @@ import {
   executeRemoveAdapter,
   executeResetPriceAnchor,
   executeRevokePendingCap,
+  executeRevokePendingUpgrade,
   executeRouteIdle,
   executeSetAdapterCaps,
+  executeSetAdapterGroup,
+  executeSetDepositLimit,
+  executeSetGroupCap,
   executeSetIdleBufferBps,
   executeSetProfitUnlockPeriod,
+  executeSetWithdrawQueue,
   executeSubmitCapIncrease,
+  executeSubmitUpgrade,
   executeSweepExcessTokens,
   executeSweepOtherToken,
   fetchVaultRoles,
@@ -58,11 +66,15 @@ export function OpsConsole({
   const [absCapUsdInput, setAbsCapUsdInput] = useState("250000");
   const [unlockSecondsInput, setUnlockSecondsInput] = useState("21600");
   const [idleBufferBpsInput, setIdleBufferBpsInput] = useState("1000");
+  const [depositLimitUsdInput, setDepositLimitUsdInput] = useState("5000000");
+  const [groupNameInput, setGroupNameInput] = useState("lending");
+  const [groupCapBpsInput, setGroupCapBpsInput] = useState("5500");
 
   // Owner form state
   const [newOwnerInput, setNewOwnerInput] = useState("");
   const [sweepToInput, setSweepToInput] = useState("");
   const [otherTokenInput, setOtherTokenInput] = useState("");
+  const [upgradeHashInput, setUpgradeHashInput] = useState("");
 
   useEffect(() => {
     void fetchVaultRoles().then((r) => setRoles(r));
@@ -409,6 +421,108 @@ export function OpsConsole({
                 </Button>
               </div>
             </div>
+
+            <div className="space-y-3 border-t border-[var(--border)] pt-3">
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs text-[var(--muted)]">
+                    Global Deposit Limit ($ USDC, 0 = unlimited)
+                  </label>
+                  <Input
+                    value={depositLimitUsdInput}
+                    onChange={(e) => setDepositLimitUsdInput(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !isCurator || network === "mainnet"}
+                  onClick={() => {
+                    const limitStroops = BigInt(
+                      Math.max(0, Math.round((Number(depositLimitUsdInput) || 0) * 10_000_000))
+                    );
+                    void runAction("Set Deposit Limit", () =>
+                      executeSetDepositLimit(walletAddr, limitStroops)
+                    );
+                  }}
+                >
+                  Set Limit
+                </Button>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs text-[var(--muted)]">Group Symbol</label>
+                  <Input
+                    value={groupNameInput}
+                    onChange={(e) => setGroupNameInput(e.target.value)}
+                    placeholder="lending"
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[var(--muted)]">Group Cap (bps)</label>
+                  <Input
+                    value={groupCapBpsInput}
+                    onChange={(e) => setGroupCapBpsInput(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+                <div className="flex items-end gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !isCurator || !groupNameInput.trim() || network === "mainnet"}
+                    onClick={() =>
+                      void runAction("Set Group Cap", () =>
+                        executeSetGroupCap(
+                          walletAddr,
+                          groupNameInput.trim(),
+                          Number(groupCapBpsInput) || 0
+                        )
+                      )
+                    }
+                  >
+                    Set Cap
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      busy ||
+                      !isCurator ||
+                      !selectedAdapter ||
+                      !groupNameInput.trim() ||
+                      network === "mainnet"
+                    }
+                    onClick={() =>
+                      void runAction("Bind Adapter Group", () =>
+                        executeSetAdapterGroup(walletAddr, selectedAdapter, groupNameInput.trim())
+                      )
+                    }
+                  >
+                    Bind
+                  </Button>
+                </div>
+              </div>
+
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !isCurator || venues.length === 0 || network === "mainnet"}
+                onClick={() => {
+                  const ordered = [...venues]
+                    .sort((a, b) => a.riskTier - b.riskTier || a.utilizationBps - b.utilizationBps)
+                    .map((v) => v.id);
+                  void runAction("Set Withdraw Queue", () =>
+                    executeSetWithdrawQueue(walletAddr, ordered)
+                  );
+                }}
+              >
+                Apply Liquidity-First Withdraw Queue
+              </Button>
+            </div>
           </CardContent>
         </Card>
 
@@ -512,6 +626,54 @@ export function OpsConsole({
                 </Button>
               </div>
             </div>
+            <div className="space-y-2 border-t border-[var(--border)] pt-3">
+              <label className="block text-xs text-[var(--muted)]">
+                Timelocked WASM Upgrade (64-hex SHA-256, 24h Exit Window)
+              </label>
+              <Input
+                placeholder="64-hex WASM hash..."
+                value={upgradeHashInput}
+                onChange={(e) => setUpgradeHashInput(e.target.value)}
+                className="h-9 font-mono text-xs"
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !isOwner || !upgradeHashInput.trim() || network === "mainnet"}
+                  onClick={() =>
+                    void runAction("Submit WASM Upgrade", () =>
+                      executeSubmitUpgrade(walletAddr, upgradeHashInput.trim())
+                    )
+                  }
+                >
+                  Submit Upgrade
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !isOwner || network === "mainnet"}
+                  onClick={() =>
+                    void runAction("Accept WASM Upgrade", () => executeAcceptUpgrade(walletAddr))
+                  }
+                >
+                  Accept Upgrade
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !isGuardian || network === "mainnet"}
+                  onClick={() =>
+                    void runAction("Revoke Pending Upgrade", () =>
+                      executeRevokePendingUpgrade(walletAddr)
+                    )
+                  }
+                >
+                  Guardian Revoke
+                </Button>
+              </div>
+            </div>
+
             <p className="text-xs text-[var(--muted)]">
               Owner: <span className="font-mono">{roles ? shortAddr(roles.owner) : "Loading..."}</span>
             </p>
@@ -541,7 +703,21 @@ export function OpsConsole({
                     {shortAddr(v.id)} · Allocated {formatUsd(v.realAssets)}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {v.realAssets > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy || !walletAddr || network === "mainnet"}
+                      onClick={() =>
+                        void runAction(`Force Deallocate ${v.name}`, () =>
+                          executeForceDeallocate(walletAddr, v.id, BigInt(v.realAssets))
+                        )
+                      }
+                    >
+                      Force Deallocate
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"

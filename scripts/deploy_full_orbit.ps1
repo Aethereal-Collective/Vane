@@ -107,10 +107,27 @@ foreach ($s in $specs) {
   Write-Host "Deployed & configured $($s.tag): $id"
 }
 
-Write-Host "`n=== 4. Seed Deposit ($3,500) + Partner Gateway ($500) + Water-Filling Rebalance across all 10 Adapters ==="
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- deposit --user $deployer --amount 30000000000 | Out-Null
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- deposit_with_partner --user $deployer --amount 5000000000 --min_shares_out 4950000000 --partner_id 1042 | Out-Null
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- route_idle --max_hops 6 | Out-Null
+Write-Host "`n=== 3b. Configuring Risk Groups, Deposit Limit ($5M), & Checking Live Blend Pool Utilization ==="
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_deposit_limit --limit 50000000000000 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group lending --max_group_bps 5500 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group dex_lp --max_group_bps 3500 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group rwa_perp --max_group_bps 2500 | Out-Null
+
+$groupMap = @{
+  "VITE_ADAPTER_BLEND_ID"    = "lending"
+  "VITE_ADAPTER_TEMPLAR_ID"  = "lending"
+  "VITE_ADAPTER_XOXNO_ID"    = "lending"
+  "VITE_ADAPTER_DEFINDEX_ID" = "dex_lp"
+  "VITE_ADAPTER_CURVE_ID"    = "dex_lp"
+  "VITE_ADAPTER_AQUARIUS_ID" = "dex_lp"
+  "VITE_ADAPTER_SOROSWAP_ID" = "dex_lp"
+  "VITE_ADAPTER_SPECTRA_ID"  = "rwa_perp"
+  "VITE_ADAPTER_ZENEX_ID"    = "rwa_perp"
+  "VITE_ADAPTER_AXIS_ID"     = "rwa_perp"
+}
+foreach ($kv in $groupMap.GetEnumerator()) {
+  & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $deployed[$kv.Key] --group $kv.Value | Out-Null
+}
 
 $blendId    = $deployed["VITE_ADAPTER_BLEND_ID"]
 $defindexId = $deployed["VITE_ADAPTER_DEFINDEX_ID"]
@@ -123,9 +140,30 @@ $soroswapId = $deployed["VITE_ADAPTER_SOROSWAP_ID"]
 $zenexId    = $deployed["VITE_ADAPTER_ZENEX_ID"]
 $axisId     = $deployed["VITE_ADAPTER_AXIS_ID"]
 
-$moves = @(
-  @{ from=$blendId;    to=$curveId;    amt="2000000000"; label="Blend -> Curve ($200)" },
-  @{ from=$blendId;    to=$defindexId; amt="1500000000"; label="Blend -> DeFindex ($150)" },
+$blendMetricsRaw = (& $stellar contract invoke --id $blendId --source vane-deployer --network testnet -- metrics) | Out-String
+$blendUtilBps = 0
+if ($blendMetricsRaw -match '"utilization_bps"\s*:\s*(\d+)') {
+  $blendUtilBps = [int]$Matches[1]
+}
+$blendOverUtil = $blendUtilBps -gt 9000
+if ($blendOverUtil) {
+  Write-Host "Live Blend V2 Testnet pool utilization is $blendUtilBps bps (>9000 bps hard cap). Placing Blend in WindDown (0% cap)."
+  & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $blendId --max_allocation_bps 0 --max_absolute_cap 0 --status 1 | Out-Null
+} else {
+  Write-Host "Live Blend V2 Testnet pool utilization is $blendUtilBps bps (within 9000 bps hard cap)."
+}
+
+Write-Host "`n=== 4. Seed Deposit ($3,500) + Partner Gateway ($500) + Water-Filling Rebalance across Healthy Venues ==="
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- deposit --user $deployer --amount 30000000000 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- deposit_with_partner --user $deployer --amount 5000000000 --min_shares_out 4950000000 --partner_id 1042 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- route_idle --max_hops 6 | Out-Null
+
+$moves = @()
+if (-not $blendOverUtil) {
+  $moves += @{ from=$blendId; to=$curveId;    amt="2000000000"; label="Blend -> Curve ($200)" }
+  $moves += @{ from=$blendId; to=$defindexId; amt="1500000000"; label="Blend -> DeFindex ($150)" }
+}
+$moves += @(
   @{ from=$templarId;  to=$curveId;    amt="1500000000"; label="Templar -> Curve ($150)" },
   @{ from=$templarId;  to=$defindexId; amt="600000000";  label="Templar -> DeFindex ($60)" },
   @{ from=$xoxnoId;    to=$aquariusId; amt="1750000000"; label="XOXNO -> Aquarius ($175)" },

@@ -362,10 +362,10 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
           </div>
           <p className="font-mono text-xs text-[var(--muted)] break-all">
             {p30Status?.muxedAddress ||
-              "WA3ZVDWANZK2CVHNSKHAKKEJZOJVX6BJ25JHEYAUKULSDWZPMC3NIAAAAAAAAAAECJPRA"}
+              "WASMFF7EWS4Q7HHSDDKIVEPZ5IXX4OH2KDSDT2DL6XS3A4P4WYG6IAAAAAAAAAAECIMMK"}
           </p>
           <a
-            href="https://stellar.expert/explorer/testnet/tx/0a0a26781fafed733081c3bf3b9d36cbe40e1cf1e08a1346b71f1418ce528e92"
+            href="https://stellar.expert/explorer/testnet/tx/b9504f4d95c9ac7daec03744aa7dd35f07fd0c55ab546ec273d15cf4acad1553"
             target="_blank"
             rel="noreferrer"
             className="inline-block font-mono text-xs text-[var(--accent)] hover:underline"
@@ -390,7 +390,7 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
           </p>
           <div className="flex flex-wrap gap-4 font-mono text-xs">
             <a
-              href="https://stellar.expert/explorer/testnet/tx/e80f2e7cd23882dff143a87b2a0552b69ff322907c9556408d444f511a702bb2"
+              href="https://stellar.expert/explorer/testnet/tx/a4b2779af504baa1684c7168e47e86f415ff9e225e1cbb7bcaeb3f17ab57a60b"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
@@ -398,12 +398,20 @@ export function RiskGraphPanel({ venues, vault, latestTxHash = "" }: RiskGraphPa
               PQ Pause TX
             </a>
             <a
-              href="https://stellar.expert/explorer/testnet/tx/115fa827b930d117513e7639e55aeac011c893c750360da9ac15dbfada5fcd4a"
+              href="https://stellar.expert/explorer/testnet/tx/8021e30e7254017e85b68d3ba1b0d7bf2c653aaf24c76c161e3bb6eb85283379"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
             >
               PQ Unpause TX
+            </a>
+            <a
+              href="https://stellar.expert/explorer/testnet/tx/c6f84aca33ce01d0aa1fc8cdd3f86525cb86301d21b22ce511828fea55955f17"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[var(--accent)] hover:underline"
+            >
+              Timelocked Upgrade TX
             </a>
           </div>
         </div>
