@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Area,
   AreaChart,
@@ -420,47 +421,56 @@ export function InteractiveSecurityPipeline() {
 
       <SecurityGateSvg scenario={scenario} />
 
-      <div
-        key={scenario}
-        className="animate-panel-enter grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
-      >
-        {current.steps.map((step) => {
-          const Icon =
-            step.state === "pass"
-              ? ShieldCheck
-              : step.state === "block"
-                ? ShieldAlert
-                : step.state === "unwind"
-                  ? Activity
-                  : Lock;
-          const color =
-            step.state === "pass"
-              ? "var(--accent)"
-              : step.state === "block"
-                ? "var(--danger)"
-                : "var(--warning)";
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={scenario}
+          initial={{ opacity: 0, y: 6, filter: "blur(2px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          {current.steps.map((step, idx) => {
+            const Icon =
+              step.state === "pass"
+                ? ShieldCheck
+                : step.state === "block"
+                  ? ShieldAlert
+                  : step.state === "unwind"
+                    ? Activity
+                    : Lock;
+            const color =
+              step.state === "pass"
+                ? "var(--accent)"
+                : step.state === "block"
+                  ? "var(--danger)"
+                  : "var(--warning)";
 
-          return (
-            <div
-              key={`${scenario}-${step.label}`}
-              className="rounded-xl border border-[var(--band-line)] bg-[#1D1B18] p-4 transition-[border-color,background-color] duration-150"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs font-semibold text-[#EFEBE5]">
-                  {step.label}
-                </span>
-                <Icon className="h-4 w-4" style={{ color }} />
-              </div>
-              <div
-                className="mt-3 font-mono text-xs font-medium"
-                style={{ color }}
+            return (
+              <motion.div
+                key={`${scenario}-${step.label}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, delay: idx * 0.04, ease: [0.22, 1, 0.36, 1] }}
+                className="rounded-xl border border-[var(--band-line)] bg-[#1D1B18] p-4 transition-[border-color,background-color] duration-150"
               >
-                {step.detail}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-xs font-semibold text-[#EFEBE5]">
+                    {step.label}
+                  </span>
+                  <Icon className="h-4 w-4" style={{ color }} />
+                </div>
+                <div
+                  className="mt-3 font-mono text-xs font-medium"
+                  style={{ color }}
+                >
+                  {step.detail}
+                </div>
+              </motion.div>
+            );
+          })}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

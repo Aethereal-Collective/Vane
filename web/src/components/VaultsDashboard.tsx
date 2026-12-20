@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Clock } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { CopyButton } from "@/components/motion/copy-button";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "../lib/config";
@@ -251,7 +252,14 @@ export function VaultsDashboard({
             </TabsList>
           </Tabs>
 
-          <div key={leftTab} className="animate-panel-enter">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={leftTab}
+              initial={{ opacity: 0, y: 8, filter: "blur(2px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            >
             {leftTab === "overview" ? (
               <div className="space-y-4">
                 {/* 4-Cell Vault Vitals Strip */}
@@ -437,7 +445,8 @@ export function VaultsDashboard({
                 onRefresh={onRefreshActivity}
               />
             )}
-          </div>
+            </motion.div>
+          </AnimatePresence>
         </div>
 
         {/* Right 5 Cols: Sticky Action Panel */}

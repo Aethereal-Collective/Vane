@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   Terminal,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { SPRING_SWAP } from "@/lib/ease";
 import { NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "../lib/config";
 import {
   formatApy,
@@ -323,15 +325,23 @@ const riskGraph = await paid.json();`;
                         <button
                           type="button"
                           onClick={() => selectChapter(ch.id)}
-                          className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-medium transition-[border-color,background-color,color] duration-150 ${
+                          className={`relative flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-medium transition-[border-color,background-color,color] duration-150 ${
                             active
-                              ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--fg)]"
+                              ? "border-[var(--accent)] text-[var(--fg)]"
                               : "border-transparent text-[var(--fg-body)] hover:bg-[var(--surface)]/70 hover:text-[var(--fg)]"
                           }`}
                         >
-                          <span>{ch.title}</span>
                           {active && (
-                            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                            <motion.span
+                              layoutId="docs-sidebar-active"
+                              transition={SPRING_SWAP}
+                              className="absolute inset-0 rounded-lg bg-[var(--surface)]"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="relative z-10">{ch.title}</span>
+                          {active && (
+                            <span className="relative z-10 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
                           )}
                         </button>
                       </li>
@@ -344,7 +354,15 @@ const riskGraph = await paid.json();`;
         </aside>
 
         {/* Right Content Canvas */}
-        <div key={activeChapter} className="animate-panel-enter space-y-6 lg:col-span-9">
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={activeChapter}
+          initial={{ opacity: 0, y: 8, filter: "blur(2px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="space-y-6 lg:col-span-9"
+        >
           {activeChapter === "overview" && (
             <>
               <Card>
@@ -1509,7 +1527,8 @@ const riskGraph = await paid.json();`;
               </button>
             )}
           </div>
-        </div>
+        </motion.div>
+        </AnimatePresence>
       </div>
     </main>
   );

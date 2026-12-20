@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { RefreshButton } from "@/components/motion/refresh-button";
+import { SPRING_SWAP } from "@/lib/ease";
 import { shortAddr } from "../lib/risk";
 import type { VaultActivityEvent } from "../lib/stellar";
 import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 
 interface VaultActivityPanelProps {
@@ -83,27 +85,29 @@ export function VaultActivityPanel({
                 key={f.id}
                 type="button"
                 onClick={() => setScope(f.id)}
-                className={`rounded-md px-2.5 py-1 transition-colors ${
+                className={`relative rounded-md px-2.5 py-1 transition-colors ${
                   scope === f.id
-                    ? "bg-[var(--surface)] font-semibold text-[var(--fg)]"
+                    ? "font-semibold text-[var(--fg)]"
                     : "text-[var(--muted)] hover:text-[var(--fg)]"
                 }`}
               >
-                {f.label}
+                {scope === f.id && (
+                  <motion.span
+                    layoutId="activity-filter-pill"
+                    transition={SPRING_SWAP}
+                    className="absolute inset-0 rounded-md bg-[var(--surface)] shadow-xs"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{f.label}</span>
               </button>
             ))}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onRefresh}
+          <RefreshButton
+            onRefresh={onRefresh}
             disabled={loading}
-            className="font-mono text-xs"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
+            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--fg)] hover:bg-[var(--surface-subtle)]"
+          />
         </div>
       </CardHeader>
 
@@ -118,47 +122,58 @@ export function VaultActivityPanel({
           </div>
         ) : (
           <div className="divide-y divide-[var(--border)]">
-            {filteredEvents.map((ev) => {
-              const isLargeDeposit =
-                ev.type.toLowerCase().includes("deposit") &&
-                (ev.amountUsd ?? 0) >= 1000;
-              return (
-                <div
-                  key={ev.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={eventBadgeVariant(ev.type)} className="font-mono text-[11px]">
-                        {ev.type}
-                      </Badge>
-                      {isLargeDeposit && (
-                        <Badge variant="outline" className="font-mono text-[10px]">
-                          LARGE
+            <AnimatePresence mode="popLayout" initial={false}>
+              {filteredEvents.map((ev, idx) => {
+                const isLargeDeposit =
+                  ev.type.toLowerCase().includes("deposit") &&
+                  (ev.amountUsd ?? 0) >= 1000;
+                return (
+                  <motion.div
+                    key={ev.id}
+                    layout
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{
+                      duration: 0.2,
+                      delay: Math.min(idx, 6) * 0.025,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs transition-colors hover:bg-[var(--surface-subtle)]/40"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={eventBadgeVariant(ev.type)} className="font-mono text-[11px]">
+                          {ev.type}
                         </Badge>
-                      )}
-                      <span className="font-medium text-[var(--fg)]">{ev.summary}</span>
+                        {isLargeDeposit && (
+                          <Badge variant="outline" className="font-mono text-[10px]">
+                            LARGE
+                          </Badge>
+                        )}
+                        <span className="font-medium text-[var(--fg)]">{ev.summary}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--muted)]">
+                        <span>Ledger #{ev.ledger.toLocaleString()}</span>
+                        {ev.timestamp && <span>{formatEventTime(ev.timestamp)}</span>}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--muted)]">
-                      <span>Ledger #{ev.ledger.toLocaleString()}</span>
-                      {ev.timestamp && <span>{formatEventTime(ev.timestamp)}</span>}
-                    </div>
-                  </div>
 
-                  {ev.txHash && (
-                    <a
-                      href={`${explorerTxBase}${ev.txHash}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[11px] text-[var(--fg)] transition-colors hover:border-[var(--accent)]"
-                    >
-                      {ev.txHash.slice(0, 6)}...{ev.txHash.slice(-4)}
-                      <ArrowUpRight className="h-3 w-3 text-[var(--accent)]" />
-                    </a>
-                  )}
-                </div>
-              );
-            })}
+                    {ev.txHash && (
+                      <a
+                        href={`${explorerTxBase}${ev.txHash}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[11px] text-[var(--fg)] transition-colors hover:border-[var(--accent)]"
+                      >
+                        {ev.txHash.slice(0, 6)}...{ev.txHash.slice(-4)}
+                        <ArrowUpRight className="h-3 w-3 text-[var(--accent)]" />
+                      </a>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
           </div>
         )}
       </CardContent>

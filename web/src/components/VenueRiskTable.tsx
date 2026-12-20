@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
-import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { StatusIcon } from "@/components/motion/status-icon";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -209,51 +210,63 @@ export function VenueRiskTable({
                         }}
                         className="h-7 w-7"
                       >
-                        {isSelected ? (
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        ) : (
+                        <motion.span
+                          animate={{ rotate: isSelected ? 180 : 0 }}
+                          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                          className="inline-flex"
+                        >
                           <ChevronDown className="h-3.5 w-3.5" />
-                        )}
+                        </motion.span>
                       </Button>
                     </TableCell>
                   </TableRow>
 
-                  {isSelected && (
-                    <tr className="bg-[var(--surface-subtle)]">
-                      <td colSpan={colSpan} className="p-0">
-                        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-                          <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
-                            {risk.factors.map((f) => (
-                              <div key={f.label}>
-                                <div className="text-xs text-[var(--muted)]">{f.label}</div>
-                                <div
-                                  className={`mt-0.5 font-mono text-xs font-semibold ${
-                                    f.ok ? "text-[var(--fg)]" : "text-[var(--warning)]"
-                                  }`}
-                                >
-                                  {f.value}
-                                </div>
+                  <tr className="bg-[var(--surface-subtle)] border-0">
+                    <td colSpan={colSpan} className="p-0 border-0">
+                      <AnimatePresence initial={false}>
+                        {isSelected && (
+                          <motion.div
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: "auto", opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                            className="overflow-hidden"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] px-5 py-4">
+                              <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+                                {risk.factors.map((f) => (
+                                  <div key={f.label}>
+                                    <div className="text-xs text-[var(--muted)]">{f.label}</div>
+                                    <div
+                                      className={`mt-0.5 font-mono text-xs font-semibold ${
+                                        f.ok ? "text-[var(--fg)]" : "text-[var(--warning)]"
+                                      }`}
+                                    >
+                                      {f.value}
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
-                            ))}
-                          </div>
 
-                          {venue.id.startsWith("C") && (
-                            <Button asChild size="sm" variant="outline">
-                              <a
-                                href={`${explorerContractBase}${venue.id}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="font-mono text-[var(--accent)]"
-                              >
-                                Verify Contract
-                                <ArrowUpRight className="h-3.5 w-3.5" />
-                              </a>
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
+                              {venue.id.startsWith("C") && (
+                                <Button asChild size="sm" variant="outline">
+                                  <a
+                                    href={`${explorerContractBase}${venue.id}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="font-mono text-[var(--accent)]"
+                                  >
+                                    Verify Contract
+                                    <ArrowUpRight className="h-3.5 w-3.5" />
+                                  </a>
+                                </Button>
+                              )}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </td>
+                  </tr>
                 </Fragment>
               );
             })}

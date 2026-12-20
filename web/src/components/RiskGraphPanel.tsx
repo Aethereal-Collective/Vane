@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Lock, ShieldCheck, Terminal } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { StatusIcon } from "@/components/motion/status-icon";
 import { TextMorph } from "@/components/motion/text-morph";
+import { SPRING_SWAP } from "@/lib/ease";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -146,16 +148,26 @@ export function RiskGraphPanel({
           });
           const active = p.protocolTag === profile.protocolTag;
           return (
-            <button
+            <motion.button
               key={v.id}
               type="button"
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.98 }}
               onClick={() => setSelectedTag(v.protocolTag)}
-              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-[border-color,background-color,transform] duration-150 active:scale-[0.985] ${
+              className={`relative flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors duration-150 ${
                 active
                   ? "border-[var(--accent)] bg-[var(--surface)]"
                   : "border-[var(--border)] bg-[var(--bg-2)] hover:bg-[var(--surface)]"
               }`}
             >
+              {active && (
+                <motion.span
+                  layoutId="risk-selector-ring"
+                  transition={SPRING_SWAP}
+                  className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-[var(--accent)]/60"
+                  aria-hidden="true"
+                />
+              )}
               <div className="flex items-center gap-2 min-w-0">
                 <ProtocolLogo
                   src={getVenueLogoPath(v.name)}
@@ -167,7 +179,7 @@ export function RiskGraphPanel({
                 </span>
               </div>
               <Badge variant={gradeBadgeVariant(p.grade)}>{p.grade}</Badge>
-            </button>
+            </motion.button>
           );
         })}
       </div>
@@ -210,12 +222,23 @@ export function RiskGraphPanel({
           </div>
         </CardHeader>
 
-        <CardContent key={profile.protocolTag} className="animate-panel-enter space-y-5 p-5">
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={profile.protocolTag}
+          initial={{ opacity: 0, y: 8, filter: "blur(2px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        >
+        <CardContent className="space-y-5 p-5">
           {/* 5-Layer Dependency Stack */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
-            {profile.stack.map((node) => (
-              <div
+            {profile.stack.map((node, idx) => (
+              <motion.div
                 key={node.layer}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, delay: idx * 0.035, ease: [0.22, 1, 0.36, 1] }}
                 className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -232,7 +255,7 @@ export function RiskGraphPanel({
                 <div className="mt-1 text-[11px] leading-snug text-[var(--fg-body)]">
                   {node.detail}
                 </div>
-              </div>
+              </motion.div>
             ))}
           </div>
 
@@ -276,6 +299,8 @@ export function RiskGraphPanel({
             </div>
           </div>
         </CardContent>
+        </motion.div>
+        </AnimatePresence>
       </Card>
 
       {/* Open Yield Infrastructure & Live x402 API Inspector */}
@@ -425,9 +450,18 @@ export function RiskGraphPanel({
               </Button>
             </div>
 
-            <pre className="max-h-56 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
-              {apiBody || "Loading live vault exposure..."}
-            </pre>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.pre
+                key={`${activeEndpoint}-${apiStatus}-${apiBody.length}`}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="max-h-56 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]"
+              >
+                {apiBody || "Loading live vault exposure..."}
+              </motion.pre>
+            </AnimatePresence>
           </CardContent>
         </Card>
       </div>

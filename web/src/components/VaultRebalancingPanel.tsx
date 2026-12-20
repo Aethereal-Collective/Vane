@@ -1,4 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
+import { motion } from "motion/react";
 import type { LiveVaultState, VaultActivityEvent } from "../lib/stellar";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -29,7 +30,7 @@ export function VaultRebalancingPanel({
   const idlePct = vault ? (vault.idleBufferBps / 100).toFixed(0) : "10";
 
   const specs = [
-    { label: "Max Per Venue", value: "25% / 12% / 6%" },
+    { label: "Max Per Venue", value: "Per-venue on-chain caps" },
     { label: "Idle Buffer Target", value: `${idlePct}% USDC` },
     { label: "Max Rebalance Slippage", value: "0.50% (50 bps)" },
     { label: "Asymmetric Timelock", value: "24h hikes / 0s cuts" },
@@ -77,9 +78,13 @@ export function VaultRebalancingPanel({
             </div>
           ) : (
             <div className="divide-y divide-[var(--border)]">
-              {rebalances.map((ev) => (
-                <div
+              {rebalances.map((ev, idx) => (
+                <motion.div
                   key={ev.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2, delay: Math.min(idx, 6) * 0.03 }}
+                  whileHover={{ x: 2 }}
                   className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs"
                 >
                   <div className="space-y-1">
@@ -105,7 +110,7 @@ export function VaultRebalancingPanel({
                       <ArrowUpRight className="h-3 w-3 text-[var(--accent)]" />
                     </a>
                   )}
-                </div>
+                </motion.div>
               ))}
             </div>
           )}

@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { ArrowLeft, CheckCircle2, FileText, RotateCcw, SearchCheck, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { StatusIcon } from "@/components/motion/status-icon";
+import { SPRING_SWAP } from "@/lib/ease";
 import { VANE_CONTRACTS } from "../lib/config";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -150,14 +153,22 @@ export function LegalPortal({
                   key={tab.id}
                   type="button"
                   onClick={() => onSelectDoc(tab.id)}
-                  className={`w-full rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                  className={`relative w-full rounded-xl border px-3.5 py-3 text-left transition-colors ${
                     active
-                      ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--fg)]"
+                      ? "border-[var(--accent)] text-[var(--fg)]"
                       : "border-[var(--border)] bg-transparent text-[var(--fg-body)] hover:bg-[var(--surface)]"
                   }`}
                 >
-                  <div className="text-sm font-medium">{tab.title}</div>
-                  <div className="mt-0.5 text-xs text-[var(--muted)]">{tab.subtitle}</div>
+                  {active && (
+                    <motion.span
+                      layoutId="legal-sidebar-active"
+                      transition={SPRING_SWAP}
+                      className="absolute inset-0 rounded-xl bg-[var(--surface)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="relative z-10 text-sm font-medium">{tab.title}</div>
+                  <div className="relative z-10 mt-0.5 text-xs text-[var(--muted)]">{tab.subtitle}</div>
                 </button>
               );
             })}
@@ -199,7 +210,16 @@ export function LegalPortal({
         </aside>
 
         {/* Main Document Body */}
-        <div className="space-y-6 lg:col-span-9">
+        <div className="lg:col-span-9">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeDoc}
+              initial={{ opacity: 0, y: 8, filter: "blur(2px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-6"
+            >
           {activeDoc === "terms" && (
             <Card>
               <CardHeader className="border-b border-[var(--border)]">
@@ -456,13 +476,21 @@ export function LegalPortal({
                         setVerifyChannel(ch.id);
                         setVerifyResult(null);
                       }}
-                      className={`rounded-lg border px-3 py-1.5 font-mono text-xs transition-colors ${
+                      className={`relative rounded-lg border px-3 py-1.5 font-mono text-xs transition-colors ${
                         verifyChannel === ch.id
-                          ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--fg)]"
+                          ? "border-[var(--accent)] font-semibold text-[var(--fg)]"
                           : "border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]"
                       }`}
                     >
-                      {ch.label}
+                      {verifyChannel === ch.id && (
+                        <motion.span
+                          layoutId="verify-channel-pill"
+                          transition={SPRING_SWAP}
+                          className="absolute inset-0 rounded-[7px] bg-[var(--accent-soft)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="relative z-10">{ch.label}</span>
                     </button>
                   ))}
                 </div>
@@ -491,21 +519,43 @@ export function LegalPortal({
                   </Button>
                 </div>
 
-                {verifyResult === "verified" && (
-                  <div className="rounded-xl border border-[var(--positive)]/40 bg-[var(--positive-soft)] p-4 text-xs text-[var(--positive)]">
-                    <div className="font-semibold">Verified Official Vane Resource</div>
-                    <div className="mt-1 font-mono text-[var(--fg)]">{verifyInput.trim()}</div>
-                  </div>
-                )}
+                <AnimatePresence mode="wait">
+                  {verifyResult === "verified" && (
+                    <motion.div
+                      key="verified"
+                      initial={{ opacity: 0, y: 4, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="rounded-xl border border-[var(--positive)]/40 bg-[var(--positive-soft)] p-4 text-xs text-[var(--positive)]"
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        <StatusIcon status="success" size={16} decorative />
+                        Verified Official Vane Resource
+                      </div>
+                      <div className="mt-1 font-mono text-[var(--fg)]">{verifyInput.trim()}</div>
+                    </motion.div>
+                  )}
 
-                {verifyResult === "unverified" && (
-                  <div className="rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-4 text-xs text-[var(--danger)]">
-                    <div className="font-semibold">Unverified Resource: Proceed With Caution</div>
-                    <div className="mt-1 text-[var(--fg-body)]">
-                      This input does not match any official Vane contract or registered communication channel.
-                    </div>
-                  </div>
-                )}
+                  {verifyResult === "unverified" && (
+                    <motion.div
+                      key="unverified"
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.2 }}
+                      className="t-input is-error is-shaking rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-4 text-xs text-[var(--danger)]"
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        <StatusIcon status="error" size={16} decorative />
+                        Unverified Resource: Proceed With Caution
+                      </div>
+                      <div className="mt-1 text-[var(--fg-body)]">
+                        This input does not match any official Vane contract or registered communication channel.
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-xs leading-relaxed text-[var(--fg-body)]">
                   <div className="font-semibold text-[var(--fg)]">Security Notice</div>
@@ -517,6 +567,8 @@ export function LegalPortal({
               </CardContent>
             </Card>
           )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </div>
     </div>

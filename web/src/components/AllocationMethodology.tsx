@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { motion } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -117,20 +118,21 @@ export function AllocationMethodology({
                     { label: "$100K", value: 100000 },
                     { label: "$500K", value: 500000 },
                   ].map((p) => (
-                    <Button
-                      key={p.value}
-                      type="button"
-                      size="sm"
-                      variant={
-                        Number(simAmountStr ?? simAmount) === p.value
-                          ? "accent"
-                          : "secondary"
-                      }
-                      onClick={() => onSimAmountChange(String(p.value))}
-                      className="h-6 px-2 font-mono text-xs transition-transform active:scale-[0.97]"
-                    >
-                      {p.label}
-                    </Button>
+                    <motion.div key={p.value} whileTap={{ scale: 0.94 }}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={
+                          Number(simAmountStr ?? simAmount) === p.value
+                            ? "accent"
+                            : "secondary"
+                        }
+                        onClick={() => onSimAmountChange(String(p.value))}
+                        className="h-6 px-2 font-mono text-xs"
+                      >
+                        {p.label}
+                      </Button>
+                    </motion.div>
                   ))}
                 </div>
               </div>

@@ -7,6 +7,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { NumberTicker } from "@/components/motion/number-ticker";
 import { formatApy, formatUsd } from "../lib/risk";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -214,19 +215,19 @@ export function WalletPnlPanel({
               <div className="p-3.5">
                 <div className="text-[11px] text-[var(--muted)]">Live Share Price</div>
                 <div className="mt-1 text-base font-semibold text-[var(--fg)]">
-                  ${sharePrice.toFixed(6)}
+                  <NumberTicker value={sharePrice} decimals={6} prefix="$" startOnView={false} />
                 </div>
               </div>
               <div className="p-3.5">
                 <div className="text-[11px] text-[var(--muted)]">High-Water Mark</div>
                 <div className="mt-1 text-base font-semibold text-[var(--fg)]">
-                  ${highWaterMark.toFixed(6)}
+                  <NumberTicker value={highWaterMark} decimals={6} prefix="$" startOnView={false} />
                 </div>
               </div>
               <div className="p-3.5">
                 <div className="text-[11px] text-[var(--muted)]">Blended Net APY</div>
                 <div className="mt-1 text-base font-semibold text-[var(--accent)]">
-                  {formatApy(blendedApyBps)}
+                  <NumberTicker value={blendedApyBps / 100} decimals={2} suffix="%" startOnView={false} />
                 </div>
               </div>
             </div>

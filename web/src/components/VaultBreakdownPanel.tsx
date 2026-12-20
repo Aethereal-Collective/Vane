@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import { NumberTicker } from "@/components/motion/number-ticker";
 import { SPRING_SWAP } from "@/lib/ease";
 import {
   formatApy,
@@ -39,6 +40,7 @@ export function VaultBreakdownPanel({
   compactNumbers,
 }: VaultBreakdownPanelProps) {
   const [groupBy, setGroupBy] = useState<BreakdownGroup>("venue");
+  const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
 
   const totalAssets = vault?.totalAssets ?? 0;
 
@@ -171,14 +173,23 @@ export function VaultBreakdownPanel({
                     outerRadius={86}
                     paddingAngle={2}
                     stroke="none"
-                    isAnimationActive={false}
+                    isAnimationActive={true}
+                    animationDuration={360}
+                    animationEasing="ease-out"
+                    onMouseEnter={(_, idx) => setHoveredLabel(slices[idx]?.label ?? null)}
+                    onMouseLeave={() => setHoveredLabel(null)}
                   >
-                    {slices.map((s, idx) => (
-                      <Cell
-                        key={s.label}
-                        fill={SLICE_COLORS[idx % SLICE_COLORS.length]}
-                      />
-                    ))}
+                    {slices.map((s, idx) => {
+                      const dimmed = hoveredLabel !== null && hoveredLabel !== s.label;
+                      return (
+                        <Cell
+                          key={s.label}
+                          fill={SLICE_COLORS[idx % SLICE_COLORS.length]}
+                          fillOpacity={dimmed ? 0.35 : 1}
+                          style={{ transition: "fill-opacity 180ms ease" }}
+                        />
+                      );
+                    })}
                   </Pie>
                   <Tooltip
                     wrapperStyle={{ zIndex: 30 }}
@@ -202,39 +213,59 @@ export function VaultBreakdownPanel({
                   Net APY
                 </div>
                 <div className="font-mono text-lg font-semibold text-[var(--fg)]">
-                  {formatApy(blendedApyBps)}
+                  <NumberTicker
+                    value={blendedApyBps / 100}
+                    decimals={2}
+                    suffix="%"
+                    startOnView={false}
+                  />
                 </div>
               </div>
             </div>
 
             <div className="space-y-2 md:col-span-7">
-              {slices.map((s, idx) => {
-                const sharePct = totalAssets > 0 ? (s.assets / totalAssets) * 100 : 0;
-                return (
-                  <div
-                    key={s.label}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="font-mono text-[11px] text-[var(--muted)]">
-                        {String(idx + 1).padStart(2, "0")}
-                      </span>
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                        style={{ backgroundColor: SLICE_COLORS[idx % SLICE_COLORS.length] }}
-                      />
-                      <span className="truncate font-medium text-[var(--fg)]">{s.label}</span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-4 font-mono tabular-nums">
-                      <span className="text-[var(--muted)]">{formatApy(s.apyBps)}</span>
-                      <span className="text-[var(--fg)]">{fmtAmt(s.assets)}</span>
-                      <span className="w-12 text-right font-semibold text-[var(--fg)]">
-                        {sharePct.toFixed(1)}%
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
+              <AnimatePresence mode="popLayout" initial={false}>
+                {slices.map((s, idx) => {
+                  const sharePct = totalAssets > 0 ? (s.assets / totalAssets) * 100 : 0;
+                  const isDimmed = hoveredLabel !== null && hoveredLabel !== s.label;
+                  return (
+                    <motion.div
+                      key={`${groupBy}-${s.label}`}
+                      layout
+                      initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                      animate={{ opacity: isDimmed ? 0.45 : 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4, scale: 0.985 }}
+                      transition={{
+                        duration: 0.22,
+                        delay: idx * 0.025,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                      whileHover={{ x: 2 }}
+                      onMouseEnter={() => setHoveredLabel(s.label)}
+                      onMouseLeave={() => setHoveredLabel(null)}
+                      className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs transition-colors hover:border-[var(--border-strong)]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="font-mono text-[11px] text-[var(--muted)]">
+                          {String(idx + 1).padStart(2, "0")}
+                        </span>
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                          style={{ backgroundColor: SLICE_COLORS[idx % SLICE_COLORS.length] }}
+                        />
+                        <span className="truncate font-medium text-[var(--fg)]">{s.label}</span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-4 font-mono tabular-nums">
+                        <span className="text-[var(--muted)]">{formatApy(s.apyBps)}</span>
+                        <span className="text-[var(--fg)]">{fmtAmt(s.assets)}</span>
+                        <span className="w-12 text-right font-semibold text-[var(--fg)]">
+                          {sharePct.toFixed(1)}%
+                        </span>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
             </div>
           </div>
         </CardContent>

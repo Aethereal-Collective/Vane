@@ -793,6 +793,14 @@ export default function App() {
             </div>
           </header>
 
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={view}
+              initial={{ opacity: 0, y: 10, filter: "blur(2px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            >
             {view === "overview" ? (
               <main>
                 {/* 1. HERO */}
@@ -944,16 +952,22 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div
-                      key={securityView}
-                      className="animate-panel-enter mt-8 rounded-[20px] border border-[var(--band-line)] bg-[#141311] p-5 sm:p-6"
-                    >
-                      {securityView === "firewall" ? (
-                        <InteractiveSecurityPipeline />
-                      ) : (
-                        <AnimatedHwmChart vault={vault} />
-                      )}
-                    </div>
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={securityView}
+                        initial={{ opacity: 0, y: 8, filter: "blur(2px)" }}
+                        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                        exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
+                        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                        className="mt-8 rounded-[20px] border border-[var(--band-line)] bg-[#141311] p-5 sm:p-6"
+                      >
+                        {securityView === "firewall" ? (
+                          <InteractiveSecurityPipeline />
+                        ) : (
+                          <AnimatedHwmChart vault={vault} />
+                        )}
+                      </motion.div>
+                    </AnimatePresence>
 
                     <div className="mt-8 grid grid-cols-2 gap-6 lg:grid-cols-4">
                       {(() => {
@@ -1122,6 +1136,8 @@ export default function App() {
                 onSelectTab={(t) => navigateTo({ view: "vaults", vaultTab: t })}
               />
             )}
+            </motion.div>
+          </AnimatePresence>
 
           <SiteFooter
             network={network}

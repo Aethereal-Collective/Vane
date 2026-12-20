@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { NumberTicker } from "@/components/motion/number-ticker";
+import { StatusIcon } from "@/components/motion/status-icon";
 import { TextMorph } from "@/components/motion/text-morph";
+import { SPRING_SWAP } from "@/lib/ease";
 import type { NetworkMode } from "../lib/config";
 import {
   formatApy,
@@ -130,16 +134,15 @@ export function VaultActionPanel({
           </TabsList>
         </Tabs>
 
-        <Button
+        <motion.button
           type="button"
-          variant="ghost"
-          size="icon"
           aria-label="Refresh vault balances"
+          whileTap={{ rotate: -45, scale: 0.92 }}
           onClick={onSync}
-          className="h-8 w-8"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)]"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-        </Button>
+        </motion.button>
       </CardHeader>
 
       <CardContent className="pt-5">
@@ -205,11 +208,19 @@ export function VaultActionPanel({
           </span>
         </div>
 
-        {exceedsBalance && (
-          <div className="mt-1.5 text-[11px] font-medium text-[var(--danger)]">
-            Exceeds your connected wallet balance. Lower the amount to continue.
-          </div>
-        )}
+        <AnimatePresence>
+          {exceedsBalance && (
+            <motion.div
+              initial={{ opacity: 0, y: -4, height: 0 }}
+              animate={{ opacity: 1, y: 0, height: "auto" }}
+              exit={{ opacity: 0, y: -4, height: 0 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="t-input is-error is-shaking mt-1.5 overflow-hidden text-[11px] font-medium text-[var(--danger)]"
+            >
+              Exceeds your connected wallet balance. Lower the amount to continue.
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="mt-2.5 grid grid-cols-5 gap-1.5">
           {[
@@ -219,54 +230,84 @@ export function VaultActionPanel({
             { pct: 75, label: "75%" },
             { pct: 100, label: "Max" },
           ].map((item) => (
-            <Button
-              key={item.pct}
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={!walletAddr}
-              onClick={() => applyPercent(item.pct)}
-              className="h-7 px-1 font-mono text-[11px]"
-            >
-              {item.label}
-            </Button>
+            <motion.div key={item.pct} whileTap={{ scale: 0.94 }}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={!walletAddr}
+                onClick={() => applyPercent(item.pct)}
+                className="h-7 w-full px-1 font-mono text-[11px]"
+              >
+                {item.label}
+              </Button>
+            </motion.div>
           ))}
         </div>
 
-        {tab === "transfer" && (
-          <div className="mt-4">
-            <label
-              htmlFor="vusdc-transfer-to"
-              className="block text-xs text-[var(--muted)] mb-1.5"
+        <AnimatePresence initial={false}>
+          {tab === "transfer" && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden"
             >
-              Recipient Address
-            </label>
-            <Input
-              id="vusdc-transfer-to"
-              type="text"
-              value={transferTo}
-              onChange={(e) => setTransferTo?.(e.target.value)}
-              placeholder="G..."
-              className="h-10 font-mono text-xs"
-            />
-          </div>
-        )}
+              <div className="mt-4">
+                <label
+                  htmlFor="vusdc-transfer-to"
+                  className="block text-xs text-[var(--muted)] mb-1.5"
+                >
+                  Recipient Address
+                </label>
+                <Input
+                  id="vusdc-transfer-to"
+                  type="text"
+                  value={transferTo}
+                  onChange={(e) => setTransferTo?.(e.target.value)}
+                  placeholder="G..."
+                  className="h-10 font-mono text-xs"
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <Separator className="my-5" />
 
-        <div key={tab} className="animate-panel-enter space-y-2.5 text-xs">
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0, y: 6, filter: "blur(2px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          className="space-y-2.5 text-xs"
+        >
           {tab === "deposit" && (
             <>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Shares</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
-                  {estSharesOut.toFixed(4)} vUSDC
+                  <NumberTicker
+                    value={estSharesOut}
+                    decimals={4}
+                    suffix=" vUSDC"
+                    startOnView={false}
+                  />
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Annual Yield ({formatApy(blendedApyBps)})</span>
                 <span className="font-mono font-semibold text-[var(--accent)] tabular-nums">
-                  +${estAnnualYieldUsd.toFixed(2)} / yr
+                  <NumberTicker
+                    value={estAnnualYieldUsd}
+                    decimals={2}
+                    prefix="+$"
+                    suffix=" / yr"
+                    startOnView={false}
+                  />
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -326,73 +367,90 @@ export function VaultActionPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Value</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
-                  ${(amountUsd * sharePriceRatio).toFixed(2)}
+                  <NumberTicker
+                    value={amountUsd * sharePriceRatio}
+                    decimals={2}
+                    prefix="$"
+                    startOnView={false}
+                  />
                 </span>
               </div>
             </>
           )}
 
           {tab !== "transfer" && (
-            <div className="pt-1">
+            <div className="t-acc pt-1" data-open={showDetails ? "true" : "false"}>
               <button
                 type="button"
+                aria-expanded={showDetails}
                 onClick={() => setShowDetails((v) => !v)}
                 className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--muted)] transition-colors hover:text-[var(--fg)]"
               >
                 {showDetails ? "Show less" : "Show more"}
-                <ChevronDown
-                  className={`h-3 w-3 transition-transform ${showDetails ? "rotate-180" : ""}`}
-                />
+                <span className="t-acc-chevron">
+                  <ChevronDown className="h-3 w-3" />
+                </span>
               </button>
 
-              {showDetails && (
-                <div className="mt-2.5 space-y-2.5 border-t border-[var(--border)] pt-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">Exchange Rate</span>
-                    <span className="font-mono text-[var(--fg)] tabular-nums">
-                      1 vUSDC = ${sharePriceRatio.toFixed(4)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">Max Slippage</span>
-                    <div className="flex items-center gap-1">
-                      {[10, 50, 100].map((bps) => (
-                        <button
-                          key={bps}
-                          type="button"
-                          onClick={() => setSlippageBps?.(bps)}
-                          className={`rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
-                            slippageBps === bps
-                              ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--fg)]"
-                              : "border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]"
-                          }`}
-                        >
-                          {(bps / 100).toFixed(1)}%
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">Min. Received</span>
-                    <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
-                      {tab === "deposit"
-                        ? `${minSharesOut.toFixed(4)} vUSDC`
-                        : `$${minAssetsOut.toFixed(2)} USDC`}
-                    </span>
-                  </div>
-                  {partnerId > 0 && (
+              <div className="t-acc-panel">
+                <div className="t-acc-panel-inner">
+                  <div className="mt-2.5 space-y-2.5 border-t border-[var(--border)] pt-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[var(--muted)]">Partner Attribution</span>
-                      <span className="font-mono font-medium text-[var(--accent)]">
-                        #{partnerId}
+                      <span className="text-[var(--muted)]">Exchange Rate</span>
+                      <span className="font-mono text-[var(--fg)] tabular-nums">
+                        1 vUSDC = ${sharePriceRatio.toFixed(4)}
                       </span>
                     </div>
-                  )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--muted)]">Max Slippage</span>
+                      <div className="flex items-center gap-1">
+                        {[10, 50, 100].map((bps) => (
+                          <button
+                            key={bps}
+                            type="button"
+                            onClick={() => setSlippageBps?.(bps)}
+                            className={`relative rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                              slippageBps === bps
+                                ? "border-[var(--accent)] font-semibold text-[var(--fg)]"
+                                : "border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]"
+                            }`}
+                          >
+                            {slippageBps === bps && (
+                              <motion.span
+                                layoutId="slippage-active-pill"
+                                transition={SPRING_SWAP}
+                                className="absolute inset-0 rounded-[5px] bg-[var(--accent-soft)]"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="relative z-10">{(bps / 100).toFixed(1)}%</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--muted)]">Min. Received</span>
+                      <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                        {tab === "deposit"
+                          ? `${minSharesOut.toFixed(4)} vUSDC`
+                          : `$${minAssetsOut.toFixed(2)} USDC`}
+                      </span>
+                    </div>
+                    {partnerId > 0 && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[var(--muted)]">Partner Attribution</span>
+                        <span className="font-mono font-medium text-[var(--accent)]">
+                          #{partnerId}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
           )}
-        </div>
+        </motion.div>
+        </AnimatePresence>
 
         <Button
           type="button"
@@ -492,28 +550,46 @@ export function VaultActionPanel({
           </div>
         )}
 
-        {errorMsg && (
-          <div
-            key={errorMsg}
-            className="t-input is-error is-shaking mt-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-3 text-xs text-[var(--danger)]"
-          >
-            {errorMsg}
-          </div>
-        )}
-
-        {txHash && (
-          <div className="mt-3 rounded-lg border border-[var(--positive)]/30 bg-[var(--positive-soft)] p-3 text-xs">
-            <div className="font-semibold text-[var(--positive)]">Confirmed</div>
-            <a
-              href={`${explorerTxBase}${txHash}`}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-1 inline-flex items-center gap-1 font-mono text-[var(--fg)] underline"
+        <AnimatePresence>
+          {errorMsg && (
+            <motion.div
+              key={errorMsg}
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2 }}
+              className="t-input is-error is-shaking mt-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-3 text-xs text-[var(--danger)]"
             >
-              {shortAddr(txHash)} <ArrowUpRight className="h-3 w-3" />
-            </a>
-          </div>
-        )}
+              {errorMsg}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {txHash && (
+            <motion.div
+              key={txHash}
+              initial={{ opacity: 0, y: 6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="mt-3 rounded-lg border border-[var(--positive)]/30 bg-[var(--positive-soft)] p-3 text-xs"
+            >
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--positive)]">
+                <StatusIcon status="success" size={16} decorative />
+                Confirmed
+              </div>
+              <a
+                href={`${explorerTxBase}${txHash}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-flex items-center gap-1 font-mono text-[var(--fg)] underline"
+              >
+                {shortAddr(txHash)} <ArrowUpRight className="h-3 w-3" />
+              </a>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </CardContent>
     </Card>
   );

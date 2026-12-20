@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { ShieldAlert, ShieldCheck, RefreshCw, Pause, Play, Zap } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { NumberTicker } from "@/components/motion/number-ticker";
+import { StatusIcon } from "@/components/motion/status-icon";
 import type { NetworkMode } from "../lib/config";
 import { formatUsd, shortAddr, type VenueRiskInput } from "../lib/risk";
 import {
@@ -157,7 +160,13 @@ export function OpsConsole({
           <CardContent className="p-4">
             <div className="text-xs text-[var(--muted)]">Total Vault TVL</div>
             <div className="mt-1 font-mono text-base font-semibold tabular-nums">
-              {formatUsd(vault?.totalAssets ?? 0)}
+              <NumberTicker
+                value={(vault?.totalAssets ?? 0) / 10_000_000}
+                decimals={2}
+                prefix="$"
+                locale="en-US"
+                startOnView={false}
+              />
             </div>
           </CardContent>
         </Card>
@@ -165,7 +174,13 @@ export function OpsConsole({
           <CardContent className="p-4">
             <div className="text-xs text-[var(--muted)]">Idle Buffer</div>
             <div className="mt-1 font-mono text-base font-semibold tabular-nums">
-              {formatUsd(vault?.idleAssets ?? 0)}
+              <NumberTicker
+                value={(vault?.idleAssets ?? 0) / 10_000_000}
+                decimals={2}
+                prefix="$"
+                locale="en-US"
+                startOnView={false}
+              />
             </div>
           </CardContent>
         </Card>
@@ -173,22 +188,47 @@ export function OpsConsole({
           <CardContent className="p-4">
             <div className="text-xs text-[var(--muted)]">Share Price / HWM</div>
             <div className="mt-1 font-mono text-base font-semibold tabular-nums">
-              ${((vault?.sharePrice ?? 10_000_000) / 10_000_000).toFixed(4)}
+              <NumberTicker
+                value={(vault?.sharePrice ?? 10_000_000) / 10_000_000}
+                decimals={4}
+                prefix="$"
+                startOnView={false}
+              />
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {statusMsg && (
-        <div className="rounded-lg border border-[var(--positive)]/30 bg-[var(--positive-soft)] px-4 py-3 text-xs text-[var(--positive)]">
-          {statusMsg}
-        </div>
-      )}
-      {errMsg && (
-        <div className="rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-xs text-[var(--danger)]">
-          {errMsg}
-        </div>
-      )}
+      <AnimatePresence>
+        {statusMsg && (
+          <motion.div
+            key={statusMsg}
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2 }}
+            className="flex items-center gap-2 rounded-lg border border-[var(--positive)]/30 bg-[var(--positive-soft)] px-4 py-3 text-xs text-[var(--positive)]"
+          >
+            <StatusIcon status="success" size={16} decorative />
+            <span>{statusMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {errMsg && (
+          <motion.div
+            key={errMsg}
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2 }}
+            className="t-input is-error is-shaking flex items-center gap-2 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-xs text-[var(--danger)]"
+          >
+            <StatusIcon status="error" size={16} decorative />
+            <span>{errMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
