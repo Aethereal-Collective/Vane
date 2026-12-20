@@ -133,7 +133,7 @@ export function HeroCircuitSvg({
   const nodeWidth = isDirectMode ? 256 : 244;
   const ingressPath = `M ${ingressStartX} ${centerY} L ${routerCenterX - 46} ${centerY}`;
 
-  // Loading / syncing skeleton state when venues haven't loaded yet
+  // Sleek pulsing shimmer state while initial snapshot hydrates
   if (venues.length === 0) {
     const skelYs = [58, 130, 202];
     return (
@@ -167,9 +167,11 @@ export function HeroCircuitSvg({
                 height="44"
                 rx="10"
                 fill="#171512"
-                stroke="#2B2925"
-                className="animate-pulse"
+                stroke="#26231F"
               />
+              <circle cx="436" cy={y} r="10" fill="#22201D" className="animate-pulse" />
+              <rect x="458" y={y - 6} width="108" height="12" rx="4" fill="#22201D" className="animate-pulse" />
+              <rect x="598" y={y - 6} width="46" height="12" rx="4" fill="#262908" className="animate-pulse" />
             </g>
           ))}
           <g transform="translate(70, 130)">
@@ -193,8 +195,8 @@ export function HeroCircuitSvg({
           </g>
         </svg>
         <div className="flex items-center justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3 font-mono text-[11px] text-[#8F8A83]">
-          <span>Syncing live Stellar adapters...</span>
-          <span>Protocol 30 RPC</span>
+          <span className="inline-block h-3.5 w-36 animate-pulse rounded bg-[#22201D]" />
+          <span>Stellar Testnet</span>
         </div>
       </div>
     );

@@ -9,7 +9,7 @@ import {
   Account,
 } from "@stellar/stellar-sdk";
 import { INDEXER_URL, NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "./config";
-import { setLiveYieldSplitMap, type VenueRiskInput } from "./risk";
+import { setLivePoolTvlMap, setLiveYieldSplitMap, type VenueRiskInput } from "./risk";
 import { signTransactionXdr } from "./wallet";
 
 export interface LiveVaultState {
@@ -120,27 +120,162 @@ export async function fetchLiveNetworkInfo(network: NetworkMode) {
   };
 }
 
+const SNAPSHOT_CACHE_KEY = "vane-snapshot-v1";
+
+export function readCachedSnapshot(): { vault: LiveVaultState; venues: VenueRiskInput[] } | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(SNAPSHOT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      vault?: LiveVaultState;
+      venues?: VenueRiskInput[];
+    };
+    if (!parsed?.vault || !Array.isArray(parsed?.venues) || parsed.venues.length === 0) {
+      return null;
+    }
+    return { vault: parsed.vault, venues: parsed.venues };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedSnapshot(snap: { vault: LiveVaultState; venues: VenueRiskInput[] }) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (snap.venues.length === 0) return;
+    localStorage.setItem(SNAPSHOT_CACHE_KEY, JSON.stringify(snap));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function fetchFastExposureSnapshot(): Promise<{
+  vault: LiveVaultState;
+  venues: VenueRiskInput[];
+} | null> {
+  try {
+    const res = await fetch("/api/v1/vault/exposure");
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      latestLedger?: number;
+      protocolVersion?: number;
+      paused?: boolean;
+      totalAssetsUsd?: number;
+      idleAssetsUsd?: number;
+      idleBufferPct?: number;
+      sharePrice?: number;
+      highWaterMark?: number;
+      exposures?: Array<{
+        protocol: string;
+        tag: string;
+        tier: "TIER A" | "TIER B" | "TIER C";
+        status: string;
+        apyBps: number;
+        baseApyBps?: number;
+        rewardApyBps?: number;
+        utilizationBps: number;
+        backstopBps: number;
+        capPct: number;
+        realAssetsUsd: number;
+        poolTvlUsd: number | null;
+        adapterId: string;
+      }>;
+    };
+    if (!Array.isArray(body.exposures) || body.exposures.length === 0) return null;
+
+    const tvlMap: Record<string, number> = {};
+    const splitMap: Record<string, { baseRatio: number; rewardRatio: number }> = {};
+
+    const venues: VenueRiskInput[] = body.exposures.map((e) => {
+      const tag = String(e.tag || "stellar").toLowerCase();
+      if (typeof e.poolTvlUsd === "number" && e.poolTvlUsd > 0) {
+        tvlMap[tag] = e.poolTvlUsd;
+      }
+      if (
+        typeof e.baseApyBps === "number" &&
+        typeof e.rewardApyBps === "number" &&
+        e.baseApyBps + e.rewardApyBps > 0
+      ) {
+        splitMap[tag] = { baseRatio: e.baseApyBps, rewardRatio: e.rewardApyBps };
+      }
+      const tierNum = e.tier === "TIER A" ? 1 : e.tier === "TIER B" ? 2 : 3;
+      const status = parseAdapterStatus(e.status);
+      return {
+        id: e.adapterId,
+        name: e.protocol,
+        protocolTag: tag,
+        status,
+        apyBps: Number(e.apyBps || 0),
+        utilizationBps: Number(e.utilizationBps || 0),
+        maxUtilBps: tierNum === 1 ? 9000 : tierNum === 2 ? 8500 : 8000,
+        backstopBps: Number(e.backstopBps || 0),
+        maxAllocationBps: Math.round(Number(e.capPct || 0) * 100),
+        maxAbsoluteCap: 0,
+        realAssets: Math.round(Number(e.realAssetsUsd || 0) * 10_000_000),
+        riskTier: tierNum,
+        exitProfile: getExitProfile(tag),
+        hasClawbackFlag: false,
+      };
+    });
+
+    if (Object.keys(tvlMap).length > 0) setLivePoolTvlMap(tvlMap);
+    if (Object.keys(splitMap).length > 0) setLiveYieldSplitMap(splitMap);
+
+    const totalAssets = Math.round(Number(body.totalAssetsUsd || 0) * 10_000_000);
+    const idleAssets = Math.round(Number(body.idleAssetsUsd || 0) * 10_000_000);
+    const sharePrice = Math.round(Number(body.sharePrice || 1) * 10_000_000);
+    const highWaterMark = Math.round(Number(body.highWaterMark || 1) * 10_000_000);
+
+    const snap = {
+      vault: {
+        asset: VANE_CONTRACTS.assetId,
+        paused: Boolean(body.paused),
+        totalAssets,
+        idleAssets,
+        totalShares: sharePrice > 0 ? Math.round((totalAssets * 10_000_000) / sharePrice) : totalAssets,
+        sharePrice,
+        highWaterMark,
+        performanceFeeBps: 1000,
+        idleBufferBps: Math.round(Number(body.idleBufferPct || 10) * 100),
+        adapterCount: venues.length,
+        totalFeesMinted: 0,
+        lastRebalanceTs: 0,
+        latestLedger: Number(body.latestLedger || 0),
+        protocolVersion: Number(body.protocolVersion || 30),
+        isLiveOnChain: true,
+      },
+      venues,
+    };
+    saveCachedSnapshot(snap);
+    return snap;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchVaultSnapshot(
   network: NetworkMode
 ): Promise<{ vault: LiveVaultState; venues: VenueRiskInput[] }> {
-  const netInfo = await fetchLiveNetworkInfo(network);
-
   if (network !== "testnet" || !VANE_CONTRACTS.routerId) {
     throw new Error(
       "Mainnet router is not deployed yet. Switch to Stellar Testnet for live on-chain state."
     );
   }
 
-  const rawState = await simulateRead<Record<string, unknown>>(
-    "testnet",
-    VANE_CONTRACTS.routerId,
-    "get_vault_state"
-  );
-  const rawAdapters = await simulateRead<Array<Record<string, unknown>>>(
-    "testnet",
-    VANE_CONTRACTS.routerId,
-    "get_adapters"
-  );
+  const [netInfo, rawState, rawAdapters] = await Promise.all([
+    fetchLiveNetworkInfo(network),
+    simulateRead<Record<string, unknown>>(
+      "testnet",
+      VANE_CONTRACTS.routerId,
+      "get_vault_state"
+    ),
+    simulateRead<Array<Record<string, unknown>>>(
+      "testnet",
+      VANE_CONTRACTS.routerId,
+      "get_adapters"
+    ),
+  ]);
 
   const venues: VenueRiskInput[] = await Promise.all(
     rawAdapters.map(async (cfg) => {
@@ -170,7 +305,7 @@ export async function fetchVaultSnapshot(
     })
   );
 
-  return {
+  const result = {
     vault: {
       asset: String(rawState.asset || VANE_CONTRACTS.assetId),
       paused: Boolean(rawState.paused),
@@ -190,6 +325,8 @@ export async function fetchVaultSnapshot(
     },
     venues,
   };
+  saveCachedSnapshot(result);
+  return result;
 }
 
 export async function fetchUserBalances(

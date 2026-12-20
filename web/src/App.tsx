@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Menu, Moon, Sun, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useScroll, useSpring } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
@@ -13,36 +13,21 @@ import {
   TERMS_STORAGE_KEY,
   TermsAcceptanceModal,
 } from "./components/ComplianceModals";
-import type { DocChapterId } from "./components/DocsPortal";
+import { DocsPortal, type DocChapterId } from "./components/DocsPortal";
 import { FaqSection } from "./components/FaqSection";
-import type { LegalDocId } from "./components/LegalPortal";
+import { LegalPortal, type LegalDocId } from "./components/LegalPortal";
+import { OpsConsole } from "./components/OpsConsole";
+import { RiskGraphPanel } from "./components/RiskGraphPanel";
 import { SettingsPopover } from "./components/SettingsPopover";
 import { SiteFooter } from "./components/SiteFooter";
 import { HeroCircuitSvg } from "./components/SvgAnimations";
 import { ToastStack, type ToastItem } from "./components/ToastStack";
+import { VaultsDashboard } from "./components/VaultsDashboard";
+import { VenueRiskTable } from "./components/VenueRiskTable";
 import { InteractiveSecurityPipeline } from "./components/VisualStages";
 import { VaneLogo } from "./components/VaneLogo";
 import type { ActionTab } from "./components/VaultActionPanel";
 import { WalletMenu } from "./components/WalletMenu";
-
-const DocsPortal = lazy(() =>
-  import("./components/DocsPortal").then((m) => ({ default: m.DocsPortal }))
-);
-const LegalPortal = lazy(() =>
-  import("./components/LegalPortal").then((m) => ({ default: m.LegalPortal }))
-);
-const OpsConsole = lazy(() =>
-  import("./components/OpsConsole").then((m) => ({ default: m.OpsConsole }))
-);
-const RiskGraphPanel = lazy(() =>
-  import("./components/RiskGraphPanel").then((m) => ({ default: m.RiskGraphPanel }))
-);
-const VaultsDashboard = lazy(() =>
-  import("./components/VaultsDashboard").then((m) => ({ default: m.VaultsDashboard }))
-);
-const VenueRiskTable = lazy(() =>
-  import("./components/VenueRiskTable").then((m) => ({ default: m.VenueRiskTable }))
-);
 import { Button } from "./components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -66,6 +51,7 @@ import {
   executeTransferShares,
   executeWithdrawAssets,
   executeWithdrawMin,
+  fetchFastExposureSnapshot,
   fetchIndexerHistory,
   fetchLivePoolTvl,
   fetchUserBalances,
@@ -73,6 +59,7 @@ import {
   fetchVaultActivity,
   fetchVaultSnapshot,
   fundTestnetAccount,
+  readCachedSnapshot,
   type IndexedHistoryPoint,
   type LiveVaultState,
   type VaultActivityEvent,
@@ -144,10 +131,11 @@ export default function App() {
       JSON.stringify({ hideBalances, compactNumbers })
     );
   }, [hideBalances, compactNumbers]);
+  const initialSnap = useMemo(() => readCachedSnapshot(), []);
   const [network, setNetwork] = useState<NetworkMode>("testnet");
-  const [vault, setVault] = useState<LiveVaultState | null>(null);
-  const [venues, setVenues] = useState<VenueRiskInput[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [vault, setVault] = useState<LiveVaultState | null>(() => initialSnap?.vault ?? null);
+  const [venues, setVenues] = useState<VenueRiskInput[]>(() => initialSnap?.venues ?? []);
+  const [loading, setLoading] = useState(!initialSnap);
   const [walletAddr, setWalletAddr] = useState<string>("");
   const [userShares, setUserShares] = useState<number>(0);
   const [userAssetBal, setUserAssetBal] = useState<number>(0);
@@ -310,12 +298,24 @@ export default function App() {
   );
 
   useEffect(() => {
-    void loadSnapshot();
+    let active = true;
+    if (!initialSnap && network === "testnet") {
+      void fetchFastExposureSnapshot().then((fast) => {
+        if (!active || !fast) return;
+        setVault((prev) => prev ?? fast.vault);
+        setVenues((prev) => (prev.length > 0 ? prev : fast.venues));
+        setLoading(false);
+      });
+    }
+    void loadSnapshot(Boolean(initialSnap));
     void loadActivity();
     void fetchLivePoolTvl().then((tvlMap) => {
       if (tvlMap) setLivePoolTvlMap(tvlMap);
     });
-  }, [loadSnapshot, loadActivity]);
+    return () => {
+      active = false;
+    };
+  }, [initialSnap, network, loadSnapshot, loadActivity]);
 
   useEffect(() => {
     void fetchIndexerHistory(historyDays).then((pts) => setHistoryPoints(pts));
@@ -1091,13 +1091,6 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          <Suspense
-            fallback={
-              <div className="mx-auto max-w-[1200px] px-4 py-24 text-center font-mono text-xs text-[var(--muted)] sm:px-6">
-                Loading view...
-              </div>
-            }
-          >
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={view}
@@ -1166,7 +1159,7 @@ export default function App() {
                           <div className="text-[11px] text-[var(--muted)]">Net APY</div>
                           <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
                             {loading && !vault ? (
-                              "..."
+                              <span className="inline-block h-6 w-16 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
                             ) : (
                               <NumberTicker
                                 value={weightedApyBps / 100}
@@ -1181,7 +1174,7 @@ export default function App() {
                           <div className="text-[11px] text-[var(--muted)]">TVL</div>
                           <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
                             {loading && !vault ? (
-                              "..."
+                              <span className="inline-block h-6 w-20 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
                             ) : vault ? (
                               <NumberTicker
                                 value={vault.totalAssets / 10_000_000}
@@ -1198,14 +1191,16 @@ export default function App() {
                         <div className="p-4">
                           <div className="text-[11px] text-[var(--muted)]">Active Venues</div>
                           <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                            {loading && venues.length === 0
-                              ? "..."
-                              : (() => {
-                                  const activeCount = venues.filter((v) => v.status === "Active").length;
-                                  return activeCount < venues.length
-                                    ? `${activeCount}/${venues.length}`
-                                    : String(venues.length);
-                                })()}
+                            {loading && venues.length === 0 ? (
+                              <span className="inline-block h-6 w-10 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
+                            ) : (
+                              (() => {
+                                const activeCount = venues.filter((v) => v.status === "Active").length;
+                                return activeCount < venues.length
+                                  ? `${activeCount}/${venues.length}`
+                                  : String(venues.length);
+                              })()
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1466,7 +1461,6 @@ export default function App() {
             )}
             </motion.div>
           </AnimatePresence>
-          </Suspense>
 
           <ToastStack
             toasts={toasts}

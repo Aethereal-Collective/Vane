@@ -173,25 +173,33 @@ export function AllocationMethodology({
               <div>
                 <div className="text-[11px] text-[var(--muted)]">Projected Annual Yield</div>
                 <div className="mt-0.5 font-mono text-lg font-semibold text-[var(--accent)] tabular-nums">
-                  <NumberTicker
-                    value={projectedAnnualUsd ?? 0}
-                    decimals={2}
-                    prefix="+$"
-                    locale="en-US"
-                    startOnView={false}
-                  />
+                  {venues.length === 0 ? (
+                    <span className="inline-block h-6 w-24 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
+                  ) : (
+                    <NumberTicker
+                      value={projectedAnnualUsd ?? 0}
+                      decimals={2}
+                      prefix="+$"
+                      locale="en-US"
+                      startOnView={false}
+                    />
+                  )}
                 </div>
               </div>
               <div className="border-l border-[var(--border)] pl-4">
                 <div className="text-[11px] text-[var(--muted)]">Estimated Monthly</div>
                 <div className="mt-0.5 font-mono text-lg font-semibold text-[var(--fg)] tabular-nums">
-                  <NumberTicker
-                    value={projectedMonthlyUsd ?? 0}
-                    decimals={2}
-                    prefix="+$"
-                    locale="en-US"
-                    startOnView={false}
-                  />
+                  {venues.length === 0 ? (
+                    <span className="inline-block h-6 w-20 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
+                  ) : (
+                    <NumberTicker
+                      value={projectedMonthlyUsd ?? 0}
+                      decimals={2}
+                      prefix="+$"
+                      locale="en-US"
+                      startOnView={false}
+                    />
+                  )}
                 </div>
               </div>
             </div>
@@ -200,21 +208,30 @@ export function AllocationMethodology({
 
         {/* Dynamic Risk Budget Summary Strip */}
         <div
-          className={`grid grid-cols-2 divide-y divide-[var(--border)] border-b border-[var(--border)] ${bucketGridCols} sm:divide-x sm:divide-y-0`}
+          className={`grid grid-cols-2 divide-y divide-[var(--border)] border-b border-[var(--border)] ${
+            venues.length === 0 ? "sm:grid-cols-3" : bucketGridCols
+          } sm:divide-x sm:divide-y-0`}
         >
-          {tierBuckets.map((b) => (
-            <div key={b.label} className="px-4 py-3">
-              <div className="text-[11px] text-[var(--muted)]">{b.label}</div>
-              <div className="mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
-                <span className="text-sm font-semibold text-[var(--fg)]">
-                  {b.pct.toFixed(1)}%
-                </span>
-                <span className="text-xs text-[var(--muted)]">
-                  {formatUsd(b.usd)}
-                </span>
-              </div>
-            </div>
-          ))}
+          {venues.length === 0
+            ? [0, 1, 2].map((i) => (
+                <div key={i} className="px-4 py-3">
+                  <div className="h-3 w-20 animate-pulse rounded bg-[var(--surface-subtle)]" />
+                  <div className="mt-2 h-4 w-28 animate-pulse rounded bg-[var(--surface-subtle)]" />
+                </div>
+              ))
+            : tierBuckets.map((b) => (
+                <div key={b.label} className="px-4 py-3">
+                  <div className="text-[11px] text-[var(--muted)]">{b.label}</div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+                    <span className="text-sm font-semibold text-[var(--fg)]">
+                      {b.pct.toFixed(1)}%
+                    </span>
+                    <span className="text-xs text-[var(--muted)]">
+                      {formatUsd(b.usd)}
+                    </span>
+                  </div>
+                </div>
+              ))}
         </div>
 
         <ScrollArea className="w-full">
@@ -233,11 +250,13 @@ export function AllocationMethodology({
             </TableHeader>
             <TableBody>
               {waterFill.ordered.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="px-4 py-6 text-center font-mono text-xs text-[var(--muted)]">
-                    Syncing live Stellar adapters...
-                  </TableCell>
-                </TableRow>
+                [0, 1, 2, 3].map((idx) => (
+                  <TableRow key={idx}>
+                    <TableCell colSpan={6} className="px-4 py-3">
+                      <div className="h-4 w-full animate-pulse rounded bg-[var(--surface-subtle)]" />
+                    </TableCell>
+                  </TableRow>
+                ))
               ) : (
                 waterFill.ordered.map((entry) => {
                 const v = entry.venue;

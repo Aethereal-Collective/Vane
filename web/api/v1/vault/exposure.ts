@@ -9,7 +9,7 @@ export async function GET(): Promise<Response> {
     headers: {
       "Content-Type": "application/json",
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": out.status === 200 ? "s-maxage=15, stale-while-revalidate=30" : "no-store",
+      "Cache-Control": out.status === 200 ? "s-maxage=20, stale-while-revalidate=120" : "no-store",
     },
   });
 }
