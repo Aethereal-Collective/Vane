@@ -777,6 +777,39 @@ export interface VaultRoles {
   protocolTreasury: string;
 }
 
+let cachedVaultRoles: VaultRoles | null = null;
+
+function rolesCacheKey(): string {
+  return `vane_roles_v1_${VANE_CONTRACTS.routerId || "default"}`;
+}
+
+export function readCachedVaultRoles(): VaultRoles | null {
+  if (cachedVaultRoles) return cachedVaultRoles;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(rolesCacheKey());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as VaultRoles;
+    if (parsed?.owner && parsed?.guardian) {
+      cachedVaultRoles = parsed;
+      return parsed;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+function writeCachedVaultRoles(roles: VaultRoles): void {
+  cachedVaultRoles = roles;
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(rolesCacheKey(), JSON.stringify(roles));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
 export async function fetchVaultRoles(): Promise<VaultRoles | null> {
   if (!VANE_CONTRACTS.routerId) return null;
   try {
@@ -785,7 +818,7 @@ export async function fetchVaultRoles(): Promise<VaultRoles | null> {
       VANE_CONTRACTS.routerId,
       "get_roles"
     );
-    return {
+    const resolved: VaultRoles = {
       owner: String(raw.owner ?? ""),
       curator: String(raw.curator ?? ""),
       allocator: String(raw.allocator ?? ""),
@@ -793,8 +826,40 @@ export async function fetchVaultRoles(): Promise<VaultRoles | null> {
       feeReceiver: String(raw.fee_receiver ?? ""),
       protocolTreasury: String(raw.protocol_treasury ?? ""),
     };
+    if (resolved.owner && resolved.guardian) {
+      writeCachedVaultRoles(resolved);
+    }
+    return resolved;
   } catch {
-    return null;
+    try {
+      const res = await fetch("/api/v1/alerts/check");
+      if (res.ok) {
+        const json = (await res.json()) as {
+          roleSeparation?: {
+            owner?: string;
+            curator?: string;
+            allocator?: string;
+            guardian?: string;
+          };
+        };
+        const rs = json.roleSeparation;
+        if (rs?.owner && rs?.curator && rs?.allocator && rs?.guardian) {
+          const fallback: VaultRoles = {
+            owner: rs.owner,
+            curator: rs.curator,
+            allocator: rs.allocator,
+            guardian: rs.guardian,
+            feeReceiver: rs.owner,
+            protocolTreasury: rs.owner,
+          };
+          writeCachedVaultRoles(fallback);
+          return fallback;
+        }
+      }
+    } catch {
+      // Ignore fallback fetch errors
+    }
+    return readCachedVaultRoles();
   }
 }
 

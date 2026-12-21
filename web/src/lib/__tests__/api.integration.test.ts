@@ -133,6 +133,50 @@ describe("Vane Live x402 & Horizon Verification Handlers", () => {
     expect((spoofedUsdc.body as { error?: string }).error).toMatch(/qualifying/i);
   });
 
+  it("blocks replay across separate serverless instances via async replayStore", async () => {
+    const sharedStore = new Map<string, number>();
+    const replayStore = {
+      async has(hash: string) {
+        return sharedStore.has(hash);
+      },
+      async add(hash: string) {
+        sharedStore.set(hash, Date.now());
+      },
+    };
+    const mockFetch = async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/operations?limit=20")) {
+        return new Response(
+          JSON.stringify({
+            _embedded: {
+              records: [{ type: "payment", to: PAY_TO, amount: "0.01", asset_type: "native" }],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ successful: true, ledger: 6265001 }), { status: 200 });
+    };
+
+    const first = await handleRiskGraphRequest(VALID_TX_HASH, {}, {
+      replayStore,
+      spentSet: new Set<string>(),
+      fetchFn: mockFetch,
+      loadExposureFn: async () => makeExposurePayload(),
+    });
+    expect(first.status).toBe(200);
+
+    // Simulate a second cold lambda instance with an empty in-memory spentSet
+    const second = await handleRiskGraphRequest(VALID_TX_HASH, {}, {
+      replayStore,
+      spentSet: new Set<string>(),
+      fetchFn: mockFetch,
+      loadExposureFn: async () => makeExposurePayload(),
+    });
+    expect(second.status).toBe(402);
+    expect((second.body as { error?: string }).error).toMatch(/replay/i);
+  });
+
   it("returns HTTP 200 with dynamic live profiles for qualifying payment TX and blocks replay", async () => {
     const spentSet = new Set<string>();
     const deps = {

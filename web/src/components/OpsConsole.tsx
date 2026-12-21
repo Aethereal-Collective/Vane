@@ -33,6 +33,7 @@ import {
   executeSweepExcessTokens,
   executeSweepOtherToken,
   fetchVaultRoles,
+  readCachedVaultRoles,
   type LiveVaultState,
   type VaultRoles,
 } from "../lib/stellar";
@@ -58,7 +59,7 @@ export function OpsConsole({
   onConnect,
   onRefresh,
 }: OpsConsoleProps) {
-  const [roles, setRoles] = useState<VaultRoles | null>(null);
+  const [roles, setRoles] = useState<VaultRoles | null>(() => readCachedVaultRoles());
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
@@ -284,7 +285,7 @@ export function OpsConsole({
               </Button>
             </div>
             <p className="text-xs text-[var(--muted)]">
-              Guardian: <span className="font-mono">{roles ? shortAddr(roles.guardian) : "Loading..."}</span>.
+              Guardian: {roles ? <span className="font-mono">{shortAddr(roles.guardian)}</span> : <span className="inline-block h-3 w-20 align-middle animate-pulse rounded bg-[var(--surface-subtle)]" />}.
               Reset Price Anchor is enabled only while the vault is paused.
             </p>
           </CardContent>
@@ -326,7 +327,7 @@ export function OpsConsole({
               </Button>
             </div>
             <p className="text-xs text-[var(--muted)]">
-              Allocator: <span className="font-mono">{roles ? shortAddr(roles.allocator) : "Loading..."}</span>
+              Allocator: {roles ? <span className="font-mono">{shortAddr(roles.allocator)}</span> : <span className="inline-block h-3 w-20 align-middle animate-pulse rounded bg-[var(--surface-subtle)]" />}
             </p>
           </CardContent>
         </Card>
@@ -338,7 +339,7 @@ export function OpsConsole({
           <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
             <CardTitle className="text-base">Curator Risk Governance</CardTitle>
             <span className="font-mono text-[11px] text-[var(--muted)]">
-              Curator: {roles ? shortAddr(roles.curator) : "Loading..."}
+              Curator: {roles ? shortAddr(roles.curator) : <span className="inline-block h-3 w-20 align-middle animate-pulse rounded bg-[var(--surface-subtle)]" />}
             </span>
           </CardHeader>
           <CardContent className="space-y-4 pt-4">
@@ -732,7 +733,7 @@ export function OpsConsole({
             </div>
 
             <p className="text-xs text-[var(--muted)]">
-              Owner: <span className="font-mono">{roles ? shortAddr(roles.owner) : "Loading..."}</span>
+              Owner: {roles ? <span className="font-mono">{shortAddr(roles.owner)}</span> : <span className="inline-block h-3 w-20 align-middle animate-pulse rounded bg-[var(--surface-subtle)]" />}
             </p>
           </CardContent>
         </Card>

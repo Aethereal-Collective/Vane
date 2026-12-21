@@ -9,6 +9,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { getCache } from "@vercel/functions";
 import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID =
@@ -348,9 +349,15 @@ export async function fetchLiveOnChainExposure(
   }
 }
 
+export interface ReplayStore {
+  has(txHash: string): Promise<boolean> | boolean;
+  add(txHash: string): Promise<unknown> | unknown;
+}
+
 export interface RiskGraphDeps {
   fetchFn?: typeof fetch;
   spentSet?: Set<string>;
+  replayStore?: ReplayStore;
   loadExposureFn?: (
     env: Record<string, string | undefined>
   ) => Promise<
@@ -361,6 +368,38 @@ export interface RiskGraphDeps {
 
 const TX_HASH_RE = /^[0-9a-fA-F]{64}$/;
 const SPENT_TX_HASHES = new Set<string>();
+
+function createDefaultReplayStore(): ReplayStore {
+  return {
+    async has(txHash: string): Promise<boolean> {
+      if (SPENT_TX_HASHES.has(txHash)) return true;
+      try {
+        const cache = getCache({ namespace: "vane-x402" });
+        const hit = await cache.get(txHash);
+        if (hit !== null && hit !== undefined) {
+          SPENT_TX_HASHES.add(txHash);
+          return true;
+        }
+      } catch {
+        // Outside Vercel runtime (local dev / Vitest), fall back to in-memory set.
+      }
+      return false;
+    },
+    async add(txHash: string): Promise<void> {
+      SPENT_TX_HASHES.add(txHash);
+      try {
+        const cache = getCache({ namespace: "vane-x402" });
+        await cache.set(
+          txHash,
+          { redeemedAt: Date.now() },
+          { ttl: 2_592_000, tags: ["x402-spent"] }
+        );
+      } catch {
+        // Ignore when Vercel Runtime Cache is unavailable.
+      }
+    },
+  };
+}
 
 interface HorizonOp {
   type?: string;
@@ -381,7 +420,8 @@ export async function handleRiskGraphRequest(
   const usdcIssuer = env.X402_USDC_ISSUER || DEFAULT_TESTNET_USDC_ISSUER;
   const horizonUrl = (env.STELLAR_HORIZON_URL || DEFAULT_HORIZON_URL).replace(/\/+$/, "");
   const fetchFn = deps.fetchFn || fetch;
-  const spentSet = deps.spentSet || SPENT_TX_HASHES;
+  const replayStore: ReplayStore =
+    deps.replayStore || deps.spentSet || createDefaultReplayStore();
   const loadExposureFn = deps.loadExposureFn || fetchLiveOnChainExposure;
 
   const challenge = {
@@ -419,7 +459,7 @@ export async function handleRiskGraphRequest(
     };
   }
 
-  if (spentSet.has(txHash)) {
+  if (await replayStore.has(txHash)) {
     return {
       status: 402,
       headers: { "X-Payment-Required": JSON.stringify(challenge) },
@@ -504,7 +544,7 @@ export async function handleRiskGraphRequest(
       };
     }
 
-    spentSet.add(txHash);
+    await replayStore.add(txHash);
     const exposureRes = await loadExposureFn(env);
     const profiles: Record<string, ProtocolRiskProfile> = {};
     if (exposureRes.status === 200) {

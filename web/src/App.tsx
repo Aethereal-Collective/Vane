@@ -1155,9 +1155,9 @@ export default function App() {
 
                       {/* 3 Clean Inline Metrics */}
                       <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] font-mono tabular-nums">
-                        <div className="p-4">
-                          <div className="text-[11px] text-[var(--muted)]">Net APY</div>
-                          <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
+                        <div className="min-w-0 px-2.5 py-3 sm:p-4">
+                          <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">Net APY</div>
+                          <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--accent)]">
                             {loading && !vault ? (
                               <span className="inline-block h-6 w-16 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
                             ) : (
@@ -1170,9 +1170,9 @@ export default function App() {
                             )}
                           </div>
                         </div>
-                        <div className="p-4">
-                          <div className="text-[11px] text-[var(--muted)]">TVL</div>
-                          <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                        <div className="min-w-0 px-2.5 py-3 sm:p-4">
+                          <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">TVL</div>
+                          <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--fg)]">
                             {loading && !vault ? (
                               <span className="inline-block h-6 w-20 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
                             ) : vault ? (
@@ -1188,9 +1188,9 @@ export default function App() {
                             )}
                           </div>
                         </div>
-                        <div className="p-4">
-                          <div className="text-[11px] text-[var(--muted)]">Active Venues</div>
-                          <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                        <div className="min-w-0 px-2.5 py-3 sm:p-4">
+                          <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">Active Venues</div>
+                          <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--fg)]">
                             {loading && venues.length === 0 ? (
                               <span className="inline-block h-6 w-10 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
                             ) : (
