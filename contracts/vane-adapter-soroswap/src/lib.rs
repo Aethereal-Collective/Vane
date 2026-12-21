@@ -8,6 +8,40 @@ const INSTANCE_TTL_THRESHOLD: u32 = 17_280 * 30;
 const INSTANCE_TTL_EXTEND: u32 = 17_280 * 150;
 const MAX_APY_BPS: u32 = 2_000;
 
+const DEFAULT_MAX_SLIPPAGE_BPS: u32 = 150;
+const BPS_DENOM: i128 = 10_000;
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum OracleAsset {
+    Stellar(Address),
+    Other(Symbol),
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PriceData {
+    pub price: i128,
+    pub timestamp: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OracleGuardConfig {
+    pub oracle: Address,
+    pub asset_sym: Symbol,
+    pub other_sym: Symbol,
+    pub max_deviation_bps: u32,
+    pub max_age_secs: u64,
+}
+
+#[allow(dead_code)]
+#[contractclient(name = "ReflectorClient")]
+pub trait ReflectorInterface {
+    fn decimals(env: Env) -> u32;
+    fn lastprice(env: Env, asset: OracleAsset) -> Option<PriceData>;
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VenueMetrics {
@@ -51,6 +85,8 @@ pub enum DataKey {
     BackstopBps,
     Principal,
     LastAccruedAssets,
+    MaxSlippageBps,
+    OracleGuard,
 }
 
 #[contracterror]
@@ -65,6 +101,9 @@ pub enum SoroswapAdapterError {
     NoPendingAdmin = 6,
     InvalidConfig = 7,
     InvalidAsset = 8,
+    SlippageExceeded = 9,
+    OracleStale = 10,
+    PriceManipulated = 11,
 }
 
 #[contractevent]
@@ -160,6 +199,90 @@ impl VaneSoroswapAdapter {
             .ok_or(SoroswapAdapterError::NotInitialized)
     }
 
+    fn max_slippage_bps_val(env: &Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxSlippageBps)
+            .unwrap_or(DEFAULT_MAX_SLIPPAGE_BPS)
+    }
+
+    fn isqrt_u128(n: u128) -> u128 {
+        if n <= 1 {
+            return n;
+        }
+        let mut x0 = n >> 1;
+        let mut x1 = (x0 + n / x0) >> 1;
+        while x1 < x0 {
+            x0 = x1;
+            x1 = (x0 + n / x0) >> 1;
+        }
+        x0
+    }
+
+    fn query_oracle_prices(env: &Env) -> Result<Option<(i128, i128)>, SoroswapAdapterError> {
+        let cfg: Option<OracleGuardConfig> = env.storage().instance().get(&DataKey::OracleGuard);
+        let cfg = match cfg {
+            Some(c) => c,
+            None => return Ok(None),
+        };
+        let client = ReflectorClient::new(env, &cfg.oracle);
+        let p_asset = client
+            .lastprice(&OracleAsset::Other(cfg.asset_sym))
+            .ok_or(SoroswapAdapterError::OracleStale)?;
+        let p_other = client
+            .lastprice(&OracleAsset::Other(cfg.other_sym))
+            .ok_or(SoroswapAdapterError::OracleStale)?;
+        if p_asset.price <= 0 || p_other.price <= 0 {
+            return Err(SoroswapAdapterError::OracleStale);
+        }
+        let now = env.ledger().timestamp();
+        if now.saturating_sub(p_asset.timestamp) > cfg.max_age_secs
+            || now.saturating_sub(p_other.timestamp) > cfg.max_age_secs
+        {
+            return Err(SoroswapAdapterError::OracleStale);
+        }
+        Ok(Some((p_asset.price, p_other.price)))
+    }
+
+    fn assert_reserves_fair(
+        env: &Env,
+        r_asset: i128,
+        r_other: i128,
+    ) -> Result<(), SoroswapAdapterError> {
+        let cfg: Option<OracleGuardConfig> = env.storage().instance().get(&DataKey::OracleGuard);
+        let cfg = match cfg {
+            Some(c) => c,
+            None => return Ok(()),
+        };
+        let (p_asset, p_other) = match Self::query_oracle_prices(env)? {
+            Some(p) => p,
+            None => return Ok(()),
+        };
+        if r_asset <= 0 || r_other <= 0 {
+            return Err(SoroswapAdapterError::InsufficientLiquidity);
+        }
+        let spot_ratio_1e7 = (r_asset as u128)
+            .checked_mul(10_000_000)
+            .ok_or(SoroswapAdapterError::Overflow)?
+            / (r_other as u128);
+        let oracle_ratio_1e7 = (p_other as u128)
+            .checked_mul(10_000_000)
+            .ok_or(SoroswapAdapterError::Overflow)?
+            / (p_asset as u128);
+        if oracle_ratio_1e7 == 0 {
+            return Err(SoroswapAdapterError::OracleStale);
+        }
+        let diff = spot_ratio_1e7.abs_diff(oracle_ratio_1e7);
+        let dev_bps = diff
+            .checked_mul(10_000)
+            .ok_or(SoroswapAdapterError::Overflow)?
+            / oracle_ratio_1e7;
+        if dev_bps > cfg.max_deviation_bps as u128 {
+            return Err(SoroswapAdapterError::PriceManipulated);
+        }
+        Ok(())
+    }
+
     fn get_amount_out(
         amount_in: i128,
         reserve_in: i128,
@@ -212,6 +335,31 @@ impl VaneSoroswapAdapter {
         let ts = client.total_supply();
         if ts <= 0 {
             return Ok((lp, 0));
+        }
+        if let Some((p_asset, p_other)) = Self::query_oracle_prices(env)? {
+            if r_asset > 0 && r_other > 0 {
+                // Fair LP valuation: 2 * sqrt(r_asset * r_other * p_other / p_asset)
+                let k = (r_asset as u128)
+                    .checked_mul(r_other as u128)
+                    .ok_or(SoroswapAdapterError::Overflow)?;
+                let sqrt_k = Self::isqrt_u128(k);
+                let ratio_1e14 = (p_other as u128)
+                    .checked_mul(100_000_000_000_000)
+                    .ok_or(SoroswapAdapterError::Overflow)?
+                    / (p_asset as u128);
+                let sqrt_ratio_1e7 = Self::isqrt_u128(ratio_1e14);
+                let total_pool_val = sqrt_k
+                    .checked_mul(2)
+                    .and_then(|v| v.checked_mul(sqrt_ratio_1e7))
+                    .ok_or(SoroswapAdapterError::Overflow)?
+                    / 10_000_000;
+                let lp_val_u = (lp as u128)
+                    .checked_mul(total_pool_val)
+                    .ok_or(SoroswapAdapterError::Overflow)?
+                    / (ts as u128);
+                let lp_val = i128::try_from(lp_val_u).map_err(|_| SoroswapAdapterError::Overflow)?;
+                return Ok((lp, lp_val));
+            }
         }
         let my_asset = lp
             .checked_mul(r_asset)
@@ -351,6 +499,11 @@ impl VaneSoroswapAdapter {
 
         let asset = Self::asset(&env)?;
         let pair_addr = Self::pair(&env)?;
+        let real_before = Self::query_live_assets(&env)?;
+        let (client, other_token, asset_is_0, r_asset, r_other) =
+            Self::pair_tokens_and_reserves(&env)?;
+        Self::assert_reserves_fair(&env, r_asset, r_other)?;
+
         let asset_client = token::Client::new(&env, &asset);
         let bal_before = asset_client.balance(&env.current_contract_address());
         asset_client.transfer(&router, &env.current_contract_address(), &amount);
@@ -362,8 +515,6 @@ impl VaneSoroswapAdapter {
             return Err(SoroswapAdapterError::InvalidAmount);
         }
 
-        let (client, other_token, asset_is_0, r_asset, r_other) =
-            Self::pair_tokens_and_reserves(&env)?;
         let half = received / 2;
         if half > 0 {
             let out_other = Self::get_amount_out(half, r_asset, r_other)?;
@@ -382,6 +533,7 @@ impl VaneSoroswapAdapter {
         let other_client = token::Client::new(&env, &other_token);
         let bal_asset = asset_client.balance(&env.current_contract_address());
         let bal_other = other_client.balance(&env.current_contract_address());
+        let mut lp_minted: i128 = 0;
         if bal_asset > 0 && bal_other > 0 && r_asset_now > 0 && r_other_now > 0 {
             let ideal_asset = bal_other
                 .checked_mul(r_asset_now)
@@ -399,8 +551,21 @@ impl VaneSoroswapAdapter {
             if send_asset > 0 && send_other > 0 {
                 asset_client.transfer(&env.current_contract_address(), &pair_addr, &send_asset);
                 other_client.transfer(&env.current_contract_address(), &pair_addr, &send_other);
-                let _lp = client.deposit(&env.current_contract_address());
+                lp_minted = client.deposit(&env.current_contract_address());
             }
+        }
+        if lp_minted <= 0 {
+            return Err(SoroswapAdapterError::SlippageExceeded);
+        }
+
+        let new_real = Self::query_live_assets(&env)?;
+        let max_slip = Self::max_slippage_bps_val(&env) as i128;
+        let min_gain = received
+            .checked_mul(BPS_DENOM - max_slip)
+            .ok_or(SoroswapAdapterError::Overflow)?
+            / BPS_DENOM;
+        if new_real < real_before.saturating_add(min_gain) {
+            return Err(SoroswapAdapterError::SlippageExceeded);
         }
 
         let principal: i128 = env
@@ -449,12 +614,16 @@ impl VaneSoroswapAdapter {
         let pair_addr = Self::pair(&env)?;
         let asset_client = token::Client::new(&env, &asset);
         let mut available_idle = asset_client.balance(&env.current_contract_address());
+        let mut had_full_coverage = available_idle >= amount;
 
         if available_idle < amount {
             let shortfall = amount - available_idle;
             let (my_lp, lp_val) = Self::query_lp_value(&env)?;
             if my_lp <= 0 || lp_val <= 0 {
                 return Err(SoroswapAdapterError::InsufficientLiquidity);
+            }
+            if available_idle.saturating_add(lp_val) >= amount {
+                had_full_coverage = true;
             }
             let num = shortfall
                 .checked_mul(my_lp)
@@ -488,6 +657,16 @@ impl VaneSoroswapAdapter {
         };
         if transfer_amt <= 0 {
             return Err(SoroswapAdapterError::InsufficientLiquidity);
+        }
+        if had_full_coverage {
+            let max_slip = Self::max_slippage_bps_val(&env) as i128;
+            let min_out = amount
+                .checked_mul(BPS_DENOM - max_slip)
+                .ok_or(SoroswapAdapterError::Overflow)?
+                / BPS_DENOM;
+            if transfer_amt < min_out {
+                return Err(SoroswapAdapterError::SlippageExceeded);
+            }
         }
 
         asset_client.transfer(&env.current_contract_address(), &router, &transfer_amt);
@@ -635,6 +814,58 @@ impl VaneSoroswapAdapter {
         }
         .publish(&env);
         Ok(bal)
+    }
+
+    pub fn set_max_slippage_bps(env: Env, bps: u32) -> Result<(), SoroswapAdapterError> {
+        let admin = Self::admin(&env)?;
+        admin.require_auth();
+        if bps == 0 || bps > 500 {
+            return Err(SoroswapAdapterError::InvalidConfig);
+        }
+        env.storage().instance().set(&DataKey::MaxSlippageBps, &bps);
+        Self::bump_ttl(&env);
+        Ok(())
+    }
+
+    pub fn max_slippage_bps(env: Env) -> u32 {
+        Self::max_slippage_bps_val(&env)
+    }
+
+    pub fn set_oracle_guard(
+        env: Env,
+        oracle: Address,
+        asset_sym: Symbol,
+        other_sym: Symbol,
+        max_deviation_bps: u32,
+        max_age_secs: u64,
+    ) -> Result<(), SoroswapAdapterError> {
+        let admin = Self::admin(&env)?;
+        admin.require_auth();
+        if max_deviation_bps == 0 || max_deviation_bps > 1_000 || max_age_secs == 0 {
+            return Err(SoroswapAdapterError::InvalidConfig);
+        }
+        let cfg = OracleGuardConfig {
+            oracle,
+            asset_sym,
+            other_sym,
+            max_deviation_bps,
+            max_age_secs,
+        };
+        env.storage().instance().set(&DataKey::OracleGuard, &cfg);
+        Self::bump_ttl(&env);
+        Ok(())
+    }
+
+    pub fn clear_oracle_guard(env: Env) -> Result<(), SoroswapAdapterError> {
+        let admin = Self::admin(&env)?;
+        admin.require_auth();
+        env.storage().instance().remove(&DataKey::OracleGuard);
+        Self::bump_ttl(&env);
+        Ok(())
+    }
+
+    pub fn oracle_guard(env: Env) -> Option<OracleGuardConfig> {
+        env.storage().instance().get(&DataKey::OracleGuard)
     }
 
     pub fn real_assets(env: Env) -> Result<i128, SoroswapAdapterError> {

@@ -171,3 +171,60 @@ fn test_defindex_adapter_deposit_accrue_withdraw_and_unwind() {
     assert!(unwound >= 699_9999999);
     assert_eq!(adapter.real_assets(), 0);
 }
+
+#[test]
+fn test_defindex_reward_sweep_metrics_and_admin_transfer() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let new_admin = Address::generate(&env);
+    let router = Address::generate(&env);
+    let asset = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let reward = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let vault_id = env.register(MockDeFindexVault, ());
+    MockDeFindexVaultClient::new(&env, &vault_id).init(&asset);
+
+    let adapter_id = env.register(
+        VaneDefindexAdapter,
+        (
+            admin.clone(),
+            router.clone(),
+            asset.clone(),
+            vault_id.clone(),
+            String::from_str(&env, "DeFindex USDC"),
+            Symbol::new(&env, "defindex"),
+            1u32,
+            580u32,
+            4500u32,
+            2200u32,
+        ),
+    );
+    let adapter = VaneDefindexAdapterClient::new(&env, &adapter_id);
+
+    // Underlying asset sweep blocked
+    assert_eq!(
+        adapter.try_sweep_reward_token(&asset, &admin),
+        Err(Ok(DefindexAdapterError::InvalidAsset))
+    );
+
+    // Reward token sweep succeeds
+    StellarAssetClient::new(&env, &reward).mint(&adapter_id, &50_0000000);
+    let swept = adapter.sweep_reward_token(&reward, &admin);
+    assert_eq!(swept, 50_0000000);
+    assert_eq!(TokenClient::new(&env, &reward).balance(&admin), 50_0000000);
+
+    // Metrics bounds validation
+    assert_eq!(
+        adapter.try_update_metrics(&3_000u32, &4_500u32, &2_200u32),
+        Err(Ok(DefindexAdapterError::InvalidConfig))
+    );
+    adapter.update_metrics(&950u32, &6_000u32, &2_000u32);
+    let m = adapter.metrics();
+    assert_eq!(m.apy_bps, 950u32);
+    assert_eq!(m.utilization_bps, 6_000u32);
+
+    // Two-step admin transfer
+    adapter.propose_admin(&new_admin);
+    adapter.accept_admin();
+}

@@ -1,0 +1,309 @@
+import {
+  Account,
+  Contract,
+  Networks,
+  TransactionBuilder,
+  nativeToScVal,
+  scValToNative,
+  xdr,
+} from "@stellar/stellar-sdk";
+import {
+  fetchLiveOnChainExposure,
+  fetchLiveSafetyAlerts,
+  fetchLiveVaultHistory,
+} from "./apiHandlers.js";
+
+const DEFAULT_ROUTER_ID = "CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G";
+const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
+const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
+const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const STROOPS = 10_000_000;
+
+export const MCP_PROTOCOL_VERSION = "2024-11-05";
+
+export const MCP_TOOLS = [
+  {
+    name: "get_vault_exposure",
+    description:
+      "Read live Stellar Testnet vault exposure, share price, utilization, and all 5 Soroban adapter allocations.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_safety_alerts",
+    description:
+      "Inspect live on-chain safety alerts across Vane adapters (utilization WindDown, paused state, impaired venues).",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_vault_history",
+    description:
+      "Query historical on-chain Soroban deposit, withdraw, rebalance, and harvest events for the Vane vault.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        range: {
+          type: "string",
+          enum: ["7D", "30D", "90D", "ALL"],
+          description: "Time window for vault ledger history.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "preview_deposit",
+    description:
+      "Simulate preview_deposit(amount) on the live Stellar Testnet VaneRouter contract and compute expected vUSDC shares.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        amountUsdc: {
+          type: "number",
+          description: "Positive USDC deposit amount (for example 100 or 250.5).",
+        },
+      },
+      required: ["amountUsdc"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_protocol30_status",
+    description:
+      "Verify live Protocol 30 primitives on Stellar Testnet: 24h timelock, CAP-87 ML-DSA-65 PQ Guardian nonce, CAP-84 muxed volume, and Reflector SEP-40 USDC price.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+];
+
+async function simSorobanRead<T>(
+  rpcUrl: string,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[] = []
+): Promise<T> {
+  const contract = new Contract(contractId);
+  const tx = new TransactionBuilder(new Account(DUMMY_SOURCE, "0"), {
+    fee: "100",
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(30)
+    .build();
+
+  const res = await fetch(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: { transaction: tx.toXDR() },
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
+  }
+  const json = (await res.json()) as {
+    error?: { message?: string };
+    result?: { error?: string; results?: Array<{ xdr?: string }> };
+  };
+  if (json.error) throw new Error(json.error.message || `Soroban RPC error (${method})`);
+  if (json.result?.error) throw new Error(json.result.error);
+  const retvalXdr = json.result?.results?.[0]?.xdr;
+  if (!retvalXdr) throw new Error(`No simulation result for ${method}`);
+  return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
+}
+
+export interface JsonRpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface JsonRpcResponse {
+  jsonrpc: "2.0";
+  id: string | number | null;
+  result?: unknown;
+  error?: { code: number; message: string };
+}
+
+export function getMcpManifest() {
+  return {
+    name: "vane-protocol-mcp",
+    version: "1.0.0",
+    protocolVersion: MCP_PROTOCOL_VERSION,
+    transport: "streamable-http",
+    endpoint: "/api/mcp",
+    tools: MCP_TOOLS,
+  };
+}
+
+export async function handleMcpRpcRequest(
+  req: JsonRpcRequest,
+  env: Record<string, string | undefined> = {}
+): Promise<JsonRpcResponse> {
+  const id = req.id ?? null;
+  const method = req.method;
+  const rpcUrl = env.SOROBAN_RPC_URL || DEFAULT_RPC_URL;
+  const routerId = env.VITE_VANE_ROUTER_ID || env.VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
+
+  if (req.jsonrpc !== "2.0" || !method) {
+    return {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" },
+    };
+  }
+
+  if (method === "initialize") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "vane-protocol-mcp", version: "1.0.0" },
+      },
+    };
+  }
+
+  if (method === "notifications/initialized" || method === "ping") {
+    return { jsonrpc: "2.0", id, result: {} };
+  }
+
+  if (method === "tools/list") {
+    return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } };
+  }
+
+  if (method !== "tools/call") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32601, message: `Method not found: ${method}` },
+    };
+  }
+
+  const toolName = String(req.params?.name || "");
+  const args = (req.params?.arguments as Record<string, unknown> | undefined) ?? {};
+
+  try {
+    let payload: unknown;
+
+    if (toolName === "get_vault_exposure") {
+      const out = await fetchLiveOnChainExposure(env);
+      if (out.status !== 200) throw new Error(JSON.stringify(out.body));
+      payload = out.body;
+    } else if (toolName === "get_safety_alerts") {
+      const out = await fetchLiveSafetyAlerts(env);
+      if (out.status !== 200) throw new Error(JSON.stringify(out.body));
+      payload = out.body;
+    } else if (toolName === "get_vault_history") {
+      const range = String(args.range || "30D").toUpperCase();
+      const days = range === "7D" ? 7 : range === "90D" ? 90 : range === "ALL" ? 365 : 30;
+      const out = await fetchLiveVaultHistory(env, days);
+      if (out.status !== 200) throw new Error(JSON.stringify(out.body));
+      payload = out.body;
+    } else if (toolName === "preview_deposit") {
+      const amountUsdc = Number(args.amountUsdc);
+      if (!Number.isFinite(amountUsdc) || amountUsdc <= 0 || amountUsdc > 1_000_000_000) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "amountUsdc must be a positive number." }],
+          },
+        };
+      }
+      const stroops = BigInt(Math.round(amountUsdc * STROOPS));
+      const [rawShares, exposure] = await Promise.all([
+        simSorobanRead<bigint>(routerId ? rpcUrl : DEFAULT_RPC_URL, routerId, "preview_deposit", [
+          nativeToScVal(stroops, { type: "i128" }),
+        ]),
+        fetchLiveOnChainExposure(env),
+      ]);
+      const sharesOut = Number(rawShares) / STROOPS;
+      payload = {
+        routerId,
+        amountUsdc,
+        sharesOut,
+        exchangeRate: sharesOut > 0 ? amountUsdc / sharesOut : 1,
+        activeAdapters:
+          exposure.status === 200
+            ? (exposure.body as { adapters?: unknown[] }).adapters?.length ?? 0
+            : null,
+      };
+    } else if (toolName === "get_protocol30_status") {
+      const usdcAsset = xdr.ScVal.scvVec([
+        xdr.ScVal.scvSymbol("Other"),
+        xdr.ScVal.scvSymbol("USDC"),
+      ]);
+      const [timelockSeconds, pqNonce, muxed1042Vol, oracleDec, oracleUsdc] = await Promise.all([
+        simSorobanRead<bigint | number>(rpcUrl, routerId, "timelock_seconds"),
+        simSorobanRead<bigint | number>(rpcUrl, routerId, "guardian_pq_nonce"),
+        simSorobanRead<bigint | number>(rpcUrl, routerId, "muxed_volume", [
+          nativeToScVal(1042, { type: "u64" }),
+        ]),
+        simSorobanRead<number>(rpcUrl, REFLECTOR_ORACLE_ID, "decimals"),
+        simSorobanRead<{ price: bigint; timestamp: bigint }>(
+          rpcUrl,
+          REFLECTOR_ORACLE_ID,
+          "lastprice",
+          [usdcAsset]
+        ),
+      ]);
+      payload = {
+        routerId,
+        network: "testnet",
+        timelockSeconds: Number(timelockSeconds),
+        cap87PqGuardianNonce: Number(pqNonce),
+        cap84Muxed1042VolumeUsdc: Number(muxed1042Vol) / STROOPS,
+        reflectorOracle: {
+          contractId: REFLECTOR_ORACLE_ID,
+          usdcPriceUsd: Number(oracleUsdc.price) / 10 ** Number(oracleDec),
+          timestamp: Number(oracleUsdc.timestamp),
+        },
+      };
+    } else {
+      return {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32602, message: `Unknown tool: ${toolName}` },
+      };
+    }
+
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+      },
+    };
+  } catch (err) {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: err instanceof Error ? err.message : "Tool execution failed",
+          },
+        ],
+      },
+    };
+  }
+}

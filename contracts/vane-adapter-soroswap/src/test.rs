@@ -178,3 +178,162 @@ fn test_soroswap_adapter_deposit_withdraw_and_unwind() {
     assert!(unwound >= 285_0000000);
     assert_eq!(adapter.real_assets(), 0);
 }
+
+#[contract]
+pub struct MockReflector;
+
+#[contracttype]
+#[derive(Clone)]
+pub enum RKey {
+    Price(Symbol),
+}
+
+#[contractimpl]
+impl MockReflector {
+    pub fn set(env: Env, sym: Symbol, price: i128, timestamp: u64) {
+        env.storage()
+            .instance()
+            .set(&RKey::Price(sym), &PriceData { price, timestamp });
+    }
+    pub fn decimals(_env: Env) -> u32 {
+        14
+    }
+    pub fn lastprice(env: Env, asset: OracleAsset) -> Option<PriceData> {
+        match asset {
+            OracleAsset::Other(s) => env.storage().instance().get(&RKey::Price(s)),
+            OracleAsset::Stellar(_) => None,
+        }
+    }
+}
+
+#[test]
+fn test_soroswap_oracle_fair_lp_and_flash_manipulation_guard() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let router = Address::generate(&env);
+    let attacker = Address::generate(&env);
+
+    let t0 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let t1 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let t0_admin = StellarAssetClient::new(&env, &t0);
+    let t1_admin = StellarAssetClient::new(&env, &t1);
+
+    let pair_id = env.register(MockSoroswapPair, ());
+    let pair = MockSoroswapPairClient::new(&env, &pair_id);
+    t0_admin.mint(&pair_id, &10_000_0000000);
+    t1_admin.mint(&pair_id, &10_000_0000000);
+    pair.init(&t0, &t1, &10_000_0000000, &10_000_0000000, &10_000_0000000);
+
+    let oracle_id = env.register(MockReflector, ());
+    let oracle = MockReflectorClient::new(&env, &oracle_id);
+    let now = env.ledger().timestamp();
+    let sym_usdc = Symbol::new(&env, "USDC");
+    let sym_xlm = Symbol::new(&env, "XLM");
+    oracle.set(&sym_usdc, &100_000_000_000_000, &now);
+    oracle.set(&sym_xlm, &100_000_000_000_000, &now);
+
+    let adapter_id = env.register(
+        VaneSoroswapAdapter,
+        (
+            admin.clone(),
+            router.clone(),
+            t1.clone(),
+            pair_id.clone(),
+            String::from_str(&env, "Soroswap"),
+            Symbol::new(&env, "soroswap"),
+            1u32,
+            810u32,
+            5200u32,
+            1350u32,
+        ),
+    );
+    let adapter = VaneSoroswapAdapterClient::new(&env, &adapter_id);
+    adapter.set_oracle_guard(&oracle_id, &sym_usdc, &sym_xlm, &300u32, &900u64);
+    adapter.set_max_slippage_bps(&200u32);
+    assert_eq!(adapter.max_slippage_bps(), 200u32);
+
+    t1_admin.mint(&router, &1_000_0000000);
+    let val_before = adapter.deposit(&200_0000000);
+    assert!(val_before >= 196_0000000);
+
+    // Simulate flash skew in pair reserves (send 5000 t0 into pair without updating oracle)
+    t0_admin.mint(&attacker, &5_000_0000000);
+    TokenClient::new(&env, &t0).transfer(&attacker, &pair_id, &5_000_0000000);
+    pair.swap(&0, &2_000_0000000, &attacker);
+
+    // New deposit must revert with PriceManipulated!
+    assert_eq!(
+        adapter.try_deposit(&100_0000000),
+        Err(Ok(SoroswapAdapterError::PriceManipulated))
+    );
+
+    // Invalid slippage config (> 500 bps) rejected
+    assert_eq!(
+        adapter.try_set_max_slippage_bps(&600u32),
+        Err(Ok(SoroswapAdapterError::InvalidConfig))
+    );
+
+    // Emergency unwind still recovers funds even when manipulated
+    let unwound = adapter.emergency_unwind();
+    assert!(unwound > 0);
+}
+
+#[test]
+fn test_soroswap_stale_oracle_and_admin_transfer() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let new_admin = Address::generate(&env);
+    let router = Address::generate(&env);
+    let t0 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let t1 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    StellarAssetClient::new(&env, &t0).mint(&t0, &1_000_0000000);
+    let pair_id = env.register(MockSoroswapPair, ());
+    let pair = MockSoroswapPairClient::new(&env, &pair_id);
+    StellarAssetClient::new(&env, &t0).mint(&pair_id, &5_000_0000000);
+    StellarAssetClient::new(&env, &t1).mint(&pair_id, &5_000_0000000);
+    pair.init(&t0, &t1, &5_000_0000000, &5_000_0000000, &5_000_0000000);
+
+    let oracle_id = env.register(MockReflector, ());
+    let oracle = MockReflectorClient::new(&env, &oracle_id);
+    // Missing prices -> OracleStale
+    let adapter_id = env.register(
+        VaneSoroswapAdapter,
+        (
+            admin.clone(),
+            router.clone(),
+            t1.clone(),
+            pair_id.clone(),
+            String::from_str(&env, "Soroswap"),
+            Symbol::new(&env, "soroswap"),
+            1u32,
+            810u32,
+            5200u32,
+            1350u32,
+        ),
+    );
+    let adapter = VaneSoroswapAdapterClient::new(&env, &adapter_id);
+    adapter.set_oracle_guard(
+        &oracle_id,
+        &Symbol::new(&env, "USDC"),
+        &Symbol::new(&env, "XLM"),
+        &200u32,
+        &600u64,
+    );
+    StellarAssetClient::new(&env, &t1).mint(&router, &100_0000000);
+    assert_eq!(
+        adapter.try_deposit(&100_0000000),
+        Err(Ok(SoroswapAdapterError::OracleStale))
+    );
+
+    // Clear oracle guard -> deposit works
+    let _ = oracle;
+    adapter.clear_oracle_guard();
+    assert!(adapter.oracle_guard().is_none());
+    assert!(adapter.deposit(&100_0000000) > 0);
+
+    // Two-step admin transfer
+    adapter.propose_admin(&new_admin);
+    adapter.accept_admin();
+}

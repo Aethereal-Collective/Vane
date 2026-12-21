@@ -216,3 +216,78 @@ fn test_aquarius_adapter_deposit_accrue_withdraw_and_unwind() {
     assert!(unwound >= 324_9999999);
     assert_eq!(adapter.real_assets(), 0);
 }
+
+#[test]
+fn test_aquarius_killed_pool_slippage_and_admin_controls() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let new_admin = Address::generate(&env);
+    let router = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin.clone());
+    let asset = sac.address();
+    let token_admin = StellarAssetClient::new(&env, &asset);
+
+    let pool_id = env.register(MockAquaPool, ());
+    let pool_client = MockAquaPoolClient::new(&env, &pool_id);
+    pool_client.init(&asset);
+
+    let adapter_id = env.register(
+        VaneAquariusAdapter,
+        (
+            admin.clone(),
+            router.clone(),
+            asset.clone(),
+            pool_id.clone(),
+            1u32,
+            2u32,
+            String::from_str(&env, "Aquarius Stable LP"),
+            Symbol::new(&env, "aquarius"),
+            2u32,
+            780u32,
+            5500u32,
+            1400u32,
+        ),
+    );
+    let adapter = VaneAquariusAdapterClient::new(&env, &adapter_id);
+
+    // Slippage setter bounds check
+    assert_eq!(adapter.max_slippage_bps(), 150u32);
+    adapter.set_max_slippage_bps(&100u32);
+    assert_eq!(adapter.max_slippage_bps(), 100u32);
+    assert_eq!(
+        adapter.try_set_max_slippage_bps(&0u32),
+        Err(Ok(AquariusAdapterError::InvalidConfig))
+    );
+    assert_eq!(
+        adapter.try_set_max_slippage_bps(&501u32),
+        Err(Ok(AquariusAdapterError::InvalidConfig))
+    );
+
+    // Pool killed check blocks deposit before transferring funds
+    env.as_contract(&pool_id, || {
+        env.storage().instance().set(&MockAquaKey::Killed, &true);
+    });
+    token_admin.mint(&router, &100_0000000);
+    assert_eq!(
+        adapter.try_deposit(&100_0000000),
+        Err(Ok(AquariusAdapterError::PoolKilled))
+    );
+    assert_eq!(adapter.metrics().utilization_bps, 10_000u32);
+
+    // Unkill pool, deposit, verify reward sweep blocks underlying asset
+    env.as_contract(&pool_id, || {
+        env.storage().instance().set(&MockAquaKey::Killed, &false);
+    });
+    let real = adapter.deposit(&100_0000000);
+    assert_eq!(real, 100_0000000);
+    assert_eq!(
+        adapter.try_sweep_reward_token(&asset, &admin),
+        Err(Ok(AquariusAdapterError::InvalidAsset))
+    );
+
+    // Two-step admin transfer
+    adapter.propose_admin(&new_admin);
+    adapter.accept_admin();
+}

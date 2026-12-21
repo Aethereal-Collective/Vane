@@ -3,7 +3,7 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke},
+    testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke, MuxedAddress as _},
     token::{Client as TokenClient, StellarAssetClient},
     Env, IntoVal, String, Symbol,
 };
@@ -2722,4 +2722,323 @@ fn test_sep41_burn_and_burn_from() {
     h.router.burn_from(&spender, &user, &30_0000000);
     assert_eq!(h.router.balance(&user), shares - 80_0000000);
     assert_eq!(h.router.allowance(&user, &spender), 0);
+}
+
+#[contract]
+pub struct MockReflectorOracle;
+
+#[contracttype]
+#[derive(Clone)]
+pub enum OracleKey {
+    Decimals,
+    Spot(Symbol),
+    Prices(Symbol),
+}
+
+#[contractimpl]
+impl MockReflectorOracle {
+    pub fn init(env: Env, decimals: u32) {
+        env.storage().instance().set(&OracleKey::Decimals, &decimals);
+    }
+
+    pub fn set_price(env: Env, sym: Symbol, price: i128, timestamp: u64, twap_list: Vec<PriceData>) {
+        env.storage().instance().set(
+            &OracleKey::Spot(sym.clone()),
+            &PriceData { price, timestamp },
+        );
+        env.storage().instance().set(&OracleKey::Prices(sym), &twap_list);
+    }
+
+    pub fn decimals(env: Env) -> u32 {
+        env.storage().instance().get(&OracleKey::Decimals).unwrap_or(14)
+    }
+
+    pub fn lastprice(env: Env, asset: OracleAsset) -> Option<PriceData> {
+        match asset {
+            OracleAsset::Other(s) => env.storage().instance().get(&OracleKey::Spot(s)),
+            OracleAsset::Stellar(_) => None,
+        }
+    }
+
+    pub fn prices(env: Env, asset: OracleAsset, _records: u32) -> Option<Vec<PriceData>> {
+        match asset {
+            OracleAsset::Other(s) => env.storage().instance().get(&OracleKey::Prices(s)),
+            OracleAsset::Stellar(_) => None,
+        }
+    }
+}
+
+#[test]
+fn test_reflector_oracle_guard_blocks_depeg_stale_divergence_but_allows_exits() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &1_000_0000000);
+
+    let oracle_id = h.env.register(MockReflectorOracle, ());
+    let oracle = MockReflectorOracleClient::new(&h.env, &oracle_id);
+    oracle.init(&14u32);
+
+    let sec_id = h.env.register(MockReflectorOracle, ());
+    let sec = MockReflectorOracleClient::new(&h.env, &sec_id);
+    sec.init(&14u32);
+
+    let now = h.env.ledger().timestamp();
+    let usdc = Symbol::new(&h.env, "USDC");
+    let one_usd: i128 = 100_000_000_000_000; // 1.0 * 1e14
+    let twap = soroban_sdk::vec![
+        &h.env,
+        PriceData { price: one_usd, timestamp: now },
+        PriceData { price: one_usd, timestamp: now - 300 },
+    ];
+    oracle.set_price(&usdc, &one_usd, &now, &twap);
+    sec.set_price(&usdc, &one_usd, &now, &twap);
+
+    h.router.set_oracle_guard(&OracleGuardConfig {
+        primary_oracle: oracle_id.clone(),
+        secondary_oracle: Some(sec_id.clone()),
+        asset_symbol: usdc.clone(),
+        min_price_1e7: 9_850_000,  // $0.985
+        max_price_1e7: 10_150_000, // $1.015
+        max_staleness_secs: 900,
+        max_twap_deviation_bps: 200,
+        max_oracle_divergence_bps: 150,
+    });
+
+    // Healthy oracle -> deposit succeeds
+    let health = h.router.check_oracle_health();
+    assert!(health.healthy);
+    assert_eq!(health.spot_price_1e7, 10_000_000);
+    let shares = h.router.deposit(&user, &500_0000000);
+    assert!(shares > 0);
+
+    // 1) Depeg below $0.985 -> deposit blocked, withdraw STILL succeeds!
+    let depeg_price: i128 = 95_000_000_000_000; // $0.95
+    let twap_depeg = soroban_sdk::vec![&h.env, PriceData { price: depeg_price, timestamp: now }];
+    oracle.set_price(&usdc, &depeg_price, &now, &twap_depeg);
+    assert_eq!(
+        h.router.try_deposit(&user, &100_0000000),
+        Err(Ok(RouterError::OracleDepeg))
+    );
+    let out = h.router.withdraw(&user, &(shares / 2));
+    assert!(out > 0);
+
+    // 2) Stale oracle -> deposit & rebalance blocked, withdraw STILL succeeds!
+    oracle.set_price(&usdc, &one_usd, &(now - 2_000), &twap);
+    assert_eq!(
+        h.router.try_deposit(&user, &100_0000000),
+        Err(Ok(RouterError::OracleStale))
+    );
+    assert_eq!(
+        h.router.try_rebalance(&h.blend_id, &h.defindex_id, &10_0000000),
+        Err(Ok(RouterError::OracleStale))
+    );
+
+    // 3) Cross-oracle divergence -> deposit blocked
+    oracle.set_price(&usdc, &one_usd, &now, &twap);
+    sec.set_price(&usdc, &98_000_000_000_000, &now, &twap); // $0.98 -> 2% diff > 1.5% cap (and < $0.985)
+    assert!(h.router.try_deposit(&user, &100_0000000).is_err());
+
+    // Final withdrawal still works even while oracle circuit breaker is tripped
+    let rem = h.router.balance_of(&user);
+    let out2 = h.router.withdraw(&user, &rem);
+    assert!(out2 > 0);
+}
+
+#[test]
+fn test_cap84_passive_sac_surplus_reconciliation_and_quarantine() {
+    let h = setup();
+    let user_a = Address::generate(&h.env);
+    let sender = Address::generate(&h.env);
+    let refund_to = Address::generate(&h.env);
+    h.token_admin.mint(&user_a, &500_0000000);
+    h.token_admin.mint(&sender, &500_0000000);
+
+    // Initial deposit so vault has share price baseline
+    let _ = h.router.deposit(&user_a, &200_0000000);
+    let price_before = h.router.share_price();
+    let total_before = h.router.total_assets();
+
+    // Register muxed_id 1042 -> user_a
+    h.router.register_muxed_subaccount(&1042u64, &user_a);
+    let muxed_reg = MuxedAddress::new(h.router_id.clone(), 1042u64);
+    let muxed_unreg = MuxedAddress::new(h.router_id.clone(), 9999u64);
+
+    // Unbacked reconcile fails
+    assert_eq!(
+        h.router.try_reconcile_muxed_surplus(&muxed_reg, &50_0000000, &0),
+        Err(Ok(RouterError::NoSurplusAvailable))
+    );
+
+    // Passive SAC transfer directly to router (simulating W... deposit without contract call)
+    h.token.transfer(&sender, &h.router_id, &100_0000000);
+    // Unregistered muxed_id 9999 goes into quarantine (0 shares minted, share_price untouched)
+    let q_shares = h.router.reconcile_muxed_surplus(&muxed_unreg, &40_0000000, &0);
+    assert_eq!(q_shares, 0);
+    assert_eq!(h.router.quarantined_balance(&9999u64), 40_0000000);
+    assert_eq!(h.router.quarantine_total(), 40_0000000);
+    assert_eq!(h.router.share_price(), price_before);
+    assert_eq!(h.router.total_assets(), total_before);
+
+    // Registered muxed_id 1042 reconciles remaining 60 USDC into shares for user_a
+    let minted = h.router.reconcile_muxed_surplus(&muxed_reg, &60_0000000, &50_0000000);
+    assert!(minted >= 59_0000000);
+    assert_eq!(h.router.muxed_volume(&1042u64), 60_0000000);
+
+    // sweep_excess_tokens cannot touch quarantined 40 USDC!
+    let swept = h.router.sweep_excess_tokens(&refund_to);
+    assert_eq!(swept, 0);
+    assert_eq!(h.token.balance(&refund_to), 0);
+
+    // Guardian claims & refunds quarantined deposit
+    let claimed = h.router.claim_quarantined_deposit(&9999u64, &refund_to);
+    assert_eq!(claimed, 40_0000000);
+    assert_eq!(h.token.balance(&refund_to), 40_0000000);
+    assert_eq!(h.router.quarantine_total(), 0);
+}
+
+use proptest::prelude::*;
+
+#[derive(Clone, Debug)]
+enum FuzzOp {
+    Deposit(usize, i128),
+    Withdraw(usize, u32),
+    RequestRedeem(usize, u32),
+    FulfillRedeem(usize),
+    CancelRedeem(usize),
+    Rebalance(bool, i128),
+    AccrueYield(bool, i128),
+    DirectDonation(i128),
+}
+
+fn arb_fuzz_op() -> impl Strategy<Value = FuzzOp> {
+    prop_oneof![
+        (0usize..3, 1_000_000i128..250_0000000i128).prop_map(|(u, a)| FuzzOp::Deposit(u, a)),
+        (0usize..3, 100u32..=10_000u32).prop_map(|(u, b)| FuzzOp::Withdraw(u, b)),
+        (0usize..3, 100u32..=10_000u32).prop_map(|(u, b)| FuzzOp::RequestRedeem(u, b)),
+        (0usize..3).prop_map(FuzzOp::FulfillRedeem),
+        (0usize..3).prop_map(FuzzOp::CancelRedeem),
+        (any::<bool>(), 1_000_000i128..100_0000000i128).prop_map(|(dir, a)| FuzzOp::Rebalance(dir, a)),
+        (any::<bool>(), 100_000i128..20_0000000i128).prop_map(|(which, a)| FuzzOp::AccrueYield(which, a)),
+        (1_000_000i128..50_0000000i128).prop_map(FuzzOp::DirectDonation),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+    #[test]
+    fn fuzz_vault_solvency_share_conservation_and_donation_immunity(
+        ops in proptest::collection::vec(arb_fuzz_op(), 1..25)
+    ) {
+        let h = setup();
+        let users = [
+            Address::generate(&h.env),
+            Address::generate(&h.env),
+            Address::generate(&h.env),
+        ];
+        let donor = Address::generate(&h.env);
+        for u in &users {
+            h.token_admin.mint(u, &1_000_000_0000000);
+        }
+        h.token_admin.mint(&donor, &1_000_000_0000000);
+
+        for (step, op) in ops.into_iter().enumerate() {
+            // Advance ledger time slightly between ops so profit unlock / timestamps progress naturally
+            h.env.ledger().with_mut(|li| {
+                li.timestamp += 600;
+                li.sequence_number += 120;
+            });
+
+            match op {
+                FuzzOp::Deposit(idx, amt) => {
+                    let _ = h.router.try_deposit(&users[idx], &amt);
+                }
+                FuzzOp::Withdraw(idx, bps) => {
+                    let bal = h.router.balance_of(&users[idx]);
+                    let sh = bal * (bps as i128) / 10_000;
+                    if sh > 0 {
+                        let _ = h.router.try_withdraw(&users[idx], &sh);
+                    }
+                }
+                FuzzOp::RequestRedeem(idx, bps) => {
+                    let bal = h.router.balance_of(&users[idx]);
+                    let sh = bal * (bps as i128) / 10_000;
+                    if sh > 0 {
+                        let _ = h.router.try_request_redeem(&users[idx], &sh);
+                    }
+                }
+                FuzzOp::FulfillRedeem(idx) => {
+                    let _ = h.router.try_fulfill_redeem(&users[idx]);
+                }
+                FuzzOp::CancelRedeem(idx) => {
+                    let _ = h.router.try_cancel_redeem(&users[idx]);
+                }
+                FuzzOp::Rebalance(dir, amt) => {
+                    let (from, to) = if dir {
+                        (&h.blend_id, &h.defindex_id)
+                    } else {
+                        (&h.defindex_id, &h.blend_id)
+                    };
+                    let _ = h.router.try_rebalance(from, to, &amt);
+                }
+                FuzzOp::AccrueYield(which, amt) => {
+                    let target = if which { &h.blend_id } else { &h.defindex_id };
+                    h.token.transfer(&donor, target, &amt);
+                    let _ = h.router.try_harvest_and_accrue();
+                }
+                FuzzOp::DirectDonation(amt) => {
+                    let price_before = h.router.share_price();
+                    let ta_before = h.router.total_assets();
+                    h.token.transfer(&donor, &h.router_id, &amt);
+                    prop_assert_eq!(
+                        h.router.share_price(),
+                        price_before,
+                        "step {}: direct donation inflated share_price",
+                        step
+                    );
+                    prop_assert_eq!(
+                        h.router.total_assets(),
+                        ta_before,
+                        "step {}: direct donation inflated total_assets",
+                        step
+                    );
+                }
+            }
+
+            // Core invariants checked after every single operation
+            let state = h.router.get_vault_state();
+            let raw_bal = h.token.balance(&h.router_id);
+            let q_tot = h.router.quarantine_total();
+            prop_assert!(
+                raw_bal >= state.idle_assets + q_tot,
+                "step {}: raw_bal {} < idle {} + quarantine {}",
+                step, raw_bal, state.idle_assets, q_tot
+            );
+
+            let mut sum_user_shares: i128 = 0;
+            let mut sum_claim_assets: i128 = 0;
+            for u in &users {
+                let pos = h.router.get_user_position(u);
+                sum_user_shares += pos.shares + pos.pending_redeem_shares;
+                if pos.shares > 0 {
+                    sum_claim_assets += h.router.preview_redeem(&pos.shares);
+                }
+                if pos.pending_redeem_shares > 0 {
+                    sum_claim_assets += h.router.preview_redeem(&pos.pending_redeem_shares);
+                }
+            }
+            let fee_shares = h.router.balance_of(&h.roles.fee_receiver)
+                + h.router.balance_of(&h.roles.protocol_treasury);
+            prop_assert_eq!(
+                state.total_shares,
+                sum_user_shares + fee_shares,
+                "step {}: share conservation violated",
+                step
+            );
+            prop_assert!(
+                sum_claim_assets <= state.total_assets + 3,
+                "step {}: solvency violated (claims {} > total_assets {})",
+                step, sum_claim_assets, state.total_assets
+            );
+        }
+    }
 }

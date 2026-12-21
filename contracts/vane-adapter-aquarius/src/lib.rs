@@ -8,6 +8,8 @@ use soroban_sdk::{
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280 * 30;
 const INSTANCE_TTL_EXTEND: u32 = 17_280 * 150;
 const MAX_APY_BPS: u32 = 2_000;
+const DEFAULT_MAX_SLIPPAGE_BPS: u32 = 150;
+const BPS_DENOM: u128 = 10_000;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -64,6 +66,7 @@ pub enum DataKey {
     Principal,
     LastAccruedAssets,
     CachedPoolAssets,
+    MaxSlippageBps,
 }
 
 #[contracterror]
@@ -78,6 +81,8 @@ pub enum AquariusAdapterError {
     NoPendingAdmin = 6,
     InvalidConfig = 7,
     InvalidAsset = 8,
+    SlippageExceeded = 9,
+    PoolKilled = 10,
 }
 
 #[contractevent]
@@ -173,6 +178,13 @@ impl VaneAquariusAdapter {
             .ok_or(AquariusAdapterError::NotInitialized)
     }
 
+    fn max_slippage_bps_val(env: &Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxSlippageBps)
+            .unwrap_or(DEFAULT_MAX_SLIPPAGE_BPS)
+    }
+
     fn coin_index(env: &Env) -> u32 {
         env.storage().instance().get(&DataKey::CoinIndex).unwrap_or(0)
     }
@@ -262,6 +274,7 @@ impl VaneAquariusAdapter {
     fn withdraw_shares_from_pool(
         env: &Env,
         shares_to_burn: u128,
+        enforce_slippage: bool,
     ) -> Result<i128, AquariusAdapterError> {
         if shares_to_burn == 0 {
             return Ok(0);
@@ -273,6 +286,17 @@ impl VaneAquariusAdapter {
         let bal_before = token_client.balance(&env.current_contract_address());
 
         let client = AquariusPoolClient::new(env, &pool_addr);
+        let min_amount = if enforce_slippage {
+            let expected = client.calc_withdraw_one_coin(&shares_to_burn, &idx);
+            let max_slip = Self::max_slippage_bps_val(env) as u128;
+            expected
+                .checked_mul(BPS_DENOM - max_slip)
+                .ok_or(AquariusAdapterError::Overflow)?
+                / BPS_DENOM
+        } else {
+            0u128
+        };
+
         let share_token = client.share_id();
         let burn_i128 = i128::try_from(shares_to_burn).map_err(|_| AquariusAdapterError::Overflow)?;
         Self::authorize_share_burn(env, &share_token, burn_i128);
@@ -280,12 +304,16 @@ impl VaneAquariusAdapter {
             &env.current_contract_address(),
             &shares_to_burn,
             &idx,
-            &0u128,
+            &min_amount,
         );
         let bal_after = token_client.balance(&env.current_contract_address());
-        bal_after
+        let received = bal_after
             .checked_sub(bal_before)
-            .ok_or(AquariusAdapterError::Overflow)
+            .ok_or(AquariusAdapterError::Overflow)?;
+        if enforce_slippage && (received as u128) < min_amount {
+            return Err(AquariusAdapterError::SlippageExceeded);
+        }
+        Ok(received)
     }
 }
 
@@ -388,6 +416,12 @@ impl VaneAquariusAdapter {
 
         let asset = Self::asset(&env)?;
         let pool_addr = Self::pool(&env)?;
+        let client = AquariusPoolClient::new(&env, &pool_addr);
+        if client.get_is_killed_deposit() {
+            return Err(AquariusAdapterError::PoolKilled);
+        }
+        let (_, pre_pool_val) = Self::query_pool_assets(&env)?;
+
         let token_client = token::Client::new(&env, &asset);
         let bal_before = token_client.balance(&env.current_contract_address());
         token_client.transfer(&router, &env.current_contract_address(), &amount);
@@ -411,8 +445,20 @@ impl VaneAquariusAdapter {
         }
 
         Self::authorize_pool_transfer(&env, &asset, &pool_addr, received);
-        let client = AquariusPoolClient::new(&env, &pool_addr);
-        let _ = client.deposit(&env.current_contract_address(), &amounts, &1u128);
+        let (_, shares_minted) = client.deposit(&env.current_contract_address(), &amounts, &1u128);
+        if shares_minted == 0 {
+            return Err(AquariusAdapterError::SlippageExceeded);
+        }
+
+        let post_val = Self::refresh_cached_pool_assets(&env, pre_pool_val.saturating_add(received));
+        let max_slip = Self::max_slippage_bps_val(&env) as i128;
+        let min_gain = received
+            .checked_mul((BPS_DENOM as i128) - max_slip)
+            .ok_or(AquariusAdapterError::Overflow)?
+            / (BPS_DENOM as i128);
+        if post_val < pre_pool_val.saturating_add(min_gain) {
+            return Err(AquariusAdapterError::SlippageExceeded);
+        }
 
         let principal: i128 = env
             .storage()
@@ -426,12 +472,6 @@ impl VaneAquariusAdapter {
             .instance()
             .set(&DataKey::Principal, &new_principal);
 
-        let prev_cached: i128 = env
-            .storage()
-            .instance()
-            .get(&DataKey::CachedPoolAssets)
-            .unwrap_or(0);
-        let _ = Self::refresh_cached_pool_assets(&env, prev_cached.saturating_add(received));
         let new_real = Self::query_live_assets(&env)?;
         let last_accrued: i128 = env
             .storage()
@@ -485,7 +525,7 @@ impl VaneAquariusAdapter {
             if shares_to_burn > my_shares {
                 shares_to_burn = my_shares;
             }
-            let got = Self::withdraw_shares_from_pool(&env, shares_to_burn)?;
+            let got = Self::withdraw_shares_from_pool(&env, shares_to_burn, true)?;
             available_idle = available_idle
                 .checked_add(got)
                 .ok_or(AquariusAdapterError::Overflow)?;
@@ -576,7 +616,7 @@ impl VaneAquariusAdapter {
 
         let (my_shares, _) = Self::query_pool_assets(&env)?;
         if my_shares > 0 {
-            let _ = Self::withdraw_shares_from_pool(&env, my_shares)?;
+            let _ = Self::withdraw_shares_from_pool(&env, my_shares, false)?;
         }
 
         let asset = Self::asset(&env)?;
@@ -650,6 +690,21 @@ impl VaneAquariusAdapter {
         }
         .publish(&env);
         Ok(bal)
+    }
+
+    pub fn set_max_slippage_bps(env: Env, bps: u32) -> Result<(), AquariusAdapterError> {
+        let admin = Self::admin(&env)?;
+        admin.require_auth();
+        if bps == 0 || bps > 500 {
+            return Err(AquariusAdapterError::InvalidConfig);
+        }
+        env.storage().instance().set(&DataKey::MaxSlippageBps, &bps);
+        Self::bump_ttl(&env);
+        Ok(())
+    }
+
+    pub fn max_slippage_bps(env: Env) -> u32 {
+        Self::max_slippage_bps_val(&env)
     }
 
     pub fn real_assets(env: Env) -> Result<i128, AquariusAdapterError> {

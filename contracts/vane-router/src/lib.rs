@@ -130,6 +130,50 @@ pub struct UserPosition {
 }
 
 #[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum OracleAsset {
+    Stellar(Address),
+    Other(Symbol),
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PriceData {
+    pub price: i128,
+    pub timestamp: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OracleGuardConfig {
+    pub primary_oracle: Address,
+    pub secondary_oracle: Option<Address>,
+    pub asset_symbol: Symbol,
+    pub min_price_1e7: i128,
+    pub max_price_1e7: i128,
+    pub max_staleness_secs: u64,
+    pub max_twap_deviation_bps: u32,
+    pub max_oracle_divergence_bps: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OracleHealth {
+    pub spot_price_1e7: i128,
+    pub twap_price_1e7: i128,
+    pub timestamp: u64,
+    pub healthy: bool,
+}
+
+#[allow(dead_code)]
+#[contractclient(name = "ReflectorClient")]
+pub trait ReflectorInterface {
+    fn decimals(env: Env) -> u32;
+    fn lastprice(env: Env, asset: OracleAsset) -> Option<PriceData>;
+    fn prices(env: Env, asset: OracleAsset, records: u32) -> Option<Vec<PriceData>>;
+}
+
+#[contracttype]
 #[derive(Clone)]
 pub enum DataKey {
     Asset,
@@ -172,6 +216,10 @@ pub enum DataKey {
     AdapterGroup(Address),
     GroupCapBps(Symbol),
     PendingUpgrade,
+    OracleGuard,
+    MuxedOwner(u64),
+    QuarantinedDeposit(u64),
+    QuarantineTotal,
 }
 
 #[contracterror]
@@ -211,6 +259,11 @@ pub enum RouterError {
     GroupCapExceeded = 31,
     DeallocateNotPermitted = 32,
     NoPendingUpgrade = 33,
+    OracleDepeg = 34,
+    OracleStale = 35,
+    OracleDivergence = 36,
+    NoSurplusAvailable = 37,
+    QuarantineNotFound = 38,
 }
 
 #[contractevent]
@@ -506,6 +559,49 @@ pub struct ForceDeallocated {
     pub caller: Address,
     #[topic]
     pub adapter: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct OracleGuardUpdated {
+    #[topic]
+    pub primary_oracle: Address,
+    pub asset_symbol: Symbol,
+    pub min_price_1e7: i128,
+    pub max_price_1e7: i128,
+}
+
+#[contractevent]
+pub struct MuxedOwnerRegistered {
+    #[topic]
+    pub muxed_id: u64,
+    #[topic]
+    pub beneficiary: Address,
+}
+
+#[contractevent]
+pub struct MuxedSurplusReconciled {
+    #[topic]
+    pub muxed_id: u64,
+    #[topic]
+    pub beneficiary: Address,
+    pub assets: i128,
+    pub shares: i128,
+}
+
+#[contractevent]
+pub struct DepositQuarantined {
+    #[topic]
+    pub muxed_id: u64,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct QuarantineClaimed {
+    #[topic]
+    pub muxed_id: u64,
+    #[topic]
+    pub recipient: Address,
     pub amount: i128,
 }
 
@@ -983,6 +1079,126 @@ impl VaneRouter {
         let asset = Self::asset(env)?;
         let client = token::Client::new(env, &asset);
         Ok(client.balance(&env.current_contract_address()))
+    }
+
+    fn quarantine_total_val(env: &Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::QuarantineTotal)
+            .unwrap_or(0)
+    }
+
+    fn scale_price_to_1e7(price: i128, decimals: u32) -> Result<i128, RouterError> {
+        if price <= 0 {
+            return Err(RouterError::OracleStale);
+        }
+        if decimals == 7 {
+            return Ok(price);
+        }
+        if decimals > 7 {
+            let exp = decimals - 7;
+            if exp > 18 {
+                return Err(RouterError::Overflow);
+            }
+            let div = 10i128.pow(exp);
+            Ok(price / div)
+        } else {
+            let exp = 7 - decimals;
+            if exp > 18 {
+                return Err(RouterError::Overflow);
+            }
+            let mul = 10i128.pow(exp);
+            price.checked_mul(mul).ok_or(RouterError::Overflow)
+        }
+    }
+
+    fn eval_oracle_health(env: &Env, cfg: &OracleGuardConfig) -> Result<OracleHealth, RouterError> {
+        let primary = ReflectorClient::new(env, &cfg.primary_oracle);
+        let dec = primary.decimals();
+        let asset = OracleAsset::Other(cfg.asset_symbol.clone());
+        let spot = primary
+            .lastprice(&asset)
+            .ok_or(RouterError::OracleStale)?;
+        let spot_1e7 = Self::scale_price_to_1e7(spot.price, dec)?;
+        let now = env.ledger().timestamp();
+        if now.saturating_sub(spot.timestamp) > cfg.max_staleness_secs {
+            return Err(RouterError::OracleStale);
+        }
+        if spot_1e7 < cfg.min_price_1e7 || spot_1e7 > cfg.max_price_1e7 {
+            return Err(RouterError::OracleDepeg);
+        }
+
+        let twap_1e7 = match primary.prices(&asset, &5u32) {
+            Some(list) if !list.is_empty() => {
+                let mut sum: i128 = 0;
+                let mut cnt: i128 = 0;
+                for i in 0..list.len() {
+                    let item = list.get(i).unwrap();
+                    if item.price > 0 {
+                        sum = sum
+                            .checked_add(Self::scale_price_to_1e7(item.price, dec)?)
+                            .ok_or(RouterError::Overflow)?;
+                        cnt += 1;
+                    }
+                }
+                if cnt > 0 {
+                    sum / cnt
+                } else {
+                    spot_1e7
+                }
+            }
+            _ => spot_1e7,
+        };
+
+        if twap_1e7 <= 0 {
+            return Err(RouterError::OracleStale);
+        }
+        let twap_diff = (spot_1e7 - twap_1e7).abs();
+        let twap_dev_bps = twap_diff
+            .checked_mul(BPS_DENOM)
+            .ok_or(RouterError::Overflow)?
+            / twap_1e7;
+        if twap_dev_bps > cfg.max_twap_deviation_bps as i128 {
+            return Err(RouterError::OracleDivergence);
+        }
+
+        if let Some(sec_addr) = cfg.secondary_oracle.clone() {
+            let sec = ReflectorClient::new(env, &sec_addr);
+            let sec_dec = sec.decimals();
+            let sec_spot = sec
+                .lastprice(&asset)
+                .ok_or(RouterError::OracleStale)?;
+            if now.saturating_sub(sec_spot.timestamp) > cfg.max_staleness_secs {
+                return Err(RouterError::OracleStale);
+            }
+            let sec_1e7 = Self::scale_price_to_1e7(sec_spot.price, sec_dec)?;
+            if sec_1e7 < cfg.min_price_1e7 || sec_1e7 > cfg.max_price_1e7 {
+                return Err(RouterError::OracleDepeg);
+            }
+            let cross_diff = (spot_1e7 - sec_1e7).abs();
+            let cross_bps = cross_diff
+                .checked_mul(BPS_DENOM)
+                .ok_or(RouterError::Overflow)?
+                / spot_1e7;
+            if cross_bps > cfg.max_oracle_divergence_bps as i128 {
+                return Err(RouterError::OracleDivergence);
+            }
+        }
+
+        Ok(OracleHealth {
+            spot_price_1e7: spot_1e7,
+            twap_price_1e7: twap_1e7,
+            timestamp: spot.timestamp,
+            healthy: true,
+        })
+    }
+
+    fn assert_oracle_healthy(env: &Env) -> Result<(), RouterError> {
+        let cfg: Option<OracleGuardConfig> = env.storage().instance().get(&DataKey::OracleGuard);
+        if let Some(c) = cfg {
+            let _ = Self::eval_oracle_health(env, &c)?;
+        }
+        Ok(())
     }
 
     fn add_tracked_idle(env: &Env, delta: i128) -> Result<(), RouterError> {
@@ -1723,16 +1939,18 @@ impl VaneRouter {
         env.storage().instance().get(&DataKey::PendingOwner)
     }
 
-    /// Owner sweeps unsolicited direct token donations without affecting tracked vault accounting.
+    /// Owner sweeps unsolicited direct token donations without affecting tracked vault or quarantined balances.
     pub fn sweep_excess_tokens(env: Env, to: Address) -> Result<i128, RouterError> {
         let roles = Self::roles(&env)?;
         roles.owner.require_auth();
         let raw = Self::raw_token_balance(&env)?;
-        let tracked = Self::idle_balance(&env)?;
-        if raw <= tracked {
+        let reserved = Self::idle_balance(&env)?
+            .checked_add(Self::quarantine_total_val(&env))
+            .ok_or(RouterError::Overflow)?;
+        if raw <= reserved {
             return Ok(0);
         }
-        let excess = raw - tracked;
+        let excess = raw - reserved;
         let asset = Self::asset(&env)?;
         let token_client = token::Client::new(&env, &asset);
         token_client.transfer(&env.current_contract_address(), &to, &excess);
@@ -2148,6 +2366,7 @@ impl VaneRouter {
         }
 
         Self::run_nonreentrant(env, || {
+            Self::assert_oracle_healthy(env)?;
             // Accrue pending yield and HWM fees before minting new shares.
             let (_, _, _, raw_total_before, cached, cached_len) = Self::internal_harvest(env)?;
             let locked_now = Self::current_locked_profit(env);
@@ -2418,6 +2637,7 @@ impl VaneRouter {
         }
 
         Self::run_nonreentrant(&env, || {
+            Self::assert_oracle_healthy(&env)?;
             let (_, _, _, total_assets_before, _, _) = Self::internal_harvest(&env)?;
 
             let total_shares_before: i128 = env
@@ -2546,6 +2766,7 @@ impl VaneRouter {
             return Err(RouterError::InvalidAmount);
         }
         Self::run_nonreentrant(&env, || {
+            Self::assert_oracle_healthy(&env)?;
             let (_, _, _, raw_total, cached, cached_len) = Self::internal_harvest(&env)?;
             let routed = Self::auto_route_idle(
                 &env,
@@ -2797,7 +3018,248 @@ impl VaneRouter {
         Ok(())
     }
 
+    /// Curator configures the Reflector SEP-40 on-chain depeg/staleness guard (blocks deposits/rebalances on depeg, never exits).
+    pub fn set_oracle_guard(env: Env, config: OracleGuardConfig) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.curator.require_auth();
+        if config.min_price_1e7 <= 0
+            || config.max_price_1e7 < config.min_price_1e7
+            || config.max_staleness_secs == 0
+            || config.max_twap_deviation_bps > 2_000
+            || config.max_oracle_divergence_bps > 2_000
+        {
+            return Err(RouterError::InvalidConfig);
+        }
+        env.storage().instance().set(&DataKey::OracleGuard, &config);
+        Self::bump_instance(&env);
+        OracleGuardUpdated {
+            primary_oracle: config.primary_oracle,
+            asset_symbol: config.asset_symbol,
+            min_price_1e7: config.min_price_1e7,
+            max_price_1e7: config.max_price_1e7,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn clear_oracle_guard(env: Env) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.owner.require_auth();
+        env.storage().instance().remove(&DataKey::OracleGuard);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
+    /// Allocator registers a beneficiary Address for a CAP-0084 muxed sub-account ID (`W...`).
+    pub fn register_muxed_subaccount(
+        env: Env,
+        muxed_id: u64,
+        beneficiary: Address,
+    ) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.allocator.require_auth();
+        let key = DataKey::MuxedOwner(muxed_id);
+        env.storage().persistent().set(&key, &beneficiary);
+        Self::bump_persistent(&env, &key);
+        Self::bump_instance(&env);
+        MuxedOwnerRegistered {
+            muxed_id,
+            beneficiary,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Reconciles passive CAP-0084 SAC transfers sent directly to `W...` without calling `deposit_muxed`.
+    /// Registered `muxed_id` mints shares to its beneficiary; unregistered `muxed_id` is isolated in quarantine.
+    pub fn reconcile_muxed_surplus(
+        env: Env,
+        vault_subaccount: MuxedAddress,
+        amount: i128,
+        min_shares_out: i128,
+    ) -> Result<i128, RouterError> {
+        if amount <= 0 || min_shares_out < 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        let roles = Self::roles(&env)?;
+        roles.allocator.require_auth();
+        let vault_contract = vault_subaccount.address();
+        if vault_contract != env.current_contract_address() {
+            return Err(RouterError::InvalidConfig);
+        }
+        let muxed_id = vault_subaccount.id().ok_or(RouterError::InvalidConfig)?;
+
+        Self::run_nonreentrant(&env, || {
+            let raw = Self::raw_token_balance(&env)?;
+            let reserved = Self::idle_balance(&env)?
+                .checked_add(Self::quarantine_total_val(&env))
+                .ok_or(RouterError::Overflow)?;
+            let surplus = raw.saturating_sub(reserved);
+            if amount > surplus {
+                return Err(RouterError::NoSurplusAvailable);
+            }
+
+            let owner_key = DataKey::MuxedOwner(muxed_id);
+            let owner_opt: Option<Address> = env.storage().persistent().get(&owner_key);
+            let beneficiary = match owner_opt {
+                Some(addr) => {
+                    Self::bump_persistent(&env, &owner_key);
+                    addr
+                }
+                None => {
+                    let q_key = DataKey::QuarantinedDeposit(muxed_id);
+                    let prev_q: i128 = env.storage().persistent().get(&q_key).unwrap_or(0);
+                    let next_q = prev_q.checked_add(amount).ok_or(RouterError::Overflow)?;
+                    env.storage().persistent().set(&q_key, &next_q);
+                    Self::bump_persistent(&env, &q_key);
+
+                    let next_tot = Self::quarantine_total_val(&env)
+                        .checked_add(amount)
+                        .ok_or(RouterError::Overflow)?;
+                    env.storage()
+                        .instance()
+                        .set(&DataKey::QuarantineTotal, &next_tot);
+                    Self::bump_instance(&env);
+                    DepositQuarantined { muxed_id, amount }.publish(&env);
+                    return Ok(0);
+                }
+            };
+
+            if Self::is_paused(&env) {
+                return Err(RouterError::Paused);
+            }
+            Self::assert_oracle_healthy(&env)?;
+            let (_, _, _, raw_total_before, cached, cached_len) = Self::internal_harvest(&env)?;
+            let locked_now = Self::current_locked_profit(&env);
+            let total_assets_before = if locked_now >= raw_total_before {
+                0
+            } else {
+                raw_total_before - locked_now
+            };
+            let total_shares_before: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::TotalShares)
+                .unwrap_or(0);
+            Self::verify_price_within_anchor(&env, total_assets_before, total_shares_before)?;
+
+            let dep_limit = Self::deposit_limit_val(&env);
+            if dep_limit > 0 {
+                let projected = raw_total_before
+                    .checked_add(amount)
+                    .ok_or(RouterError::Overflow)?;
+                if projected > dep_limit {
+                    return Err(RouterError::DepositLimitExceeded);
+                }
+            }
+
+            let shares =
+                Self::convert_to_shares(amount, total_assets_before, total_shares_before)?;
+            if shares <= 0 {
+                return Err(RouterError::InvalidAmount);
+            }
+            if shares < min_shares_out {
+                return Err(RouterError::SlippageExceeded);
+            }
+
+            let new_total_shares = total_shares_before
+                .checked_add(shares)
+                .ok_or(RouterError::Overflow)?;
+            env.storage()
+                .instance()
+                .set(&DataKey::TotalShares, &new_total_shares);
+            let prev_shares = Self::get_shares(&env, &beneficiary);
+            let next_shares = prev_shares
+                .checked_add(shares)
+                .ok_or(RouterError::Overflow)?;
+            Self::set_shares(&env, &beneficiary, next_shares);
+
+            Self::add_tracked_idle(&env, amount)?;
+            Self::adjust_last_accounted(&env, amount)?;
+            Self::add_cost_basis(&env, &beneficiary, amount)?;
+
+            let vol_key = DataKey::MuxedVolume(muxed_id);
+            let prev_vol: i128 = env.storage().persistent().get(&vol_key).unwrap_or(0);
+            let next_vol = prev_vol.checked_add(amount).ok_or(RouterError::Overflow)?;
+            env.storage().persistent().set(&vol_key, &next_vol);
+            Self::bump_persistent(&env, &vol_key);
+
+            let post_raw = raw_total_before
+                .checked_add(amount)
+                .ok_or(RouterError::Overflow)?;
+            let _ = Self::auto_route_idle(&env, post_raw, &cached, cached_len, MAX_ADAPTERS)?;
+            Self::bump_instance(&env);
+
+            MuxedSurplusReconciled {
+                muxed_id,
+                beneficiary,
+                assets: amount,
+                shares,
+            }
+            .publish(&env);
+            Ok(shares)
+        })
+    }
+
+    /// Guardian refunds an isolated quarantined deposit from an unregistered `W...` sub-account.
+    pub fn claim_quarantined_deposit(
+        env: Env,
+        muxed_id: u64,
+        recipient: Address,
+    ) -> Result<i128, RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.guardian.require_auth();
+        let q_key = DataKey::QuarantinedDeposit(muxed_id);
+        let q_amt: i128 = env.storage().persistent().get(&q_key).unwrap_or(0);
+        if q_amt <= 0 {
+            return Err(RouterError::QuarantineNotFound);
+        }
+        env.storage().persistent().remove(&q_key);
+        let next_tot = Self::quarantine_total_val(&env).saturating_sub(q_amt);
+        env.storage()
+            .instance()
+            .set(&DataKey::QuarantineTotal, &next_tot);
+
+        let asset = Self::asset(&env)?;
+        token::Client::new(&env, &asset).transfer(&env.current_contract_address(), &recipient, &q_amt);
+        Self::bump_instance(&env);
+        QuarantineClaimed {
+            muxed_id,
+            recipient,
+            amount: q_amt,
+        }
+        .publish(&env);
+        Ok(q_amt)
+    }
+
     // --- Read-only getters ---
+
+    pub fn oracle_guard(env: Env) -> Option<OracleGuardConfig> {
+        env.storage().instance().get(&DataKey::OracleGuard)
+    }
+
+    pub fn check_oracle_health(env: Env) -> Result<OracleHealth, RouterError> {
+        let cfg: OracleGuardConfig = env
+            .storage()
+            .instance()
+            .get(&DataKey::OracleGuard)
+            .ok_or(RouterError::NotInitialized)?;
+        Self::eval_oracle_health(&env, &cfg)
+    }
+
+    pub fn muxed_owner(env: Env, muxed_id: u64) -> Option<Address> {
+        let key = DataKey::MuxedOwner(muxed_id);
+        env.storage().persistent().get(&key)
+    }
+
+    pub fn quarantined_balance(env: Env, muxed_id: u64) -> i128 {
+        let key = DataKey::QuarantinedDeposit(muxed_id);
+        env.storage().persistent().get(&key).unwrap_or(0)
+    }
+
+    pub fn quarantine_total(env: Env) -> i128 {
+        Self::quarantine_total_val(&env)
+    }
 
     pub fn total_assets(env: Env) -> Result<i128, RouterError> {
         Self::require_not_reentrant(&env)?;
