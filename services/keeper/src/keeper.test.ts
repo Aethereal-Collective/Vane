@@ -39,13 +39,26 @@ function makeVenue(id: string, overrides: Partial<VenueSnapshot> = {}): VenueSna
 }
 
 describe("Vane Keeper Water-Filling Planner", () => {
-  it("computes risk-adjusted score and respects effective caps", () => {
+  it("computes risk-adjusted score and tapers dynamic cap with utilization", () => {
     expect(riskAdjustedScore(800, 1)).toBe(80_000);
     expect(riskAdjustedScore(800, 2)).toBe(68_000);
     expect(riskAdjustedScore(800, 3)).toBe(56_000);
 
     const v = makeVenue("A", { maxAllocationBps: 2000, maxAbsoluteCap: 1_500n * SCALE });
     expect(effectiveCapStroops(v, 10_000n * SCALE)).toBe(1_500n * SCALE);
+
+    const tapered = effectiveCapStroops(
+      makeVenue("T", { maxAllocationBps: 5000, utilizationBps: 8500, maxUtilBps: 9000 }),
+      10_000n * SCALE
+    );
+    expect(tapered).toBeGreaterThan(1_800n * SCALE);
+    expect(tapered).toBeLessThan(2_000n * SCALE);
+
+    const breached = effectiveCapStroops(
+      makeVenue("B", { maxAllocationBps: 5000, utilizationBps: 9100, maxUtilBps: 9000 }),
+      10_000n * SCALE
+    );
+    expect(breached).toBe(0n);
   });
 
   it("drains WindDown or over-utilized venues into top-scoring healthy venue", () => {

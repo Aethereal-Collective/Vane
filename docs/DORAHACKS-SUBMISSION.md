@@ -24,8 +24,8 @@ Stablecoin yield on Stellar is fragmented across isolated lending markets, AMM p
 ## Solution
 Vane is a non-custodial curated yield router built natively for **Stellar Protocol 30 ("Bell")**:
 - **One Deposit, Composable `vUSDC` (`SEP-41`):** Users deposit once and receive `vUSDC`, with full ERC-4626 symmetry (`deposit`, `mint`, `withdraw`, `withdraw_assets`, `preview_*`) and `burn`/`burn_from`.
-- **Water-Filling Allocation Under Hard On-Chain Caps:** Capital routes dynamically across curated real-CPI Soroban adapters using Marginal Risk-Adjusted APY (`APY * Tier_Weight * Pool_TVL / (Pool_TVL + Flow)`), strictly bounded by relative caps, absolute caps, group caps, and a **90% hard utilization ceiling** (`MAX_UTIL_HARD_CAP_BPS = 9_000`).
-- **Live Auto-Isolation:** When Blend V2 pool `CCEBVD...4HGF` hit `97.88%` utilization on Testnet, Vane's on-chain utilization guard automatically isolated it into `WindDown` (`0%` cap) while keeping 100% of user principal safe across DeFindex, Soroswap, and Aquarius.
+- **Water-Filling Allocation Under Dynamic On-Chain Caps:** Capital routes dynamically across all healthy curated real-CPI Soroban adapters using Marginal Risk-Adjusted APY (`APY * Tier_Weight * Pool_TVL / (Pool_TVL + Flow)`), bounded by utilization-tapered dynamic caps (`get_dynamic_cap` / `get_dynamic_targets` tapering from `75%` of `max_util_bps`), relative caps, absolute caps, group caps, and a **90% hard utilization ceiling** (`MAX_UTIL_HARD_CAP_BPS = 9_000`).
+- **Live Auto-Isolation:** When Blend V2 pool `CCEBVD...4HGF` hit `97.97%` utilization on Testnet, Vane's on-chain utilization guard automatically isolated it into `WindDown` (`0%` cap) while keeping 100% of user principal safe across DeFindex, Soroswap, and Aquarius.
 - **Protocol 30 ("Bell") Native Security:**
   - **CAP-84 `W...` Muxed Contract Sub-Accounts:** Partner attribution (`deposit_muxed`) without extra smart contract wrappers.
   - **CAP-87 `ML-DSA-65` Post-Quantum Guardian:** NIST FIPS-204 lattice-signature emergency kill-switch (`pq_emergency_pause`, `pq_force_mark_impaired`) verified directly via `env.crypto().ml_dsa_65_verify`.
@@ -35,13 +35,14 @@ Vane is a non-custodial curated yield router built natively for **Stellar Protoc
 ---
 
 ## Live Stellar Testnet Deployments (Protocol 30, 100% Real CPI)
-- **VaneRouter:** `CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R`
+- **VaneRouter:** `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT`
+- **4-Role Separation:** Owner (`GDKGQ6...XBCL`), Curator (`GA7ZQP...DWI2`), Allocator (`GAUQYE...CWOK`), Guardian (`GBVIE7...H3U6`)
 - **Testnet Asset (XLM SAC):** `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` (Mainnet targets Circle USDC SAC `CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75`)
-- **Blend FixedV2 Pool Adapter:** `CCZHFGHKUVCKQWELTGH3ZYHSOUBVA647AUGASMY2CYCRFI6CX54XICVT` (Live Blend V2 `CCEBVD...4HGF`, auto-isolated `WindDown` at `97.88%` util)
-- **DeFindex XLM Vault Adapter:** `CC26I5BULJLLXMAHOK4N2J6RFJEUZLBUC642FHAZYWNL3TBBHOLQ474Q` (Live DeFindex `CCLV4H...FSF6`)
-- **Soroswap XLM/USDC LP Adapter:** `CBNZO4GPTILBVDF4AWKVLA5EVVYDBA3ZT6MSBNYLU6QXJRILYSCHHMHH` (Live Soroswap Pair `CCBX3N...7RQS`)
-- **Soroswap XLM/bUSDC LP Adapter:** `CAL6RTWK7LSK7I2ZYD75PNZSB2JXFAFZWXRGYJZD5FPZ6S4FE3QCYS7M` (Live Soroswap Pair `CBR76W...YM3V`)
-- **Aquarius Stableswap LP Adapter:** `CACNL7JPKMKDIECSYQDAIDHJSNIAZT6SG3RWT6MSWT6IUNMVKBUVBUDT` (Live Aquarius `CDYWN3...QJPB`)
+- **Blend FixedV2 Pool Adapter:** `CDESEGG6YUUCJEBKDRL65FKGVDUKUD4XQLJRPBSCOLTFCVIEHQM2DRHK` (Live Blend V2 `CCEBVD...4HGF`, auto-isolated `WindDown` at `97.97%` util)
+- **DeFindex XLM Vault Adapter:** `CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO` (Live DeFindex `CCLV4H...FSF6`)
+- **Soroswap XLM/USDC LP Adapter:** `CD522NYPNL4B5UNRDXHQPMDZNFTOYPTV7UX5VIZGN2AFK52DFGKSETJX` (Live Soroswap Pair `CCBX3N...7RQS`)
+- **Soroswap XLM/bUSDC LP Adapter:** `CBAVW372WOXLSF4MIGD6ZEFFUOJIO2BYSRLWP6YRFGHRB2LLE7SIT76U` (Live Soroswap Pair `CBR76W...YM3V`)
+- **Aquarius Stableswap LP Adapter:** `CDWYN6HSUUTVTS6JA3DC27QXCQQT5QSGEJZ7DUCWC55QJCMQJE7JUYBA` (Live Aquarius `CDYWN3...QJPB`)
 
 ---
 
@@ -52,7 +53,7 @@ Vane is a non-custodial curated yield router built natively for **Stellar Protoc
 
 ## 2m30s Demo Video Recording Script (Shot List)
 1. **0:00 - 0:25 (Hook & Problem):** Show `https://vane.aethereal.top/` Hero live metrics (`TVL`, `Net APY`, `4/5 Active Venues`) and explain fragmented Stellar yields + why 90%+ utilization traps depositors.
-2. **0:25 - 0:55 (Live Real-CPI Routing & Auto-Isolation):** Scroll to `Where your USDC earns.` and toggle `$10K` -> `$100K`. Highlight Blend V2 automatically isolated at `WindDown (0% cap)` because live utilization is `97.88%`, while capital flows across DeFindex, Soroswap USDC, Soroswap bUSDC, and Aquarius.
+2. **0:25 - 0:55 (Live Real-CPI Routing & Auto-Isolation):** Scroll to `Where your USDC earns.` and toggle `$10K` -> `$100K`. Highlight Blend V2 automatically isolated at `WindDown (0% cap)` because live utilization is `97.97%`, while capital flows across DeFindex, Soroswap USDC, Soroswap bUSDC, and Aquarius.
 3. **0:55 - 1:30 (Live Vault Deposit & Breakdown):** Switch to `/vaults/usdc`, connect Freighter, show live `XLM SAC` balance, preview `Est. Shares`, switch to `/vaults/breakdown` (`By Venue` / `By Risk Tier`), and `/vaults/position` (`AreaChart` live share price).
 4. **1:30 - 2:05 (Protocol 30 CAP-84 + CAP-87 & x402 API):** Switch to `/risk`, click `DeFindex` and `Aquarius` dependency stacks, test `Free Exposure (Live RPC)` (`HTTP 200`), `x402 Challenge` (`HTTP 402`), and show the Stellar Expert `CAP-84` muxed + `CAP-87` ML-DSA-65 proof links.
 5. **2:05 - 2:30 (Close & SCF Roadmap):** Show `/ops` role-gated Guardian controls and state the Mainnet Circle USDC launch + SCF Milestone 1 plan.

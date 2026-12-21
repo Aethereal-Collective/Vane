@@ -18,7 +18,7 @@ const MAX_PERFORMANCE_FEE_BPS: u32 = 2_000; // Hard-capped at 20%
 const MAX_UTIL_HARD_CAP_BPS: u32 = 9_000; // Absolute 90% utilization ceiling (protects withdrawal liquidity)
 const CURATOR_FEE_SPLIT_BPS: i128 = 7_000; // 70% Curator / 30% Protocol Treasury
 const MAX_ADAPTERS: u32 = 12;
-const MAX_AUTO_ROUTE_HOPS: u32 = 3;
+const MAX_AUTO_ROUTE_HOPS: u32 = 5;
 const MAX_TIMELOCK_SECONDS: u64 = 604_800; // 7 days max
 const MAX_PROFIT_UNLOCK_SECONDS: u64 = 604_800; // 7 days max
 
@@ -1457,31 +1457,49 @@ impl VaneRouter {
     }
 
     /// Computes max deployable capacity for an adapter under both relative and absolute caps.
-    fn adapter_remaining_capacity(
-        env: &Env,
+    fn dynamic_effective_cap(
         cfg: &AdapterConfig,
+        util_bps: u32,
         total_assets: i128,
     ) -> Result<i128, RouterError> {
-        if cfg.status != AdapterStatus::Active {
-            return Ok(0);
-        }
-        if cfg.max_allocation_bps == 0 || cfg.max_absolute_cap <= 0 {
-            return Ok(0);
-        }
-        let client = YieldAdapterClient::new(env, &cfg.adapter);
-        let m = client.metrics();
-        if m.utilization_bps > cfg.max_util_bps {
+        if cfg.status != AdapterStatus::Active
+            || cfg.max_allocation_bps == 0
+            || cfg.max_absolute_cap <= 0
+            || util_bps > cfg.max_util_bps
+        {
             return Ok(0);
         }
         let rel_cap = total_assets
             .checked_mul(cfg.max_allocation_bps as i128)
             .ok_or(RouterError::Overflow)?
             / BPS_DENOM;
-        let effective_cap = if rel_cap < cfg.max_absolute_cap {
+        let hard_cap = if rel_cap < cfg.max_absolute_cap {
             rel_cap
         } else {
             cfg.max_absolute_cap
         };
+        let kink_bps = (cfg.max_util_bps as u64 * 75) / 100;
+        let taper_bps: i128 = if (util_bps as u64) <= kink_bps {
+            BPS_DENOM
+        } else {
+            let span = (cfg.max_util_bps as u64).saturating_sub(kink_bps).max(1);
+            let headroom = (cfg.max_util_bps as u64).saturating_sub(util_bps as u64);
+            2_000 + ((8_000 * headroom) / span) as i128
+        };
+        Ok(hard_cap
+            .checked_mul(taper_bps)
+            .ok_or(RouterError::Overflow)?
+            / BPS_DENOM)
+    }
+
+    fn adapter_remaining_capacity(
+        env: &Env,
+        cfg: &AdapterConfig,
+        total_assets: i128,
+    ) -> Result<i128, RouterError> {
+        let client = YieldAdapterClient::new(env, &cfg.adapter);
+        let m = client.metrics();
+        let effective_cap = Self::dynamic_effective_cap(cfg, m.utilization_bps, total_assets)?;
         if effective_cap <= m.real_assets {
             Ok(0)
         } else {
@@ -1542,8 +1560,10 @@ impl VaneRouter {
         let list = Self::adapters(env);
         let mut routed_count: u32 = 0;
 
-        // Compute remaining capacity and risk-adjusted score purely in-memory (0 extra metrics() calls)
-        let mut candidates: [(u32, i128, i128); 12] = [(0, 0, -1); 12];
+        // Compute remaining dynamic capacity and risk+headroom weight in-memory (0 extra metrics() calls)
+        let mut cached_mut = *cached;
+        // (list_idx, cached_pos, remaining_adapter_cap, score_or_weight)
+        let mut candidates: [(u32, usize, i128, i128); 12] = [(0, 0, 0, -1); 12];
         let mut cand_len: usize = 0;
         let supply_queue: Vec<Address> = env
             .storage()
@@ -1552,24 +1572,9 @@ impl VaneRouter {
             .unwrap_or_else(|| Vec::new(env));
         let sq_len = supply_queue.len();
         for pos in 0..cached_len {
-            let (idx, real_assets, apy_bps, util_bps) = cached[pos];
+            let (idx, real_assets, apy_bps, util_bps) = cached_mut[pos];
             let cfg = list.get(idx).unwrap();
-            if cfg.status != AdapterStatus::Active
-                || cfg.max_allocation_bps == 0
-                || cfg.max_absolute_cap <= 0
-                || util_bps > cfg.max_util_bps
-            {
-                continue;
-            }
-            let rel_cap = total_assets
-                .checked_mul(cfg.max_allocation_bps as i128)
-                .ok_or(RouterError::Overflow)?
-                / BPS_DENOM;
-            let effective_cap = if rel_cap < cfg.max_absolute_cap {
-                rel_cap
-            } else {
-                cfg.max_absolute_cap
-            };
+            let effective_cap = Self::dynamic_effective_cap(&cfg, util_bps, total_assets)?;
             if effective_cap <= real_assets {
                 continue;
             }
@@ -1579,7 +1584,7 @@ impl VaneRouter {
                 &cfg.adapter,
                 total_assets,
                 &list,
-                cached,
+                &cached_mut,
                 cached_len,
             )?;
             let cap = if adapter_cap < group_cap {
@@ -1590,54 +1595,151 @@ impl VaneRouter {
             if cap <= 0 {
                 continue;
             }
-            let mut score = Self::risk_adjusted_score(apy_bps, cfg.risk_tier);
+            let base_score = Self::risk_adjusted_score(apy_bps, cfg.risk_tier);
+            let headroom = (BPS_DENOM - util_bps as i128).max(1);
+            let mut score = (base_score * headroom) / BPS_DENOM;
+            if score <= 0 {
+                score = 1;
+            }
             if sq_len > 0 {
                 for r in 0..sq_len {
                     if supply_queue.get(r).unwrap() == cfg.adapter {
-                        score = ((sq_len - r) as i128) * 1_000_000_000i128 + score;
+                        score = ((sq_len - r) as i128) * 1_000_000_000i128 + base_score;
                         break;
                     }
                 }
             }
-            candidates[cand_len] = (idx, cap, score);
+            candidates[cand_len] = (idx, pos, adapter_cap, score);
             cand_len += 1;
         }
 
         let asset = Self::asset(env)?;
         let mut cur_bal = Self::raw_token_balance(env)?;
-        let mut used: [bool; 12] = [false; 12];
-        while to_deploy > 0 && routed_count < max_hops {
-            let mut best_pos: Option<usize> = None;
-            let mut best_score: i128 = -1;
-            for pos in 0..cand_len {
-                if !used[pos] && candidates[pos].2 > best_score {
-                    best_score = candidates[pos].2;
-                    best_pos = Some(pos);
+        if sq_len > 0 {
+            let mut used: [bool; 12] = [false; 12];
+            while to_deploy > 0 && routed_count < max_hops {
+                let mut best_pos: Option<usize> = None;
+                let mut best_score: i128 = -1;
+                for pos in 0..cand_len {
+                    if !used[pos] && candidates[pos].3 > best_score {
+                        best_score = candidates[pos].3;
+                        best_pos = Some(pos);
+                    }
+                }
+                let Some(pos) = best_pos else {
+                    break;
+                };
+                used[pos] = true;
+                let (idx, c_pos, best_cap, _) = candidates[pos];
+                let cfg = list.get(idx).unwrap();
+                let group_cap = Self::group_remaining_capacity_from_cached(
+                    env,
+                    &cfg.adapter,
+                    total_assets,
+                    &list,
+                    &cached_mut,
+                    cached_len,
+                )?;
+                let cap = best_cap.min(group_cap);
+                let deploy_now = to_deploy.min(cap);
+                if deploy_now > 0 {
+                    Self::authorize_token_transfer(env, &asset, &cfg.adapter, deploy_now);
+                    let client = YieldAdapterClient::new(env, &cfg.adapter);
+                    client.deposit(&deploy_now);
+                    let bal_after = Self::raw_token_balance(env)?;
+                    let spent = cur_bal
+                        .checked_sub(bal_after)
+                        .ok_or(RouterError::Overflow)?;
+                    cur_bal = bal_after;
+                    Self::sub_tracked_idle(env, spent)?;
+                    cached_mut[c_pos].1 += deploy_now;
+                    to_deploy -= deploy_now;
+                    routed_count += 1;
                 }
             }
-            let Some(pos) = best_pos else {
-                break;
-            };
-            used[pos] = true;
-            let (idx, best_cap, _) = candidates[pos];
-            let deploy_now = if to_deploy < best_cap {
-                to_deploy
-            } else {
-                best_cap
-            };
-            if deploy_now > 0 {
-                let cfg = list.get(idx).unwrap();
-                Self::authorize_token_transfer(env, &asset, &cfg.adapter, deploy_now);
-                let client = YieldAdapterClient::new(env, &cfg.adapter);
-                client.deposit(&deploy_now);
-                let bal_after = Self::raw_token_balance(env)?;
-                let spent = cur_bal
-                    .checked_sub(bal_after)
-                    .ok_or(RouterError::Overflow)?;
-                cur_bal = bal_after;
-                Self::sub_tracked_idle(env, spent)?;
-                to_deploy -= deploy_now;
-                routed_count += 1;
+        } else {
+            // Dynamic proportional water-filling across all eligible active venues (in-memory plan -> 1 CPI/venue)
+            // Sort candidates descending by weight so highest-conviction venues are prioritized within max_hops
+            for i in 0..cand_len {
+                for j in (i + 1)..cand_len {
+                    if candidates[j].3 > candidates[i].3 {
+                        candidates.swap(i, j);
+                    }
+                }
+            }
+            let active_len = cand_len.min(max_hops as usize);
+            let mut planned: [i128; 12] = [0; 12];
+            for _pass in 0..3 {
+                if to_deploy <= 0 {
+                    break;
+                }
+                let mut sum_weights: i128 = 0;
+                for pos in 0..active_len {
+                    if candidates[pos].2 > 0 {
+                        sum_weights = sum_weights
+                            .checked_add(candidates[pos].3)
+                            .ok_or(RouterError::Overflow)?;
+                    }
+                }
+                if sum_weights <= 0 {
+                    break;
+                }
+                let pass_budget = to_deploy;
+                let mut planned_this_pass: i128 = 0;
+                for pos in 0..active_len {
+                    if to_deploy <= 0 {
+                        break;
+                    }
+                    let (idx, c_pos, rem_adapter_cap, weight) = candidates[pos];
+                    if rem_adapter_cap <= 0 || weight <= 0 {
+                        continue;
+                    }
+                    let cfg = list.get(idx).unwrap();
+                    let group_cap = Self::group_remaining_capacity_from_cached(
+                        env,
+                        &cfg.adapter,
+                        total_assets,
+                        &list,
+                        &cached_mut,
+                        cached_len,
+                    )?;
+                    let max_here = rem_adapter_cap.min(group_cap).min(to_deploy);
+                    if max_here <= 0 {
+                        candidates[pos].2 = 0;
+                        continue;
+                    }
+                    let mut share = (pass_budget * weight) / sum_weights;
+                    if share <= 0 {
+                        share = max_here;
+                    }
+                    let add = share.min(max_here);
+                    if add > 0 {
+                        planned[pos] += add;
+                        candidates[pos].2 = rem_adapter_cap - add;
+                        cached_mut[c_pos].1 += add;
+                        to_deploy -= add;
+                        planned_this_pass += add;
+                    }
+                }
+                if planned_this_pass == 0 {
+                    break;
+                }
+            }
+            for pos in 0..active_len {
+                let deploy_now = planned[pos];
+                if deploy_now > 0 {
+                    let cfg = list.get(candidates[pos].0).unwrap();
+                    Self::authorize_token_transfer(env, &asset, &cfg.adapter, deploy_now);
+                    let client = YieldAdapterClient::new(env, &cfg.adapter);
+                    client.deposit(&deploy_now);
+                    let bal_after = Self::raw_token_balance(env)?;
+                    let spent = cur_bal
+                        .checked_sub(bal_after)
+                        .ok_or(RouterError::Overflow)?;
+                    cur_bal = bal_after;
+                    Self::sub_tracked_idle(env, spent)?;
+                    routed_count += 1;
+                }
             }
         }
         Ok(routed_count)
@@ -4774,6 +4876,65 @@ impl VaneRouter {
             .instance()
             .get(&DataKey::RebalanceCooldownSecs)
             .unwrap_or(0)
+    }
+
+    /// Returns the live utilization-tapered effective cap in stroops for `adapter`.
+    pub fn get_dynamic_cap(env: Env, adapter: Address) -> Result<i128, RouterError> {
+        let list = Self::adapters(&env);
+        let ta = Self::compute_total_assets(&env)?;
+        for i in 0..list.len() {
+            let cfg = list.get(i).unwrap();
+            if cfg.adapter == adapter {
+                let m = YieldAdapterClient::new(&env, &adapter).metrics();
+                return Self::dynamic_effective_cap(&cfg, m.utilization_bps, ta);
+            }
+        }
+        Err(RouterError::AdapterNotFound)
+    }
+
+    /// Returns live dynamic target allocations in stroops across all active adapters based on APY, risk tier, utilization headroom, and dynamic caps.
+    pub fn get_dynamic_targets(env: Env) -> Result<Vec<(Address, i128)>, RouterError> {
+        let list = Self::adapters(&env);
+        let ta = Self::compute_total_assets(&env)?;
+        let buffer_bps: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::IdleBufferBps)
+            .unwrap_or(1_000);
+        let deployable = ta.saturating_sub(
+            ta.checked_mul(buffer_bps as i128)
+                .ok_or(RouterError::Overflow)?
+                / BPS_DENOM,
+        );
+        let mut caps: [i128; 12] = [0; 12];
+        let mut weights: [i128; 12] = [0; 12];
+        let mut sum_w: i128 = 0;
+        let len = (list.len() as usize).min(12);
+        for i in 0..len {
+            let cfg = list.get(i as u32).unwrap();
+            let m = YieldAdapterClient::new(&env, &cfg.adapter).metrics();
+            let dcap = Self::dynamic_effective_cap(&cfg, m.utilization_bps, ta)?;
+            caps[i] = dcap;
+            if dcap > 0 {
+                let w = ((Self::risk_adjusted_score(m.apy_bps, cfg.risk_tier)
+                    * (BPS_DENOM - m.utilization_bps as i128).max(1))
+                    / BPS_DENOM)
+                    .max(1);
+                weights[i] = w;
+                sum_w = sum_w.checked_add(w).ok_or(RouterError::Overflow)?;
+            }
+        }
+        let mut out = Vec::new(&env);
+        for i in 0..len {
+            let cfg = list.get(i as u32).unwrap();
+            let target = if sum_w > 0 && weights[i] > 0 {
+                (deployable * weights[i] / sum_w).min(caps[i])
+            } else {
+                0
+            };
+            out.push_back((cfg.adapter, target));
+        }
+        Ok(out)
     }
 
     pub fn set_group_cap(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeDynamicCapBps,
   computeWaterFillingAllocation,
   evaluateVenueRisk,
   formatUsd,
@@ -118,7 +119,32 @@ describe("Vane Water-Filling & Risk Engine", () => {
     }
   });
 
-  it("strictly enforces per-venue hard allocation caps", () => {
+  it("strictly enforces per-venue hard allocation caps and computes dynamic utilization-tapered caps", () => {
+    expect(
+      computeDynamicCapBps({
+        status: "Active",
+        maxAllocationBps: 4000,
+        utilizationBps: 5000,
+        maxUtilBps: 9000,
+      })
+    ).toBe(4000);
+    const tapered = computeDynamicCapBps({
+      status: "Active",
+      maxAllocationBps: 4000,
+      utilizationBps: 8500,
+      maxUtilBps: 9000,
+    });
+    expect(tapered).toBeGreaterThan(1400);
+    expect(tapered).toBeLessThan(1600);
+    expect(
+      computeDynamicCapBps({
+        status: "WindDown",
+        maxAllocationBps: 4000,
+        utilizationBps: 9700,
+        maxUtilBps: 9000,
+      })
+    ).toBe(0);
+
     const res = computeWaterFillingAllocation(SAMPLE_VENUES, 100_000, 1000);
     for (const entry of res.entries) {
       const maxPct = entry.venue.maxAllocationBps / 100;

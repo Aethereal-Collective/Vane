@@ -34,9 +34,10 @@ export interface PlannerConfig {
 
 const SCALE_STROOPS = 10_000_000n;
 
-export function riskAdjustedScore(apyBps: number, riskTier: number): number {
+export function riskAdjustedScore(apyBps: number, riskTier: number, utilizationBps = 0): number {
   const weight = riskTier === 1 ? 100 : riskTier === 2 ? 85 : 70;
-  return apyBps * weight;
+  const headroom = Math.max(1, 10_000 - utilizationBps);
+  return Math.round((apyBps * weight * headroom) / 10_000);
 }
 
 export function effectiveCapStroops(v: VenueSnapshot, totalAssets: bigint): bigint {
@@ -47,7 +48,15 @@ export function effectiveCapStroops(v: VenueSnapshot, totalAssets: bigint): bigi
     return 0n;
   }
   const relCap = (totalAssets * BigInt(v.maxAllocationBps)) / 10_000n;
-  return relCap < v.maxAbsoluteCap ? relCap : v.maxAbsoluteCap;
+  const hardCap = relCap < v.maxAbsoluteCap ? relCap : v.maxAbsoluteCap;
+  const kinkBps = Math.floor((v.maxUtilBps * 75) / 100);
+  if (v.utilizationBps <= kinkBps) {
+    return hardCap;
+  }
+  const span = Math.max(1, v.maxUtilBps - kinkBps);
+  const headroom = Math.max(0, v.maxUtilBps - v.utilizationBps);
+  const taperBps = 2_000n + (8_000n * BigInt(headroom)) / BigInt(span);
+  return (hardCap * taperBps) / 10_000n;
 }
 
 export function planWaterFillRebalances(
@@ -62,7 +71,7 @@ export function planWaterFillRebalances(
   const working = venues.map((v) => ({
     ...v,
     cap: effectiveCapStroops(v, vault.totalAssets),
-    score: riskAdjustedScore(v.apyBps, v.riskTier),
+    score: riskAdjustedScore(v.apyBps, v.riskTier, v.utilizationBps),
     current: v.realAssets,
   }));
 

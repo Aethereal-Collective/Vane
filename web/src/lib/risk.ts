@@ -73,6 +73,26 @@ export function getPoolTvlUsd(protocolTag: string): number | null {
   return typeof val === "number" && Number.isFinite(val) && val > 0 ? val : null;
 }
 
+export function computeDynamicCapBps(
+  venue: Pick<VenueRiskInput, "status" | "maxAllocationBps" | "utilizationBps" | "maxUtilBps">
+): number {
+  if (
+    venue.status !== "Active" ||
+    venue.maxAllocationBps <= 0 ||
+    venue.utilizationBps > venue.maxUtilBps
+  ) {
+    return 0;
+  }
+  const kinkBps = Math.floor((venue.maxUtilBps * 75) / 100);
+  if (venue.utilizationBps <= kinkBps) {
+    return venue.maxAllocationBps;
+  }
+  const span = Math.max(1, venue.maxUtilBps - kinkBps);
+  const headroom = Math.max(0, venue.maxUtilBps - venue.utilizationBps);
+  const taperBps = 2_000 + Math.floor((8_000 * headroom) / span);
+  return Math.floor((venue.maxAllocationBps * taperBps) / 10_000);
+}
+
 export function getTierWeight(riskTier: number): number {
   if (riskTier === 1) return 1.0;
   if (riskTier === 2) return 0.85;

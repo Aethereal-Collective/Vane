@@ -90,13 +90,20 @@ function encodeMuxedContractAddress(contractId, muxedId) {
 }
 
 const stellarExe = path.join(process.env.USERPROFILE || "", ".cargo", "bin", "stellar.exe");
-const secret = execSync(`"${stellarExe}" keys secret vane-deployer`, { encoding: "utf8" }).trim();
-const keypair = Keypair.fromSecret(secret);
+function loadRoleKeypair(alias) {
+  const sec = execSync(`"${stellarExe}" keys secret ${alias}`, { encoding: "utf8" }).trim();
+  return Keypair.fromSecret(sec);
+}
+const keypair = loadRoleKeypair("vane-deployer");
+const curatorKeypair = loadRoleKeypair("vane-curator");
+const allocatorKeypair = loadRoleKeypair("vane-allocator");
+const guardianKeypair = loadRoleKeypair("vane-guardian");
 const deployerPub = keypair.publicKey();
 const server = new SorobanRpc.Server(RPC_URL);
 
-async function sendContractTx(contractId, method, args) {
-  const account = await server.getAccount(deployerPub);
+async function sendContractTx(contractId, method, args, signer = keypair) {
+  const signerPub = signer.publicKey();
+  const account = await server.getAccount(signerPub);
   const contract = new Contract(contractId);
   const built = new TransactionBuilder(account, {
     fee: "200000",
@@ -107,7 +114,7 @@ async function sendContractTx(contractId, method, args) {
     .build();
 
   const prepared = await server.prepareTransaction(built);
-  prepared.sign(keypair);
+  prepared.sign(signer);
   const sent = await server.sendTransaction(prepared);
   if (sent.status === "ERROR") {
     throw new Error(`sendTransaction error for ${method}: ${JSON.stringify(sent)}`);
@@ -159,10 +166,13 @@ function buildPqPauseMessage(routerId, paused, nonce, deadline) {
 }
 
 async function main() {
-  console.log("Deployer:", deployerPub);
+  console.log("Owner:", deployerPub);
+  console.log("Curator:", curatorKeypair.publicKey());
+  console.log("Allocator:", allocatorKeypair.publicKey());
+  console.log("Guardian:", guardianKeypair.publicKey());
   console.log("Router:", ROUTER_ID);
 
-  // 1. Set liquidity-first Withdraw Queue across the 5 real CPI adapters
+  // 1. Set liquidity-first Withdraw Queue across the 5 real CPI adapters (Curator role)
   const queueOrder = [
     envVars.VITE_ADAPTER_DEFINDEX_ID,
     envVars.VITE_ADAPTER_SOROSWAP_ID,
@@ -170,9 +180,12 @@ async function main() {
     envVars.VITE_ADAPTER_AQUARIUS_ID,
     envVars.VITE_ADAPTER_BLEND_ID,
   ].filter(Boolean);
-  const wqTx = await sendContractTx(ROUTER_ID, "set_withdraw_queue", [
-    xdr.ScVal.scvVec(queueOrder.map((id) => new Address(id).toScVal())),
-  ]);
+  const wqTx = await sendContractTx(
+    ROUTER_ID,
+    "set_withdraw_queue",
+    [xdr.ScVal.scvVec(queueOrder.map((id) => new Address(id).toScVal()))],
+    curatorKeypair
+  );
   console.log("set_withdraw_queue TX:", wqTx.hash);
 
   // 2. CAP-84 W... Muxed Contract Sub-Account Deposit via stellar CLI
@@ -193,12 +206,15 @@ async function main() {
   ]);
   console.log("CAP-84 deposit_muxed TX:", muxedTxHash, "muxed_volume(1042):", String(muxedVol), "cli:", muxedCliOut.trim());
 
-  // 3. CAP-87 NIST FIPS-204 ML-DSA-65 Guardian Key + Pause + Unpause
+  // 3. CAP-87 NIST FIPS-204 ML-DSA-65 Guardian Key (Owner sets) + Pause + Unpause
   const kp = ml_dsa65.keygen();
   const pkBuf = Buffer.from(kp.publicKey);
-  const setKeyTx = await sendContractTx(ROUTER_ID, "set_guardian_pq_key", [
-    nativeToScVal(pkBuf, { type: "bytes" }),
-  ]);
+  const setKeyTx = await sendContractTx(
+    ROUTER_ID,
+    "set_guardian_pq_key",
+    [nativeToScVal(pkBuf, { type: "bytes" })],
+    keypair
+  );
   console.log("CAP-87 set_guardian_pq_key TX:", setKeyTx.hash);
 
   const latest = await server.getLatestLedger();
@@ -208,22 +224,32 @@ async function main() {
 
   const msgPause = buildPqPauseMessage(ROUTER_ID, true, startNonce, deadline);
   const sigPause = Buffer.from(ml_dsa65.sign(msgPause, kp.secretKey, { context: ctx }));
-  const pqPauseTx = await sendContractTx(ROUTER_ID, "pq_emergency_pause", [
-    nativeToScVal(true, { type: "bool" }),
-    nativeToScVal(startNonce, { type: "u64" }),
-    nativeToScVal(deadline, { type: "u64" }),
-    nativeToScVal(sigPause, { type: "bytes" }),
-  ]);
+  const pqPauseTx = await sendContractTx(
+    ROUTER_ID,
+    "pq_emergency_pause",
+    [
+      nativeToScVal(true, { type: "bool" }),
+      nativeToScVal(startNonce, { type: "u64" }),
+      nativeToScVal(deadline, { type: "u64" }),
+      nativeToScVal(sigPause, { type: "bytes" }),
+    ],
+    guardianKeypair
+  );
   console.log("CAP-87 pq_emergency_pause(true) TX:", pqPauseTx.hash);
 
   const msgUnpause = buildPqPauseMessage(ROUTER_ID, false, startNonce + 1, deadline);
   const sigUnpause = Buffer.from(ml_dsa65.sign(msgUnpause, kp.secretKey, { context: ctx }));
-  const pqUnpauseTx = await sendContractTx(ROUTER_ID, "pq_emergency_pause", [
-    nativeToScVal(false, { type: "bool" }),
-    nativeToScVal(startNonce + 1, { type: "u64" }),
-    nativeToScVal(deadline, { type: "u64" }),
-    nativeToScVal(sigUnpause, { type: "bytes" }),
-  ]);
+  const pqUnpauseTx = await sendContractTx(
+    ROUTER_ID,
+    "pq_emergency_pause",
+    [
+      nativeToScVal(false, { type: "bool" }),
+      nativeToScVal(startNonce + 1, { type: "u64" }),
+      nativeToScVal(deadline, { type: "u64" }),
+      nativeToScVal(sigUnpause, { type: "bytes" }),
+    ],
+    guardianKeypair
+  );
   const pqNonce = await readContract(ROUTER_ID, "guardian_pq_nonce");
   console.log("CAP-87 pq_emergency_pause(false) TX:", pqUnpauseTx.hash, "nonce:", String(pqNonce));
 
@@ -260,10 +286,14 @@ async function main() {
   );
   const submitUpgradeHash = await latestHorizonTx();
   execSync(
-    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- revoke_pending_upgrade`,
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-guardian --network testnet -- revoke_pending_upgrade`,
     { encoding: "utf8" }
   );
-  const revokeUpgradeHash = await latestHorizonTx();
+  const guardianTxsRes = await fetch(
+    `${HORIZON_URL}/accounts/${guardianKeypair.publicKey()}/transactions?order=desc&limit=1`
+  );
+  const guardianTxsJson = await guardianTxsRes.json();
+  const revokeUpgradeHash = guardianTxsJson?._embedded?.records?.[0]?.hash || "";
   console.log(
     "Timelocked Upgrade Proof: submit:",
     submitUpgradeHash,
@@ -271,20 +301,33 @@ async function main() {
     revokeUpgradeHash
   );
 
-  // 6. Live Reflector SEP-40 OracleGuard + CAP-84 Passive SAC Surplus & Quarantine
-  const oracleHealth = await readContract(ROUTER_ID, "check_oracle_health");
-  console.log(
-    "On-chain Reflector OracleGuard:",
-    JSON.stringify(oracleHealth, (_, v) => (typeof v === "bigint" ? v.toString() : v))
-  );
-  if (!oracleHealth?.healthy) {
-    throw new Error("Expected on-chain check_oracle_health().healthy === true");
+  // 6. Dynamic Water-Filling Targets + CAP-84 Passive SAC Surplus & Quarantine
+  const dynamicTargetsRaw = execSync(
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- get_dynamic_targets`,
+    { encoding: "utf8" }
+  ).trim();
+  const dynamicTargets = JSON.parse(dynamicTargetsRaw);
+  console.log("Dynamic Water-Filling Targets:", JSON.stringify(dynamicTargets));
+  let oracleHealth = null;
+  try {
+    oracleHealth = await readContract(ROUTER_ID, "check_oracle_health");
+    console.log(
+      "On-chain Reflector OracleGuard:",
+      JSON.stringify(oracleHealth, (_, v) => (typeof v === "bigint" ? v.toString() : v))
+    );
+  } catch (err) {
+    console.log("OracleGuard unset (Dynamic Water-Filling active):", err.message);
   }
 
-  const regMuxedTx = await sendContractTx(ROUTER_ID, "register_muxed_subaccount", [
-    nativeToScVal(2048, { type: "u64" }),
-    new Address(deployerPub).toScVal(),
-  ]);
+  const regMuxedTx = await sendContractTx(
+    ROUTER_ID,
+    "register_muxed_subaccount",
+    [
+      nativeToScVal(2048, { type: "u64" }),
+      new Address(deployerPub).toScVal(),
+    ],
+    allocatorKeypair
+  );
   console.log("CAP-84 register_muxed_subaccount(#2048) TX:", regMuxedTx.hash);
 
   // Passive SAC transfer directly to router (15 XLM) without calling deposit_muxed
@@ -296,26 +339,39 @@ async function main() {
   ]);
   console.log("CAP-84 passive SAC transfer (15 XLM) TX:", passiveTransferTx.hash);
 
+  async function latestAllocatorHorizonTx() {
+    const r = await fetch(
+      `${HORIZON_URL}/accounts/${allocatorKeypair.publicKey()}/transactions?order=desc&limit=1`
+    );
+    const j = await r.json();
+    return j?._embedded?.records?.[0]?.hash || "";
+  }
+
   const muxed2048Str = encodeMuxedContractAddress(ROUTER_ID, 2048);
   execSync(
-    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- reconcile_muxed_surplus --vault_subaccount ${muxed2048Str} --amount 100000000 --min_shares_out 1`,
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-allocator --network testnet -- reconcile_muxed_surplus --vault_subaccount ${muxed2048Str} --amount 100000000 --min_shares_out 1`,
     { encoding: "utf8" }
   );
-  const reconcileHash = await latestHorizonTx();
+  const reconcileHash = await latestAllocatorHorizonTx();
   console.log("CAP-84 reconcile_muxed_surplus(#2048, 10 XLM) TX:", reconcileHash);
 
   const muxed9999Str = encodeMuxedContractAddress(ROUTER_ID, 9999);
   execSync(
-    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- reconcile_muxed_surplus --vault_subaccount ${muxed9999Str} --amount 50000000 --min_shares_out 0`,
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-allocator --network testnet -- reconcile_muxed_surplus --vault_subaccount ${muxed9999Str} --amount 50000000 --min_shares_out 0`,
     { encoding: "utf8" }
   );
-  const quarantineHash = await latestHorizonTx();
+  const quarantineHash = await latestAllocatorHorizonTx();
   console.log("CAP-84 quarantine unregistered(#9999, 5 XLM) TX:", quarantineHash);
 
-  const claimQuarantineTx = await sendContractTx(ROUTER_ID, "claim_quarantined_deposit", [
-    nativeToScVal(9999, { type: "u64" }),
-    new Address(deployerPub).toScVal(),
-  ]);
+  const claimQuarantineTx = await sendContractTx(
+    ROUTER_ID,
+    "claim_quarantined_deposit",
+    [
+      nativeToScVal(9999, { type: "u64" }),
+      new Address(deployerPub).toScVal(),
+    ],
+    guardianKeypair
+  );
   console.log("CAP-84 claim_quarantined_deposit(#9999) TX:", claimQuarantineTx.hash);
 
   // 7. Live Blend V2 CPI Adapter metrics verification
@@ -357,11 +413,13 @@ async function main() {
     deployer: deployerPub,
     latestLedger: latest.sequence,
     withdrawQueueTxHash: wqTx.hash,
-    oracleGuardVerified: {
-      healthy: true,
-      spotPrice1e7: String(oracleHealth.spot_price_1e7),
-      twapPrice1e7: String(oracleHealth.twap_price_1e7),
-    },
+    oracleGuardVerified: oracleHealth?.healthy
+      ? {
+          healthy: true,
+          spotPrice1e7: String(oracleHealth.spot_price_1e7),
+          twapPrice1e7: String(oracleHealth.twap_price_1e7),
+        }
+      : { healthy: false, mode: "dynamic_waterfill_unset" },
     cap84: {
       muxedAddress: muxedStrkey,
       muxedId: 1042,

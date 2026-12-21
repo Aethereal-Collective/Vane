@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "./ui/table";
 import {
+  computeDynamicCapBps,
   evaluateVenueRisk,
   formatApy,
   formatCompactUsd,
@@ -52,7 +53,12 @@ export function VenueRiskTable({
             vault && vault.totalAssets > 0
               ? (venue.realAssets / vault.totalAssets) * 100
               : 0;
-          const capPct = venue.maxAllocationBps / 100;
+          const dynamicCapBps = computeDynamicCapBps(venue);
+          const capPct = dynamicCapBps / 100;
+          const isTapered =
+            venue.status === "Active" &&
+            venue.maxAllocationBps > 0 &&
+            dynamicCapBps < venue.maxAllocationBps;
           const utilPct = venue.utilizationBps / 100;
           const isSelected = selectedId === venue.id;
           const tierText = `Tier ${risk.tierLabel.slice(-1)}`;
@@ -112,7 +118,7 @@ export function VenueRiskTable({
                   <div className="text-[10px] text-[var(--muted)]">Alloc / Cap</div>
                   <div className="font-medium text-[var(--fg)]">{formatUsd(venue.realAssets)}</div>
                   <div className="text-[10px] text-[var(--muted)]">
-                    {sharePct.toFixed(1)}% / {capPct.toFixed(0)}%
+                    {sharePct.toFixed(1)}% / {capPct.toFixed(0)}%{isTapered ? " dyn" : ""}
                   </div>
                 </div>
                 <div>
@@ -179,7 +185,12 @@ export function VenueRiskTable({
                 vault && vault.totalAssets > 0
                   ? (venue.realAssets / vault.totalAssets) * 100
                   : 0;
-              const capPct = venue.maxAllocationBps / 100;
+              const dynamicCapBps = computeDynamicCapBps(venue);
+              const capPct = dynamicCapBps / 100;
+              const isTapered =
+                venue.status === "Active" &&
+                venue.maxAllocationBps > 0 &&
+                dynamicCapBps < venue.maxAllocationBps;
               const utilPct = venue.utilizationBps / 100;
               const maxUtilPct = venue.maxUtilBps / 100;
               const isSelected = selectedId === venue.id;
@@ -263,8 +274,15 @@ export function VenueRiskTable({
                             }}
                           />
                         </div>
-                        <span className="text-[11px] text-[var(--muted)] whitespace-nowrap">
-                          {sharePct.toFixed(1)}% / {capPct.toFixed(0)}%
+                        <span
+                          className="text-[11px] text-[var(--muted)] whitespace-nowrap"
+                          title={
+                            isTapered
+                              ? `Utilization-tapered dynamic cap (ceiling ${(venue.maxAllocationBps / 100).toFixed(0)}%)`
+                              : undefined
+                          }
+                        >
+                          {sharePct.toFixed(1)}% / {capPct.toFixed(0)}%{isTapered ? " dyn" : ""}
                         </span>
                       </div>
                     </TableCell>

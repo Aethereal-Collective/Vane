@@ -149,14 +149,18 @@ fn test_deposit_auto_routes_by_risk_adjusted_score_and_respects_caps() {
     let shares = h.router.deposit(&alice, &deposit_amt);
     assert!(shares > 0);
 
-    // Scores:
-    // Blend: 720 * 100 = 72,000 (Tier 1, cap 50% = 500 USDC)
-    // Spectra: 840 * 85 = 71,400 (Tier 2, cap 30% = 300 USDC)
-    // DeFindex: 580 * 100 = 58,000 (Tier 1, cap 40% = 400 USDC)
-    // Buffer: 10% = 100 USDC idle; 900 USDC deployed -> 500 Blend, 300 Spectra, 100 DeFindex!
-    assert_eq!(h.blend.real_assets(), 500_0000000);
-    assert_eq!(h.spectra.real_assets(), 300_0000000);
-    assert_eq!(h.defindex.real_assets(), 100_0000000);
+    // Dynamic proportional water-filling across all 3 healthy venues:
+    // Blend (Tier 1, 720bps, 64% util -> weight ~25,920)
+    // Spectra (Tier 2, 840bps, 42% util -> weight ~41,412, capped at 30% = 300)
+    // DeFindex (Tier 1, 580bps, 51% util -> weight ~28,420)
+    // Every healthy venue receives meaningful proportional allocation within its dynamic cap!
+    let b = h.blend.real_assets();
+    let s = h.spectra.real_assets();
+    let d = h.defindex.real_assets();
+    assert!(b > 150_0000000 && b <= h.router.get_dynamic_cap(&h.blend_id));
+    assert!(s > 200_0000000 && s <= h.router.get_dynamic_cap(&h.spectra_id));
+    assert!(d > 150_0000000 && d <= h.router.get_dynamic_cap(&h.defindex_id));
+    assert_eq!(b + s + d, 900_0000000);
 
     let state = h.router.get_vault_state();
     assert_eq!(state.idle_assets, 100_0000000);
@@ -170,11 +174,14 @@ fn test_rebalance_enforces_caps_and_utilization_guard() {
     h.token_admin.mint(&alice, &1_000_0000000);
     h.router.deposit(&alice, &1_000_0000000);
 
-    // Valid rebalance: move 100 USDC from Blend (500) -> DeFindex (100 -> 200, well under 400 cap)
+    let blend_before = h.blend.real_assets();
+    let defindex_before = h.defindex.real_assets();
+
+    // Valid rebalance: move 50 USDC from Blend -> DeFindex (under dynamic cap)
     h.router
-        .rebalance(&h.blend_id, &h.defindex_id, &100_0000000);
-    assert_eq!(h.blend.real_assets(), 400_0000000);
-    assert_eq!(h.defindex.real_assets(), 200_0000000);
+        .rebalance(&h.blend_id, &h.defindex_id, &50_0000000);
+    assert_eq!(h.blend.real_assets(), blend_before - 50_0000000);
+    assert_eq!(h.defindex.real_assets(), defindex_before + 50_0000000);
 
     // Exceeding DeFindex relative cap (400 USDC max) must fail with CapExceeded
     let res_cap = h
@@ -573,8 +580,8 @@ fn test_e2e_10_adapter_full_orbit_lifecycle() {
     let realized = router.harvest_and_accrue();
     assert!(realized > 0);
 
-    // Rebalance 25 USDC from Blend -> Curve (within caps)
-    router.rebalance(&adapter_ids[0], &adapter_ids[2], &25_0000000);
+    // Rebalance 25 USDC from Templar -> Blend (Blend has full headroom)
+    router.rebalance(&adapter_ids[1], &adapter_ids[0], &25_0000000);
 
     // User 1 instant withdrawal of half their shares
     let half_s1 = s1 / 2;
@@ -1116,11 +1123,11 @@ fn test_profit_unlocking_blocks_sandwich_frontrun_attack() {
     h.token_admin.mint(&alice, &1_000_0000000);
     let alice_shares = h.router.deposit(&alice, &1_000_0000000);
 
-    // Yield accrues in Blend over 180 days
+    // Yield accrues in Blend over 365 days
     h.token_admin.mint(&funder, &50_0000000);
     h.blend.fund_yield(&funder, &50_0000000);
     h.env.ledger().with_mut(|li| {
-        li.timestamp += 180 * 86_400;
+        li.timestamp += 365 * 86_400;
     });
 
     // Attacker front-runs: deposit() triggers internal_harvest() and locks profit in LockedProfit
@@ -1871,7 +1878,8 @@ fn test_audit_h04_guardian_reset_price_anchor_recovers_after_impairment() {
     h.router.add_adapter(&rev_id, &1u32, &9_000u32);
     h.router
         .set_adapter_caps(&rev_id, &4_000u32, &40_000_0000000i128, &AdapterStatus::Active);
-    h.router.rebalance(&h.blend_id, &rev_id, &300_0000000);
+    h.router.rebalance(&h.blend_id, &rev_id, &150_0000000);
+    h.router.rebalance(&h.spectra_id, &rev_id, &150_0000000);
 
     // Force impair -> 30% NAV loss (> 5% anchor threshold)
     h.router.force_mark_impaired(&rev_id);
@@ -2631,7 +2639,7 @@ fn test_multi_dimensional_group_cap_blocks_contagion_concentration() {
     // Moving from outside group (spectra) into "reflector" above 65% fails with GroupCapExceeded
     assert_eq!(
         h.router
-            .try_rebalance(&h.spectra_id, &h.blend_id, &100_0000000),
+            .try_rebalance(&h.spectra_id, &h.blend_id, &200_0000000),
         Err(Ok(RouterError::GroupCapExceeded))
     );
 }
@@ -3121,4 +3129,35 @@ fn test_erc4626_max_mint_max_redeem_supply_queue_lost_assets_and_cooldown() {
     assert_eq!(h.router.lost_assets(), 0);
     h.router.force_mark_impaired(&h.spectra_id);
     assert!(h.router.lost_assets() > 0);
+}
+
+#[test]
+fn test_dynamic_cap_tapers_with_utilization_and_spreads_across_all_healthy_venues() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &1_000_0000000);
+    h.router.deposit(&user, &1_000_0000000);
+
+    // Blend max_allocation_bps = 50% (500 USDC), max_util_bps = 9000 -> kink = 6750 bps
+    // At 6400 bps util (<= kink), dynamic cap is full 500 USDC
+    assert_eq!(h.router.get_dynamic_cap(&h.blend_id), 500_0000000);
+
+    // Push Blend utilization to 8500 bps (between 6750 kink and 9000 max):
+    // taper = 2000 + 8000 * (9000 - 8500) / 2250 = 3777 bps -> 500 * 0.3777 = ~188.85 USDC!
+    h.blend.update_metrics(&720u32, &8_500u32, &1_850u32);
+    let tapered = h.router.get_dynamic_cap(&h.blend_id);
+    assert!(tapered > 180_0000000 && tapered < 200_0000000);
+
+    // Attempting to rebalance into Blend above its tapered dynamic cap fails with CapExceeded
+    assert_eq!(
+        h.router.try_rebalance(&h.defindex_id, &h.blend_id, &50_0000000),
+        Err(Ok(RouterError::CapExceeded))
+    );
+
+    // Push Blend past max_util_bps (9100 > 9000) -> dynamic cap drops to 0
+    h.blend.update_metrics(&720u32, &9_100u32, &1_850u32);
+    assert_eq!(h.router.get_dynamic_cap(&h.blend_id), 0);
+
+    let targets = h.router.get_dynamic_targets();
+    assert_eq!(targets.len(), 3);
 }

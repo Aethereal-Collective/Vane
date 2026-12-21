@@ -63,3 +63,19 @@ jobs:
       - name: Test & typecheck @vane/indexer
         working-directory: services/indexer
         run: npm install && npm test && npm run typecheck
+
+  testnet-verify:
+    name: Stellar Testnet Read-Only & Adversarial RPC Verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install Stellar SDK dependencies
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: Run zero-key Testnet read-only & adversarial RPC verifier
+        run: node scripts/verify_testnet_readonly.mjs

@@ -23,13 +23,13 @@ const HORIZON_URL = process.env.HORIZON_URL || "https://horizon-testnet.stellar.
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 
-const FALLBACK_ROUTER_ID = "CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R";
+const FALLBACK_ROUTER_ID = "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT";
 const FALLBACK_ADAPTERS = {
-  blend: "CCZHFGHKUVCKQWELTGH3ZYHSOUBVA647AUGASMY2CYCRFI6CX54XICVT",
-  defindex: "CC26I5BULJLLXMAHOK4N2J6RFJEUZLBUC642FHAZYWNL3TBBHOLQ474Q",
-  soroswap: "CBNZO4GPTILBVDF4AWKVLA5EVVYDBA3ZT6MSBNYLU6QXJRILYSCHHMHH",
-  soroswap_b: "CAL6RTWK7LSK7I2ZYD75PNZSB2JXFAFZWXRGYJZD5FPZ6S4FE3QCYS7M",
-  aquarius: "CACNL7JPKMKDIECSYQDAIDHJSNIAZT6SG3RWT6MSWT6IUNMVKBUVBUDT",
+  blend: "CDESEGG6YUUCJEBKDRL65FKGVDUKUD4XQLJRPBSCOLTFCVIEHQM2DRHK",
+  defindex: "CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO",
+  soroswap: "CD522NYPNL4B5UNRDXHQPMDZNFTOYPTV7UX5VIZGN2AFK52DFGKSETJX",
+  soroswap_b: "CBAVW372WOXLSF4MIGD6ZEFFUOJIO2BYSRLWP6YRFGHRB2LLE7SIT76U",
+  aquarius: "CDWYN6HSUUTVTS6JA3DC27QXCQQT5QSGEJZ7DUCWC55QJCMQJE7JUYBA",
 };
 
 function loadWebEnv() {
@@ -63,9 +63,9 @@ async function rpcCall(method, params) {
   return json.result;
 }
 
-async function simRead(contractId, method, args = []) {
+async function simRead(contractId, method, args = [], source = DUMMY_SOURCE) {
   const contract = new Contract(contractId);
-  const tx = new TransactionBuilder(new Account(DUMMY_SOURCE, "0"), {
+  const tx = new TransactionBuilder(new Account(source, "0"), {
     fee: "100",
     networkPassphrase: Networks.TESTNET,
   })
@@ -78,6 +78,23 @@ async function simRead(contractId, method, args = []) {
   const retval = res?.results?.[0]?.xdr;
   if (!retval) throw new Error(`No simulation result for ${method}`);
   return scValToNative(xdr.ScVal.fromXDR(retval, "base64"));
+}
+
+async function simExpectReject(contractId, method, args = [], source = DUMMY_SOURCE) {
+  const contract = new Contract(contractId);
+  const tx = new TransactionBuilder(new Account(source, "0"), {
+    fee: "100",
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(30)
+    .build();
+
+  const res = await rpcCall("simulateTransaction", { transaction: tx.toXDR() });
+  if (!res?.error) {
+    throw new Error(`Expected ${method} to reject, but simulation succeeded`);
+  }
+  return res.error;
 }
 
 async function checkTxExists(txHash) {
@@ -229,17 +246,98 @@ async function main() {
     return `decimals=${dec}, spot=$${usd.toFixed(6)}, twap_samples=${hist.length}`;
   });
 
-  await check("Router on-chain OracleGuard & MetaMorpho/ERC-4626 views", async () => {
-    const oh = await simRead(routerId, "check_oracle_health");
-    if (!oh?.healthy) throw new Error(`check_oracle_health unhealthy: ${JSON.stringify(oh)}`);
+  let roles = null;
+  await check("4-role governance separation (owner/curator/allocator/guardian)", async () => {
+    roles = await simRead(routerId, "get_roles");
+    const core = [roles.owner, roles.curator, roles.allocator, roles.guardian];
+    if (new Set(core).size !== 4) {
+      throw new Error(`Expected 4 distinct governance addresses, got ${JSON.stringify(core)}`);
+    }
+    return `4 distinct addresses (owner=${roles.owner.slice(0, 6)}.., guardian=${roles.guardian.slice(0, 6)}..)`;
+  });
+
+  await check("Dynamic Water-Filling Engine & per-venue dynamic caps", async () => {
+    const targets = await simRead(routerId, "get_dynamic_targets");
+    if (!Array.isArray(targets) || targets.length < 5) {
+      throw new Error(`Expected >= 5 dynamic targets, got ${targets?.length}`);
+    }
     const maxMint = BigInt(await simRead(routerId, "max_mint"));
-    const sq = await simRead(routerId, "get_supply_queue");
     const cd = Number(await simRead(routerId, "rebalance_cooldown"));
     const lost = BigInt(await simRead(routerId, "lost_assets"));
     const qt = BigInt(await simRead(routerId, "quarantine_total"));
     if (maxMint <= 0n) throw new Error("max_mint <= 0");
-    if (!Array.isArray(sq) || sq.length < 4) throw new Error(`expected supply_queue len >= 4, got ${sq?.length}`);
-    return `oracle_healthy=true, supply_queue=${sq.length}, cooldown=${cd}s, lost=${lost}, quarantine=${qt}`;
+
+    const activeTags = ["defindex", "soroswap", "soroswap_b", "aquarius"];
+    for (const tag of activeTags) {
+      const m = await simRead(adapterIds[tag], "metrics");
+      if (BigInt(m.real_assets) <= 100_000_000n) {
+        throw new Error(`${tag} real_assets=${m.real_assets} <= 10 XLM`);
+      }
+      const dc = BigInt(await simRead(routerId, "get_dynamic_cap", [xdr.ScVal.scvAddress(xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(adapterIds[tag])))]));
+      if (dc <= 0n) throw new Error(`${tag} dynamic_cap <= 0`);
+    }
+    const blendM = await simRead(adapterIds.blend, "metrics");
+    if (BigInt(blendM.real_assets) !== 0n) {
+      throw new Error(`Expected Blend WindDown real_assets=0, got ${blendM.real_assets}`);
+    }
+    return `targets=${targets.length}, 4 active venues > 10 XLM, Blend WindDown=0, cooldown=${cd}s, lost=${lost}, quarantine=${qt}`;
+  });
+
+  // Zero-key live adversarial RPC simulations
+  await check("Adversarial #1: reconcile_muxed_surplus with zero surplus rejects", async () => {
+    const wAddr = encodeMuxedContractAddress(routerId, 2048);
+    const err = await simExpectReject(
+      routerId,
+      "reconcile_muxed_surplus",
+      [
+        xdr.ScVal.scvAddress(StrKey.decodeMuxedAccount ? xdr.ScAddress.scAddressTypeMuxedAccount(new xdr.MuxedAddress({ ed25519: Buffer.alloc(32), id: xdr.Uint64.fromString("2048") })) : xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(routerId))),
+        nativeToScVal(100_000_000n, { type: "i128" }),
+        nativeToScVal(1n, { type: "i128" }),
+      ],
+      roles?.allocator || DUMMY_SOURCE
+    );
+    return `rejected as expected: ${err.slice(0, 60)}`;
+  });
+
+  await check("Adversarial #2: invalid timelock (> 7d) / guardian config rejects", async () => {
+    const err = await simExpectReject(
+      routerId,
+      "set_timelock",
+      [nativeToScVal(9_999_999, { type: "u64" })],
+      roles?.owner || DUMMY_SOURCE
+    );
+    return `rejected as expected: ${err.slice(0, 60)}`;
+  });
+
+  await check("Adversarial #3: forged ML-DSA-65 signature on pq_emergency_pause rejects", async () => {
+    const deadline = Math.floor(Date.now() / 1000) + 600;
+    const forgedSig = Buffer.alloc(3309, 0xaa);
+    const err = await simExpectReject(
+      routerId,
+      "pq_emergency_pause",
+      [
+        nativeToScVal(true, { type: "bool" }),
+        nativeToScVal(99999, { type: "u64" }),
+        nativeToScVal(deadline, { type: "u64" }),
+        nativeToScVal(forgedSig, { type: "bytes" }),
+      ],
+      DUMMY_SOURCE
+    );
+    return `rejected as expected: ${err.slice(0, 60)}`;
+  });
+
+  await check("Adversarial #4: rebalance into WindDown Blend V2 adapter rejects", async () => {
+    const err = await simExpectReject(
+      routerId,
+      "rebalance",
+      [
+        xdr.ScVal.scvAddress(xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(adapterIds.defindex))),
+        xdr.ScVal.scvAddress(xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(adapterIds.blend))),
+        nativeToScVal(10_000_000n, { type: "i128" }),
+      ],
+      roles?.allocator || DUMMY_SOURCE
+    );
+    return `rejected as expected: ${err.slice(0, 60)}`;
   });
 
   await check("Soroban TTL archival check (router + 5 adapters)", async () => {

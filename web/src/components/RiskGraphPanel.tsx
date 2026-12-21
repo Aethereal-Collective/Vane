@@ -521,10 +521,10 @@ export function RiskGraphPanel({
           </div>
           <p className="font-mono text-xs text-[var(--muted)] break-all">
             {p30Status?.muxedAddress ||
-              "WDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGAAAAAAAAAAECLRCC"}
+              "WCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNCAAAAAAAAAAECKT2U"}
           </p>
           <a
-            href="https://stellar.expert/explorer/testnet/tx/54c6b96762ea6b5ef19c62e6900013ceaa47de8fbe9b05f30962437fa1071e07"
+            href="https://stellar.expert/explorer/testnet/tx/e3774dd506dc894039c41d09dba8ddcbc907b62b59dc71d37e005bbd8626aba4"
             target="_blank"
             rel="noreferrer"
             className="inline-block font-mono text-xs text-[var(--accent)] hover:underline"
@@ -549,7 +549,7 @@ export function RiskGraphPanel({
           </p>
           <div className="flex flex-wrap gap-4 font-mono text-xs">
             <a
-              href="https://stellar.expert/explorer/testnet/tx/49f0ece554fb4567b0aa627ddf082ea487361263be36d9631e2329b1f0306d79"
+              href="https://stellar.expert/explorer/testnet/tx/2a729c1e113ab3808442479d23b953cc117b0a635a0bd42b85b689d4c5a05aae"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
@@ -557,7 +557,7 @@ export function RiskGraphPanel({
               PQ Pause TX
             </a>
             <a
-              href="https://stellar.expert/explorer/testnet/tx/3913426ca1f4b1d60ff9667a83fc4b5439db9b76b727d1adc3231e9883620d60"
+              href="https://stellar.expert/explorer/testnet/tx/dbe881d906be397beba2bf36ded03595a467a5b12dbf9cb2164b903516cc06b7"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
@@ -565,7 +565,7 @@ export function RiskGraphPanel({
               PQ Unpause TX
             </a>
             <a
-              href="https://stellar.expert/explorer/testnet/tx/3a87c9606265d2d9ab4a7961de1b6ccd535d2be2ad3590d8c1aeca0ec8b2be2a"
+              href="https://stellar.expert/explorer/testnet/tx/7e86aacf5a676b9b9e3dd2c8c37c93f70b95474f3a44e38c324076447cfa8f27"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
