@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isReflectorUsdcHealthy } from "./keeper";
 import {
   effectiveCapStroops,
   planWaterFillRebalances,
@@ -80,5 +81,13 @@ describe("Vane Keeper Water-Filling Planner", () => {
       makeVenue("B", { realAssets: 0n }),
     ]);
     expect(impairedMoves).toHaveLength(0);
+  });
+
+  it("enforces Reflector USDC peg bounds and staleness window", () => {
+    expect(isReflectorUsdcHealthy(1.0, 120)).toBe(true);
+    expect(isReflectorUsdcHealthy(0.986, 1799)).toBe(true);
+    expect(isReflectorUsdcHealthy(0.97, 60)).toBe(false);
+    expect(isReflectorUsdcHealthy(1.02, 60)).toBe(false);
+    expect(isReflectorUsdcHealthy(1.0, 2500)).toBe(false);
   });
 });

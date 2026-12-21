@@ -228,3 +228,50 @@ fn test_defindex_reward_sweep_metrics_and_admin_transfer() {
     adapter.propose_admin(&new_admin);
     adapter.accept_admin();
 }
+
+#[test]
+fn test_defindex_slippage_guard_bounds_and_unwind() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let router = Address::generate(&env);
+    let asset = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let token_admin = StellarAssetClient::new(&env, &asset);
+    let vault_id = env.register(MockDeFindexVault, ());
+    MockDeFindexVaultClient::new(&env, &vault_id).init(&asset);
+
+    let adapter_id = env.register(
+        VaneDefindexAdapter,
+        (
+            admin.clone(),
+            router.clone(),
+            asset.clone(),
+            vault_id.clone(),
+            String::from_str(&env, "DeFindex USDC"),
+            Symbol::new(&env, "defindex"),
+            1u32,
+            580u32,
+            4500u32,
+            2200u32,
+        ),
+    );
+    let adapter = VaneDefindexAdapterClient::new(&env, &adapter_id);
+
+    assert_eq!(adapter.max_slippage_bps(), 150u32);
+    adapter.set_max_slippage_bps(&100u32);
+    assert_eq!(adapter.max_slippage_bps(), 100u32);
+    assert_eq!(
+        adapter.try_set_max_slippage_bps(&0u32),
+        Err(Ok(DefindexAdapterError::InvalidConfig))
+    );
+    assert_eq!(
+        adapter.try_set_max_slippage_bps(&501u32),
+        Err(Ok(DefindexAdapterError::InvalidConfig))
+    );
+
+    token_admin.mint(&router, &200_0000000);
+    assert_eq!(adapter.deposit(&200_0000000), 200_0000000);
+    assert_eq!(adapter.withdraw(&50_0000000), 50_0000000);
+    assert_eq!(adapter.emergency_unwind(), 150_0000000);
+}

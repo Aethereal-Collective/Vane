@@ -22,6 +22,8 @@ describe("Vane Hosted MCP Server", () => {
       "get_vault_history",
       "preview_deposit",
       "get_protocol30_status",
+      "build_deposit_xdr",
+      "build_withdraw_xdr",
     ]);
   });
 
@@ -47,7 +49,7 @@ describe("Vane Hosted MCP Server", () => {
       id: 3,
       method: "tools/list",
     });
-    expect((listRes.result as { tools: typeof MCP_TOOLS }).tools).toHaveLength(5);
+    expect((listRes.result as { tools: typeof MCP_TOOLS }).tools).toHaveLength(7);
   });
 
   it("returns JSON-RPC -32601 for unknown methods and -32602 for unknown tools", async () => {
@@ -67,7 +69,7 @@ describe("Vane Hosted MCP Server", () => {
     expect(badTool.error?.code).toBe(-32602);
   });
 
-  it("validates preview_deposit amountUsdc strictly", async () => {
+  it("validates preview_deposit and unsigned XDR builder inputs strictly", async () => {
     const res = await handleMcpRpcRequest({
       jsonrpc: "2.0",
       id: 6,
@@ -75,5 +77,30 @@ describe("Vane Hosted MCP Server", () => {
       params: { name: "preview_deposit", arguments: { amountUsdc: -50 } },
     });
     expect((res.result as { isError: boolean }).isError).toBe(true);
+
+    const badAddr = await handleMcpRpcRequest({
+      jsonrpc: "2.0",
+      id: 7,
+      method: "tools/call",
+      params: {
+        name: "build_deposit_xdr",
+        arguments: { userAddress: "NOT_A_STELLAR_KEY", amountUsdc: 100 },
+      },
+    });
+    expect((badAddr.result as { isError: boolean }).isError).toBe(true);
+
+    const badWithdraw = await handleMcpRpcRequest({
+      jsonrpc: "2.0",
+      id: 8,
+      method: "tools/call",
+      params: {
+        name: "build_withdraw_xdr",
+        arguments: {
+          userAddress: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+          shares: 0,
+        },
+      },
+    });
+    expect((badWithdraw.result as { isError: boolean }).isError).toBe(true);
   });
 });

@@ -220,6 +220,11 @@ pub enum DataKey {
     MuxedOwner(u64),
     QuarantinedDeposit(u64),
     QuarantineTotal,
+    PendingGuardian,
+    PendingGuardianExecutableAt,
+    SupplyQueue,
+    LostAssets,
+    RebalanceCooldownSecs,
 }
 
 #[contracterror]
@@ -264,6 +269,8 @@ pub enum RouterError {
     OracleDivergence = 36,
     NoSurplusAvailable = 37,
     QuarantineNotFound = 38,
+    NoPendingGuardian = 39,
+    CooldownActive = 40,
 }
 
 #[contractevent]
@@ -603,6 +610,34 @@ pub struct QuarantineClaimed {
     #[topic]
     pub recipient: Address,
     pub amount: i128,
+}
+
+#[contractevent]
+pub struct GuardianSubmitted {
+    #[topic]
+    pub new_guardian: Address,
+    pub executable_at: u64,
+}
+
+#[contractevent]
+pub struct GuardianAccepted {
+    #[topic]
+    pub previous_guardian: Address,
+    #[topic]
+    pub new_guardian: Address,
+}
+
+#[contractevent]
+pub struct GuardianRevoked {
+    #[topic]
+    pub guardian: Address,
+}
+
+#[contractevent]
+pub struct SupplyQueueUpdated {
+    #[topic]
+    pub curator: Address,
+    pub length: u32,
 }
 
 #[contractevent]
@@ -1510,6 +1545,12 @@ impl VaneRouter {
         // Compute remaining capacity and risk-adjusted score purely in-memory (0 extra metrics() calls)
         let mut candidates: [(u32, i128, i128); 12] = [(0, 0, -1); 12];
         let mut cand_len: usize = 0;
+        let supply_queue: Vec<Address> = env
+            .storage()
+            .instance()
+            .get(&DataKey::SupplyQueue)
+            .unwrap_or_else(|| Vec::new(env));
+        let sq_len = supply_queue.len();
         for pos in 0..cached_len {
             let (idx, real_assets, apy_bps, util_bps) = cached[pos];
             let cfg = list.get(idx).unwrap();
@@ -1549,7 +1590,15 @@ impl VaneRouter {
             if cap <= 0 {
                 continue;
             }
-            let score = Self::risk_adjusted_score(apy_bps, cfg.risk_tier);
+            let mut score = Self::risk_adjusted_score(apy_bps, cfg.risk_tier);
+            if sq_len > 0 {
+                for r in 0..sq_len {
+                    if supply_queue.get(r).unwrap() == cfg.adapter {
+                        score = ((sq_len - r) as i128) * 1_000_000_000i128 + score;
+                        break;
+                    }
+                }
+            }
             candidates[cand_len] = (idx, cap, score);
             cand_len += 1;
         }
@@ -1885,16 +1934,103 @@ impl VaneRouter {
         Self::bump_instance(&env);
     }
 
-    /// Owner updates non-owner role assignments (owner handoff requires 2-step propose_owner -> accept_owner).
+    /// Owner updates non-owner/non-guardian role assignments (owner uses propose_owner/accept_owner; guardian uses timelocked submit_guardian/accept_guardian).
     pub fn set_roles(env: Env, new_roles: Roles) -> Result<(), RouterError> {
         let roles = Self::roles(&env)?;
         roles.owner.require_auth();
-        if new_roles.owner != roles.owner {
+        if new_roles.owner != roles.owner || new_roles.guardian != roles.guardian {
             return Err(RouterError::InvalidConfig);
         }
         env.storage().instance().set(&DataKey::Roles, &new_roles);
         Self::bump_instance(&env);
         Ok(())
+    }
+
+    pub fn submit_guardian(env: Env, new_guardian: Address) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.owner.require_auth();
+        let tl = Self::timelock_seconds(env.clone());
+        let exec_at = env
+            .ledger()
+            .timestamp()
+            .checked_add(tl)
+            .ok_or(RouterError::Overflow)?;
+        env.storage()
+            .instance()
+            .set(&DataKey::PendingGuardian, &new_guardian);
+        env.storage()
+            .instance()
+            .set(&DataKey::PendingGuardianExecutableAt, &exec_at);
+        Self::bump_instance(&env);
+        GuardianSubmitted {
+            new_guardian,
+            executable_at: exec_at,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn accept_guardian(env: Env) -> Result<(), RouterError> {
+        let roles_cur = Self::roles(&env)?;
+        roles_cur.owner.require_auth();
+        let pending: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingGuardian)
+            .ok_or(RouterError::NoPendingGuardian)?;
+        let exec_at: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingGuardianExecutableAt)
+            .ok_or(RouterError::NoPendingGuardian)?;
+        if env.ledger().timestamp() < exec_at {
+            return Err(RouterError::TimelockNotElapsed);
+        }
+        let mut roles = roles_cur;
+        let prev = roles.guardian.clone();
+        roles.guardian = pending.clone();
+        env.storage().instance().set(&DataKey::Roles, &roles);
+        env.storage().instance().remove(&DataKey::PendingGuardian);
+        env.storage()
+            .instance()
+            .remove(&DataKey::PendingGuardianExecutableAt);
+        Self::bump_instance(&env);
+        GuardianAccepted {
+            previous_guardian: prev,
+            new_guardian: pending,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn revoke_pending_guardian(env: Env) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.guardian.require_auth();
+        if !env.storage().instance().has(&DataKey::PendingGuardian) {
+            return Err(RouterError::NoPendingGuardian);
+        }
+        env.storage().instance().remove(&DataKey::PendingGuardian);
+        env.storage()
+            .instance()
+            .remove(&DataKey::PendingGuardianExecutableAt);
+        Self::bump_instance(&env);
+        GuardianRevoked {
+            guardian: roles.guardian,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn pending_guardian(env: Env) -> Option<(Address, u64)> {
+        let g: Option<Address> = env.storage().instance().get(&DataKey::PendingGuardian);
+        let at: Option<u64> = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingGuardianExecutableAt);
+        match (g, at) {
+            (Some(addr), Some(ts)) => Some((addr, ts)),
+            _ => None,
+        }
     }
 
     /// Step 1 of 2-step ownership transfer: current owner proposes a new owner.
@@ -2637,6 +2773,21 @@ impl VaneRouter {
         }
 
         Self::run_nonreentrant(&env, || {
+            let cooldown: u64 = env
+                .storage()
+                .instance()
+                .get(&DataKey::RebalanceCooldownSecs)
+                .unwrap_or(0);
+            if cooldown > 0 {
+                let last_ts: u64 = env
+                    .storage()
+                    .instance()
+                    .get(&DataKey::LastRebalanceTs)
+                    .unwrap_or(0);
+                if last_ts > 0 && env.ledger().timestamp() < last_ts.saturating_add(cooldown) {
+                    return Err(RouterError::CooldownActive);
+                }
+            }
             Self::assert_oracle_healthy(&env)?;
             let (_, _, _, total_assets_before, _, _) = Self::internal_harvest(&env)?;
 
@@ -2831,11 +2982,22 @@ impl VaneRouter {
 
             let bal_before = Self::raw_token_balance(&env)?;
             let client = YieldAdapterClient::new(&env, &adapter);
+            let pre_principal = client.metrics().principal;
             let _recovered = client.emergency_unwind();
             let bal_after = Self::raw_token_balance(&env)?;
             let actual_received = bal_after
                 .checked_sub(bal_before)
                 .ok_or(RouterError::Overflow)?;
+            if pre_principal > actual_received {
+                let bad_debt = pre_principal - actual_received;
+                let prev_lost: i128 = env
+                    .storage()
+                    .instance()
+                    .get(&DataKey::LostAssets)
+                    .unwrap_or(0);
+                let next_lost = prev_lost.checked_add(bad_debt).ok_or(RouterError::Overflow)?;
+                env.storage().instance().set(&DataKey::LostAssets, &next_lost);
+            }
             Self::add_tracked_idle(&env, actual_received)?;
             let ta = Self::compute_total_assets(&env)?;
             Self::set_last_accounted(&env, ta);
@@ -2876,7 +3038,22 @@ impl VaneRouter {
         env.storage()
             .instance()
             .remove(&DataKey::PendingCap(adapter.clone()));
+        let prev_accounted: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::LastAccountedTotalAssets)
+            .unwrap_or(0);
         let ta = Self::compute_total_assets(env)?;
+        if prev_accounted > ta {
+            let shortfall = prev_accounted - ta;
+            let prev_lost: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::LostAssets)
+                .unwrap_or(0);
+            let next_lost = prev_lost.checked_add(shortfall).ok_or(RouterError::Overflow)?;
+            env.storage().instance().set(&DataKey::LostAssets, &next_lost);
+        }
         Self::set_last_accounted(env, ta);
         Self::bump_instance(env);
 
@@ -4497,6 +4674,108 @@ impl VaneRouter {
         })
     }
 
+    pub fn max_mint(env: Env) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
+        if Self::is_paused(&env) {
+            return Ok(0);
+        }
+        let lim = Self::deposit_limit_val(&env);
+        if lim == 0 {
+            return Ok(i128::MAX);
+        }
+        let ta = Self::compute_total_assets(&env)?;
+        if lim <= ta {
+            return Ok(0);
+        }
+        let eff_ta = Self::effective_total_assets(&env)?;
+        let ts = Self::total_shares(env);
+        Self::convert_to_shares(lim - ta, eff_ta, ts)
+    }
+
+    pub fn max_redeem(env: Env, user: Address) -> Result<i128, RouterError> {
+        Self::require_not_reentrant(&env)?;
+        let shares = Self::get_shares(&env, &user);
+        if shares <= 0 {
+            return Ok(0);
+        }
+        let eff_ta = Self::effective_total_assets(&env)?;
+        let ts = Self::total_shares(env.clone());
+        let liquid = Self::compute_total_assets(&env)?;
+        let liquid_shares = Self::convert_to_shares(liquid, eff_ta, ts)?;
+        Ok(if shares < liquid_shares {
+            shares
+        } else {
+            liquid_shares
+        })
+    }
+
+    pub fn set_supply_queue(env: Env, queue: Vec<Address>) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.curator.require_auth();
+        let list = Self::adapters(&env);
+        for i in 0..queue.len() {
+            let addr = queue.get(i).unwrap();
+            let mut found = false;
+            for j in 0..list.len() {
+                if list.get(j).unwrap().adapter == addr {
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                return Err(RouterError::AdapterNotFound);
+            }
+            for k in (i + 1)..queue.len() {
+                if queue.get(k).unwrap() == addr {
+                    return Err(RouterError::InvalidConfig);
+                }
+            }
+        }
+        let length = queue.len();
+        env.storage().instance().set(&DataKey::SupplyQueue, &queue);
+        Self::bump_instance(&env);
+        SupplyQueueUpdated {
+            curator: roles.curator,
+            length,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn get_supply_queue(env: Env) -> Vec<Address> {
+        env.storage()
+            .instance()
+            .get(&DataKey::SupplyQueue)
+            .unwrap_or_else(|| Vec::new(&env))
+    }
+
+    pub fn lost_assets(env: Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::LostAssets)
+            .unwrap_or(0)
+    }
+
+    pub fn set_rebalance_cooldown(env: Env, cooldown_secs: u64) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.curator.require_auth();
+        if cooldown_secs > 86_400 {
+            return Err(RouterError::InvalidConfig);
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::RebalanceCooldownSecs, &cooldown_secs);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
+    pub fn rebalance_cooldown(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::RebalanceCooldownSecs)
+            .unwrap_or(0)
+    }
+
     pub fn set_group_cap(
         env: Env,
         group: Symbol,
@@ -4665,6 +4944,7 @@ impl VaneRouter {
             wasm_hash: pending.wasm_hash.clone(),
         }
         .publish(&env);
+        #[allow(deprecated)]
         env.deployer()
             .update_current_contract_wasm(pending.wasm_hash);
         Ok(())

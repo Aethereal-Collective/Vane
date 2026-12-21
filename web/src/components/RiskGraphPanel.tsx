@@ -60,6 +60,14 @@ export function RiskGraphPanel({
       keeperHeartbeatActive: boolean;
     };
     alerts: Array<{ severity: "critical" | "warning" | "info"; title: string; detail: string }>;
+    pegGuard?: {
+      priceUsd: number;
+      twapUsd: number;
+      updatedAt: number;
+      ageSecs: number;
+      healthy: boolean;
+      reason?: string;
+    } | null;
   } | null>(null);
 
   useEffect(() => {
@@ -618,7 +626,23 @@ export function RiskGraphPanel({
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
+                  <div className="text-[var(--muted)]">USDC peg guard</div>
+                  <div
+                    className={`mt-1 font-mono font-semibold ${
+                      alertReport.pegGuard && !alertReport.pegGuard.healthy
+                        ? "text-[var(--danger)]"
+                        : "text-[var(--fg)]"
+                    }`}
+                  >
+                    {alertReport.pegGuard
+                      ? `$${alertReport.pegGuard.priceUsd.toFixed(4)} (${
+                          alertReport.pegGuard.healthy ? "Healthy" : "Depeg alert"
+                        })`
+                      : "Oracle checking"}
+                  </div>
+                </div>
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
                   <div className="text-[var(--muted)]">24-hour exit window</div>
                   <div className="mt-1 font-mono font-semibold text-[var(--fg)]">

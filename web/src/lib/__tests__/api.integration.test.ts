@@ -211,5 +211,30 @@ describe("Vane Live x402 & Horizon Verification Handlers", () => {
     expect(report.mainnetReadiness.externalAuditCompleted).toBe(false);
     expect(report.alerts[0].severity).toBe("warning");
     expect(report.alerts[0].title).toContain("Blend FixedV2 Pool");
+
+    const depegReport = buildSafetyAlertsReport({
+      routerId: "CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G",
+      latestLedger: 6347000,
+      paused: false,
+      lastRebalanceTs: 1797750000,
+      isolatedVenues: [],
+      pendingTimelocks: [],
+      pegGuard: {
+        priceUsd: 0.96,
+        twapUsd: 0.99,
+        updatedAt: 1797750000,
+        ageSecs: 60,
+        healthy: false,
+        reason: "USDC spot $0.9600 breached $0.985-$1.015 peg band.",
+      },
+      roles: {
+        owner: "G1",
+        curator: "G2",
+        allocator: "G3",
+        guardian: "G4",
+      },
+    });
+    expect(depegReport.alerts[0].severity).toBe("critical");
+    expect(depegReport.alerts[0].title).toContain("USDC peg guard");
   });
 });

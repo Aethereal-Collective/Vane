@@ -3042,3 +3042,83 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn test_timelocked_guardian_handoff_and_revoke() {
+    let h = setup();
+    let new_guardian = Address::generate(&h.env);
+    h.router.set_timelock(&86_400u64);
+
+    // Direct set_roles cannot replace guardian
+    let mut bad_roles = h.roles.clone();
+    bad_roles.guardian = new_guardian.clone();
+    assert_eq!(
+        h.router.try_set_roles(&bad_roles),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    // Submit guardian with 24h timelock
+    h.router.submit_guardian(&new_guardian);
+    assert!(h.router.pending_guardian().is_some());
+    assert_eq!(
+        h.router.try_accept_guardian(),
+        Err(Ok(RouterError::TimelockNotElapsed))
+    );
+
+    // Current guardian can revoke hostile replacement
+    h.router.revoke_pending_guardian();
+    assert_eq!(h.router.pending_guardian(), None);
+
+    // Re-submit and accept after timelock
+    h.router.submit_guardian(&new_guardian);
+    let now = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| li.timestamp = now + 86_400);
+    h.router.accept_guardian();
+    assert_eq!(h.router.get_roles().guardian, new_guardian);
+    assert_eq!(h.router.pending_guardian(), None);
+}
+
+#[test]
+fn test_erc4626_max_mint_max_redeem_supply_queue_lost_assets_and_cooldown() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &1_000_0000000);
+
+    // Set deposit limit 500 USDC -> max_mint reflects remaining capacity
+    h.router.set_deposit_limit(&500_0000000);
+    assert_eq!(h.router.max_mint(), 500_0000000);
+
+    // Set supply queue prioritizing DeFindex first over Blend
+    let q = soroban_sdk::vec![&h.env, h.defindex_id.clone(), h.blend_id.clone()];
+    h.router.set_supply_queue(&q);
+    assert_eq!(h.router.get_supply_queue().len(), 2);
+
+    let shares = h.router.deposit(&user, &300_0000000);
+    assert_eq!(h.router.max_mint(), 200_0000000);
+    assert_eq!(h.router.max_redeem(&user), shares);
+    // DeFindex got filled up to its 40% cap (120 USDC) first because of SupplyQueue!
+    assert_eq!(h.defindex.real_assets(), 120_0000000);
+
+    // Paused -> max_mint == 0
+    h.router.emergency_pause(&true);
+    assert_eq!(h.router.max_mint(), 0);
+    h.router.emergency_pause(&false);
+
+    // Rebalance cooldown blocks back-to-back rebalances
+    h.router.set_rebalance_cooldown(&3_600u64);
+    assert_eq!(h.router.rebalance_cooldown(), 3_600u64);
+    let t0 = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| li.timestamp = t0 + 3_601);
+    h.router.rebalance(&h.defindex_id, &h.spectra_id, &10_0000000);
+    assert_eq!(
+        h.router.try_rebalance(&h.defindex_id, &h.spectra_id, &10_0000000),
+        Err(Ok(RouterError::CooldownActive))
+    );
+    h.env.ledger().with_mut(|li| li.timestamp = t0 + 7_202);
+    h.router.rebalance(&h.defindex_id, &h.spectra_id, &10_0000000);
+
+    // Force-impairing an adapter with active assets records cumulative lost_assets
+    assert_eq!(h.router.lost_assets(), 0);
+    h.router.force_mark_impaired(&h.spectra_id);
+    assert!(h.router.lost_assets() > 0);
+}

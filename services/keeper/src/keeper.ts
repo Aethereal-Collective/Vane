@@ -21,10 +21,17 @@ export interface KeeperEnv extends AlertConfig {
   STELLAR_RPC_URL: string;
   STELLAR_NETWORK_PASSPHRASE: string;
   VANE_ROUTER_ID: string;
+  REFLECTOR_ORACLE_ID?: string;
   ALLOCATOR_SECRET?: string;
   DRY_RUN?: string;
   MIN_REBALANCE_USD?: string;
   MAX_ANCHOR_WARN_BPS?: string;
+}
+
+const DEFAULT_REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
+
+export function isReflectorUsdcHealthy(priceUsd: number, ageSecs: number): boolean {
+  return priceUsd >= 0.985 && priceUsd <= 1.015 && ageSecs <= 1800;
 }
 
 export interface KeeperCycleResult {
@@ -153,6 +160,43 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     alertsSent++;
   }
 
+  const oracleId = env.REFLECTOR_ORACLE_ID || DEFAULT_REFLECTOR_ORACLE_ID;
+  let pegHealthy = true;
+  try {
+    const usdcAsset = xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol("Other"),
+      xdr.ScVal.scvSymbol("USDC"),
+    ]);
+    const [dec, spot] = await Promise.all([
+      simulateRead<number>(server, passphrase, oracleId, "decimals"),
+      simulateRead<{ price: bigint | number; timestamp: bigint | number } | null>(
+        server,
+        passphrase,
+        oracleId,
+        "lastprice",
+        [usdcAsset]
+      ),
+    ]);
+    if (spot && spot.price != null) {
+      const priceUsd = Number(spot.price) / 10 ** Number(dec || 14);
+      const ageSecs = Math.max(0, Math.floor(Date.now() / 1000) - Number(spot.timestamp || 0));
+      if (!isReflectorUsdcHealthy(priceUsd, ageSecs)) {
+        pegHealthy = false;
+        await dispatchAlert(
+          {
+            severity: "CRITICAL",
+            title: "USDC Peg Guard Triggered",
+            details: `Reflector USDC=$${priceUsd.toFixed(4)} (age ${ageSecs}s). Rebalance halted.`,
+          },
+          env
+        );
+        alertsSent++;
+      }
+    }
+  } catch {
+    // Non-fatal if oracle RPC temporarily unreachable
+  }
+
   const rawAdapters = await simulateRead<Array<Record<string, unknown>>>(
     server,
     passphrase,
@@ -189,7 +233,7 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
   let harvestedTx: string | undefined;
   let routeIdleTx: string | undefined;
 
-  if (!dryRun && env.ALLOCATOR_SECRET && !vault.paused) {
+  if (!dryRun && env.ALLOCATOR_SECRET && !vault.paused && pegHealthy) {
     const signer = Keypair.fromSecret(env.ALLOCATOR_SECRET);
 
     if (anchorHealthy) {

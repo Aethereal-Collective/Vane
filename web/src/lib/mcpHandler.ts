@@ -1,9 +1,12 @@
 import {
   Account,
+  Address,
   Contract,
   Networks,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
+  rpc as SorobanRpc,
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -81,6 +84,58 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "build_deposit_xdr",
+    description:
+      "Build and simulate an unsigned Soroban transaction XDR for depositing USDC into the Vane vault (supports optional CAP-84 muxedId).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        userAddress: {
+          type: "string",
+          description: "Depositor Stellar G... public key.",
+        },
+        amountUsdc: {
+          type: "number",
+          description: "Positive USDC amount to deposit.",
+        },
+        minSharesOut: {
+          type: "number",
+          description: "Optional minimum vUSDC shares out (slippage protection).",
+        },
+        muxedId: {
+          type: "number",
+          description: "Optional CAP-84 muxed sub-account ID (u64).",
+        },
+      },
+      required: ["userAddress", "amountUsdc"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "build_withdraw_xdr",
+    description:
+      "Build and simulate an unsigned Soroban transaction XDR for withdrawing USDC from the Vane vault by burning vUSDC shares.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        userAddress: {
+          type: "string",
+          description: "Withdrawer Stellar G... public key.",
+        },
+        shares: {
+          type: "number",
+          description: "Positive vUSDC share amount to burn.",
+        },
+        minAssetsOut: {
+          type: "number",
+          description: "Optional minimum USDC assets out (slippage protection).",
+        },
+      },
+      required: ["userAddress", "shares"],
       additionalProperties: false,
     },
   },
@@ -242,7 +297,7 @@ export async function handleMcpRpcRequest(
         exchangeRate: sharesOut > 0 ? amountUsdc / sharesOut : 1,
         activeAdapters:
           exposure.status === 200
-            ? (exposure.body as { adapters?: unknown[] }).adapters?.length ?? 0
+            ? (exposure.body as { exposures?: unknown[] }).exposures?.length ?? 0
             : null,
       };
     } else if (toolName === "get_protocol30_status") {
@@ -275,6 +330,123 @@ export async function handleMcpRpcRequest(
           usdcPriceUsd: Number(oracleUsdc.price) / 10 ** Number(oracleDec),
           timestamp: Number(oracleUsdc.timestamp),
         },
+      };
+    } else if (toolName === "build_deposit_xdr") {
+      const userAddress = String(args.userAddress || "").trim();
+      const amountUsdc = Number(args.amountUsdc);
+      const minSharesOut = args.minSharesOut != null ? Number(args.minSharesOut) : 0;
+      if (!StrKey.isValidEd25519PublicKey(userAddress)) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "userAddress must be a valid Stellar G... public key." }],
+          },
+        };
+      }
+      if (!Number.isFinite(amountUsdc) || amountUsdc <= 0 || amountUsdc > 1_000_000_000) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "amountUsdc must be a positive number." }],
+          },
+        };
+      }
+      const stroops = BigInt(Math.round(amountUsdc * STROOPS));
+      const minSharesStroops = BigInt(Math.max(0, Math.round(minSharesOut * STROOPS)));
+      const server = new SorobanRpc.Server(rpcUrl);
+      const account = await server.getAccount(userAddress);
+      const contract = new Contract(routerId);
+      const userSc = new Address(userAddress).toScVal();
+      const hasMuxed = args.muxedId != null && Number.isFinite(Number(args.muxedId));
+      const method = hasMuxed ? "deposit_muxed" : "deposit";
+      const opArgs = hasMuxed
+        ? [
+            userSc,
+            xdr.ScVal.scvAddress(
+              xdr.ScAddress.scAddressTypeMuxedAccount(
+                new xdr.MuxedAccountMed25519({
+                  id: xdr.Uint64.fromString(String(Math.trunc(Number(args.muxedId)))),
+                  ed25519: StrKey.decodeContract(routerId),
+                })
+              )
+            ),
+            nativeToScVal(stroops, { type: "i128" }),
+            nativeToScVal(minSharesStroops, { type: "i128" }),
+          ]
+        : [userSc, nativeToScVal(stroops, { type: "i128" })];
+
+      const built = new TransactionBuilder(account, {
+        fee: "100000",
+        networkPassphrase: Networks.TESTNET,
+      })
+        .addOperation(contract.call(method, ...opArgs))
+        .setTimeout(180)
+        .build();
+      const prepared = await server.prepareTransaction(built);
+      payload = {
+        networkPassphrase: Networks.TESTNET,
+        routerId,
+        method,
+        amountUsdc,
+        unsignedXdr: prepared.toXDR(),
+      };
+    } else if (toolName === "build_withdraw_xdr") {
+      const userAddress = String(args.userAddress || "").trim();
+      const shares = Number(args.shares);
+      const minAssetsOut = args.minAssetsOut != null ? Number(args.minAssetsOut) : 0;
+      if (!StrKey.isValidEd25519PublicKey(userAddress)) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "userAddress must be a valid Stellar G... public key." }],
+          },
+        };
+      }
+      if (!Number.isFinite(shares) || shares <= 0 || shares > 1_000_000_000) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "shares must be a positive number." }],
+          },
+        };
+      }
+      const shareStroops = BigInt(Math.round(shares * STROOPS));
+      const minAssetsStroops = BigInt(Math.max(0, Math.round(minAssetsOut * STROOPS)));
+      const server = new SorobanRpc.Server(rpcUrl);
+      const account = await server.getAccount(userAddress);
+      const contract = new Contract(routerId);
+      const method = minAssetsStroops > 0n ? "withdraw_min" : "withdraw";
+      const opArgs =
+        minAssetsStroops > 0n
+          ? [
+              new Address(userAddress).toScVal(),
+              nativeToScVal(shareStroops, { type: "i128" }),
+              nativeToScVal(minAssetsStroops, { type: "i128" }),
+            ]
+          : [new Address(userAddress).toScVal(), nativeToScVal(shareStroops, { type: "i128" })];
+
+      const built = new TransactionBuilder(account, {
+        fee: "100000",
+        networkPassphrase: Networks.TESTNET,
+      })
+        .addOperation(contract.call(method, ...opArgs))
+        .setTimeout(180)
+        .build();
+      const prepared = await server.prepareTransaction(built);
+      payload = {
+        networkPassphrase: Networks.TESTNET,
+        routerId,
+        method,
+        shares,
+        unsignedXdr: prepared.toXDR(),
       };
     } else {
       return {

@@ -18,6 +18,7 @@ const DEFAULT_TESTNET_USDC_ISSUER =
   "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
 const DEFAULT_HORIZON_URL = "https://horizon-testnet.stellar.org";
+const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const STROOPS = 10_000_000;
 
@@ -767,6 +768,15 @@ export interface SafetyAlertItem {
   detail: string;
 }
 
+export interface PegGuardStatus {
+  priceUsd: number;
+  twapUsd: number;
+  updatedAt: number;
+  ageSecs: number;
+  healthy: boolean;
+  reason?: string;
+}
+
 export interface LiveSafetyAlertReport {
   routerId: string;
   network: string;
@@ -776,6 +786,7 @@ export interface LiveSafetyAlertReport {
   lastRebalanceTs: number;
   isolatedVenues: string[];
   pendingTimelocks: Array<{ type: "upgrade" | "cap"; label: string; executableAt: number }>;
+  pegGuard: PegGuardStatus | null;
   roleSeparation: {
     distinctRoleCount: number;
     allRolesSeparated: boolean;
@@ -799,6 +810,7 @@ export function buildSafetyAlertsReport(input: {
   lastRebalanceTs: number;
   isolatedVenues: string[];
   pendingTimelocks: Array<{ type: "upgrade" | "cap"; label: string; executableAt: number }>;
+  pegGuard?: PegGuardStatus | null;
   roles: { owner: string; curator: string; allocator: string; guardian: string };
 }): LiveSafetyAlertReport {
   const alerts: SafetyAlertItem[] = [];
@@ -807,6 +819,15 @@ export function buildSafetyAlertsReport(input: {
       severity: "critical",
       title: "Vault deposits paused",
       detail: "Safety circuit breaker is active. Withdrawals remain open.",
+    });
+  }
+  if (input.pegGuard && !input.pegGuard.healthy) {
+    alerts.push({
+      severity: "critical",
+      title: "USDC peg guard triggered",
+      detail:
+        input.pegGuard.reason ||
+        `USDC oracle price $${input.pegGuard.priceUsd.toFixed(4)} outside safe $0.985-$1.015 bounds.`,
     });
   }
   for (const name of input.isolatedVenues) {
@@ -850,6 +871,7 @@ export function buildSafetyAlertsReport(input: {
     lastRebalanceTs: input.lastRebalanceTs,
     isolatedVenues: input.isolatedVenues,
     pendingTimelocks: input.pendingTimelocks,
+    pegGuard: input.pegGuard ?? null,
     roleSeparation: {
       distinctRoleCount,
       allRolesSeparated,
@@ -890,8 +912,59 @@ export async function fetchLiveSafetyAlerts(
     const pendingUpgrade = await simulateSorobanRead<{ executable_at?: number | bigint } | null>(
       rpcUrl,
       routerId,
-      "get_pending_upgrade"
+      "pending_upgrade"
     ).catch(() => null);
+
+    let pegGuard: PegGuardStatus | null = null;
+    try {
+      const usdcAsset = xdr.ScVal.scvVec([
+        xdr.ScVal.scvSymbol("Other"),
+        xdr.ScVal.scvSymbol("USDC"),
+      ]);
+      const [dec, spot, hist] = await Promise.all([
+        simulateSorobanRead<number>(rpcUrl, REFLECTOR_ORACLE_ID, "decimals"),
+        simulateSorobanRead<{ price: bigint | number; timestamp: bigint | number } | null>(
+          rpcUrl,
+          REFLECTOR_ORACLE_ID,
+          "lastprice",
+          [usdcAsset]
+        ),
+        simulateSorobanRead<Array<{ price: bigint | number; timestamp: bigint | number }> | null>(
+          rpcUrl,
+          REFLECTOR_ORACLE_ID,
+          "prices",
+          [usdcAsset, xdr.ScVal.scvU32(5)]
+        ).catch(() => null),
+      ]);
+      if (spot && spot.price != null) {
+        const scale = 10 ** Number(dec || 14);
+        const priceUsd = Number(spot.price) / scale;
+        const updatedAt = Number(spot.timestamp || 0);
+        const nowSec = Math.floor(Date.now() / 1000);
+        const ageSecs = updatedAt > 0 ? Math.max(0, nowSec - updatedAt) : 0;
+        const twapList = Array.isArray(hist) && hist.length > 0 ? hist : [spot];
+        const twapUsd =
+          twapList.reduce((acc, p) => acc + Number(p.price) / scale, 0) / twapList.length;
+        const inPeg = priceUsd >= 0.985 && priceUsd <= 1.015;
+        const fresh = ageSecs <= 1800;
+        const healthy = inPeg && fresh;
+        const reason = !inPeg
+          ? `USDC spot $${priceUsd.toFixed(4)} breached $0.985-$1.015 peg band.`
+          : !fresh
+            ? `Price feed stale (${Math.round(ageSecs / 60)}m old).`
+            : undefined;
+        pegGuard = {
+          priceUsd: Number(priceUsd.toFixed(6)),
+          twapUsd: Number(twapUsd.toFixed(6)),
+          updatedAt,
+          ageSecs,
+          healthy,
+          ...(reason ? { reason } : {}),
+        };
+      }
+    } catch {
+      pegGuard = null;
+    }
     if (pendingUpgrade && pendingUpgrade.executable_at != null) {
       pendingTimelocks.push({
         type: "upgrade",
@@ -937,6 +1010,7 @@ export async function fetchLiveSafetyAlerts(
       lastRebalanceTs: Number(rawState.last_rebalance_ts || 0),
       isolatedVenues,
       pendingTimelocks,
+      pegGuard,
       roles: {
         owner: String(rawRoles.owner || ""),
         curator: String(rawRoles.curator || ""),
