@@ -23,13 +23,13 @@ const HORIZON_URL = process.env.HORIZON_URL || "https://horizon-testnet.stellar.
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 
-const FALLBACK_ROUTER_ID = "CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G";
+const FALLBACK_ROUTER_ID = "CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R";
 const FALLBACK_ADAPTERS = {
-  blend: "CC7VOPJJ5UFIJZO34PGT2UDL4Z3L5XWSNTHA4RTRDCJMX4FHL5IBGBRD",
-  defindex: "CCQXODJW35XRKYABQN6GLDABVRIWEIKYOSFGNGRKF4KXG5A7ZHOQ7RIC",
-  soroswap: "CATOGEOB5CKMUTAXX6NWKVIMYZYFYMH32VSITDVCFYZBC2GQMT6WXVZN",
-  soroswap_b: "CAN4AWFHJGWVUIHGO2V3G6KOPCSQW42CL5GA5FYF3OX4HUXYLF4COQDS",
-  aquarius: "CA3XUBAKVTVHKSP2KLB3XRGTHR56OE3P77R5KKYR4ZBJY3FOJEMPIJQ3",
+  blend: "CCZHFGHKUVCKQWELTGH3ZYHSOUBVA647AUGASMY2CYCRFI6CX54XICVT",
+  defindex: "CC26I5BULJLLXMAHOK4N2J6RFJEUZLBUC642FHAZYWNL3TBBHOLQ474Q",
+  soroswap: "CBNZO4GPTILBVDF4AWKVLA5EVVYDBA3ZT6MSBNYLU6QXJRILYSCHHMHH",
+  soroswap_b: "CAL6RTWK7LSK7I2ZYD75PNZSB2JXFAFZWXRGYJZD5FPZ6S4FE3QCYS7M",
+  aquarius: "CACNL7JPKMKDIECSYQDAIDHJSNIAZT6SG3RWT6MSWT6IUNMVKBUVBUDT",
 };
 
 function loadWebEnv() {
@@ -229,10 +229,49 @@ async function main() {
     return `decimals=${dec}, spot=$${usd.toFixed(6)}, twap_samples=${hist.length}`;
   });
 
+  await check("Router on-chain OracleGuard & MetaMorpho/ERC-4626 views", async () => {
+    const oh = await simRead(routerId, "check_oracle_health");
+    if (!oh?.healthy) throw new Error(`check_oracle_health unhealthy: ${JSON.stringify(oh)}`);
+    const maxMint = BigInt(await simRead(routerId, "max_mint"));
+    const sq = await simRead(routerId, "get_supply_queue");
+    const cd = Number(await simRead(routerId, "rebalance_cooldown"));
+    const lost = BigInt(await simRead(routerId, "lost_assets"));
+    const qt = BigInt(await simRead(routerId, "quarantine_total"));
+    if (maxMint <= 0n) throw new Error("max_mint <= 0");
+    if (!Array.isArray(sq) || sq.length < 4) throw new Error(`expected supply_queue len >= 4, got ${sq?.length}`);
+    return `oracle_healthy=true, supply_queue=${sq.length}, cooldown=${cd}s, lost=${lost}, quarantine=${qt}`;
+  });
+
+  await check("Soroban TTL archival check (router + 5 adapters)", async () => {
+    const allIds = [routerId, ...Object.values(adapterIds)];
+    const keys = allIds.map((cid) =>
+      xdr.LedgerKey.contractData(
+        new xdr.LedgerKeyContractData({
+          contract: new xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(cid)),
+          key: xdr.ScVal.scvLedgerKeyContractInstance(),
+          durability: xdr.ContractDataDurability.persistent(),
+        })
+      ).toXDR("base64")
+    );
+    const res = await rpcCall("getLedgerEntries", { keys });
+    const latest = Number(res.latestLedger || 0);
+    const entries = res.entries || [];
+    if (entries.length < allIds.length) {
+      throw new Error(`only ${entries.length}/${allIds.length} contract instance entries found`);
+    }
+    const minRem = Math.min(...entries.map((e) => Number(e.liveUntilLedgerSeq || 0) - latest));
+    if (minRem < 17_280) throw new Error(`TTL critically low: ${minRem} ledgers (< 1 day)`);
+    return `${entries.length}/${allIds.length} live, min_remaining=${minRem} ledgers (~${(minRem / 17280).toFixed(1)} days)`;
+  });
+
   if (proofs) {
     const txEntries = [
       ["Tx Proof: Withdraw Queue", proofs.withdrawQueueTxHash],
       ["Tx Proof: CAP-84 Muxed Deposit", proofs.cap84?.txHash],
+      ["Tx Proof: CAP-84 Register Subaccount #2048", proofs.cap84Passive?.registerTxHash],
+      ["Tx Proof: CAP-84 Reconcile Passive Surplus", proofs.cap84Passive?.reconcileTxHash],
+      ["Tx Proof: CAP-84 Quarantine Unregistered #9999", proofs.cap84Passive?.quarantineTxHash],
+      ["Tx Proof: CAP-84 Claim Quarantined Deposit", proofs.cap84Passive?.claimQuarantineTxHash],
       ["Tx Proof: CAP-87 Set PQ Key", proofs.cap87?.setKeyTxHash],
       ["Tx Proof: CAP-87 PQ Pause", proofs.cap87?.pqPauseTxHash],
       ["Tx Proof: CAP-87 PQ Unpause", proofs.cap87?.pqUnpauseTxHash],

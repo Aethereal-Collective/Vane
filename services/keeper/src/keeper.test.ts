@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isReflectorUsdcHealthy } from "./keeper";
+import { isReflectorUsdcHealthy, isTtlHealthy } from "./keeper";
 import {
   effectiveCapStroops,
   planWaterFillRebalances,
@@ -89,5 +89,7 @@ describe("Vane Keeper Water-Filling Planner", () => {
     expect(isReflectorUsdcHealthy(0.97, 60)).toBe(false);
     expect(isReflectorUsdcHealthy(1.02, 60)).toBe(false);
     expect(isReflectorUsdcHealthy(1.0, 2500)).toBe(false);
+    expect(isTtlHealthy(2_000_000)).toBe(true);
+    expect(isTtlHealthy(100_000)).toBe(false);
   });
 });

@@ -3,6 +3,7 @@ import {
   Address,
   Contract,
   Networks,
+  StrKey,
   TransactionBuilder,
   rpc as SorobanRpc,
   scValToNative,
@@ -11,7 +12,7 @@ import {
 import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID =
-  "CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G";
+  "CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R";
 const DEFAULT_X402_PAY_TO =
   "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
 const DEFAULT_TESTNET_USDC_ISSUER =
@@ -777,6 +778,13 @@ export interface PegGuardStatus {
   reason?: string;
 }
 
+export interface TtlHealthStatus {
+  minRemainingLedgers: number;
+  minRemainingDays: number;
+  checkedContracts: number;
+  healthy: boolean;
+}
+
 export interface LiveSafetyAlertReport {
   routerId: string;
   network: string;
@@ -787,6 +795,7 @@ export interface LiveSafetyAlertReport {
   isolatedVenues: string[];
   pendingTimelocks: Array<{ type: "upgrade" | "cap"; label: string; executableAt: number }>;
   pegGuard: PegGuardStatus | null;
+  ttlHealth: TtlHealthStatus | null;
   roleSeparation: {
     distinctRoleCount: number;
     allRolesSeparated: boolean;
@@ -811,6 +820,7 @@ export function buildSafetyAlertsReport(input: {
   isolatedVenues: string[];
   pendingTimelocks: Array<{ type: "upgrade" | "cap"; label: string; executableAt: number }>;
   pegGuard?: PegGuardStatus | null;
+  ttlHealth?: TtlHealthStatus | null;
   roles: { owner: string; curator: string; allocator: string; guardian: string };
 }): LiveSafetyAlertReport {
   const alerts: SafetyAlertItem[] = [];
@@ -828,6 +838,13 @@ export function buildSafetyAlertsReport(input: {
       detail:
         input.pegGuard.reason ||
         `USDC oracle price $${input.pegGuard.priceUsd.toFixed(4)} outside safe $0.985-$1.015 bounds.`,
+    });
+  }
+  if (input.ttlHealth && input.ttlHealth.minRemainingLedgers < 120_960) {
+    alerts.push({
+      severity: input.ttlHealth.minRemainingLedgers < 34_560 ? "critical" : "warning",
+      title: "Contract storage TTL approaching archival",
+      detail: `Minimum remaining contract TTL is ${input.ttlHealth.minRemainingLedgers.toLocaleString()} ledgers (~${input.ttlHealth.minRemainingDays} days). Extend rent promptly.`,
     });
   }
   for (const name of input.isolatedVenues) {
@@ -872,6 +889,7 @@ export function buildSafetyAlertsReport(input: {
     isolatedVenues: input.isolatedVenues,
     pendingTimelocks: input.pendingTimelocks,
     pegGuard: input.pegGuard ?? null,
+    ttlHealth: input.ttlHealth ?? null,
     roleSeparation: {
       distinctRoleCount,
       allRolesSeparated,
@@ -1003,6 +1021,54 @@ export async function fetchLiveSafetyAlerts(
       })
     );
 
+    let ttlHealth: TtlHealthStatus | null = null;
+    try {
+      const contractIds = [
+        routerId,
+        ...rawAdapters.map((a) => String(a.adapter || "")).filter(Boolean),
+      ];
+      const ledgerKeys = contractIds.map((cid) =>
+        xdr.LedgerKey.contractData(
+          new xdr.LedgerKeyContractData({
+            contract: xdr.ScAddress.scAddressTypeContract(
+              StrKey.decodeContract(cid) as unknown as xdr.Hash
+            ),
+            key: xdr.ScVal.scvLedgerKeyContractInstance(),
+            durability: xdr.ContractDataDurability.persistent(),
+          })
+        ).toXDR("base64")
+      );
+      const ttlRes = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getLedgerEntries",
+          params: { keys: ledgerKeys },
+        }),
+      });
+      if (ttlRes.ok) {
+        const ttlJson = (await ttlRes.json()) as {
+          result?: { entries?: Array<{ liveUntilLedgerSeq?: number }> };
+        };
+        const entries = ttlJson.result?.entries ?? [];
+        if (entries.length > 0) {
+          const minRem = Math.min(
+            ...entries.map((e) => Math.max(0, Number(e.liveUntilLedgerSeq || 0) - latest.sequence))
+          );
+          ttlHealth = {
+            minRemainingLedgers: minRem,
+            minRemainingDays: Math.round((minRem / 17_280) * 10) / 10,
+            checkedContracts: entries.length,
+            healthy: minRem >= 120_960,
+          };
+        }
+      }
+    } catch {
+      ttlHealth = null;
+    }
+
     const report = buildSafetyAlertsReport({
       routerId,
       latestLedger: latest.sequence,
@@ -1011,6 +1077,7 @@ export async function fetchLiveSafetyAlerts(
       isolatedVenues,
       pendingTimelocks,
       pegGuard,
+      ttlHealth,
       roles: {
         owner: String(rawRoles.owner || ""),
         curator: String(rawRoles.curator || ""),

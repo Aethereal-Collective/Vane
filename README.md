@@ -25,7 +25,7 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 | **CAP-87 `ML-DSA-65` PQ Unpause (Nonce #1)** | `pq_emergency_pause(false)` with replay-protected nonce increment | [Verify TX](https://stellar.expert/explorer/testnet/tx/1fc493365f9e1449353379dddb5b5cffb2e9eb32a1f5474fca976b53253aabdf) |
 | **ERC-4626 Exact-Out `mint` & `withdraw_assets`** | Exact-share `mint(5 vUSDC)` + exact-asset `withdraw_assets(5 USDC)` with ceiling rounding | [Mint TX](https://stellar.expert/explorer/testnet/tx/06c516e85d2116e79f61ee5065cd1a1de9f2badec0066db5ce84e953ba470bf9) / [Withdraw TX](https://stellar.expert/explorer/testnet/tx/51f4ce8b50699d5e761bd07e1ac41786205668dbca8ba9dcd2201efe1aee2641) |
 | **Timelocked WASM Upgrade & Guardian Revoke** | `submit_upgrade(sha256)` 24h user exit window + `revoke_pending_upgrade` | [Submit TX](https://stellar.expert/explorer/testnet/tx/5a1ee4b3a848b53c5170662c7d48d55735156c08d8bcf6598061d8df67eee67c) / [Revoke TX](https://stellar.expert/explorer/testnet/tx/3999777685b28eb7ae8238c3dc696bbbad4075a2ce19ebd8aa54a986cedf3913) |
-| **Live Blend V2 CPI Utilization Guard** | Live Blend V2 pool `CCEBVD...4HGF` at `97.88%` util auto-isolated into `WindDown` (`0%` cap) | [Router State](https://stellar.expert/explorer/testnet/contract/CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G) |
+| **Live Blend V2 CPI Utilization Guard** | Live Blend V2 pool `CCEBVD...4HGF` at `97.88%` util auto-isolated into `WindDown` (`0%` cap) | [Router State](https://stellar.expert/explorer/testnet/contract/CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R) |
 | **Live Horizon `x402` Payment Proof** | Confirmed Horizon payment to `GDKGQ63Q...GFXBCL` (`0.01 XLM`, issuer-checked) | [Verify TX](https://stellar.expert/explorer/testnet/tx/4d274e5bd211f19879c1bff051f5cac6e7360dfd3275d9929a74eb8f6d99d95a) |
 
 ## Architecture & Security Design
@@ -40,12 +40,12 @@ Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Ris
 
 | Component | Target Protocol / Mode | Contract ID |
 |---|---|---|
-| `vane-router` | Core Vault (`CAP-84` + `CAP-87`) | `CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G` |
-| `Blend FixedV2 Pool` | **Live Blend V2 CPI** (`CCEBVD...4HGF`) | `CC7VOPJJ5UFIJZO34PGT2UDL4Z3L5XWSNTHA4RTRDCJMX4FHL5IBGBRD` |
-| `DeFindex XLM Vault` | **Live DeFindex CPI** (`CCLV4H...FSF6`) | `CCQXODJW35XRKYABQN6GLDABVRIWEIKYOSFGNGRKF4KXG5A7ZHOQ7RIC` |
-| `Soroswap XLM/USDC LP` | **Live Soroswap CPI** (`CCBX3N...7RQS`) | `CATOGEOB5CKMUTAXX6NWKVIMYZYFYMH32VSITDVCFYZBC2GQMT6WXVZN` |
-| `Soroswap XLM/bUSDC LP` | **Live Soroswap CPI** (`CBR76W...YM3V`) | `CAN4AWFHJGWVUIHGO2V3G6KOPCSQW42CL5GA5FYF3OX4HUXYLF4COQDS` |
-| `Aquarius Stableswap LP` | **Live Aquarius CPI** (`CDYWN3...QJPB`) | `CA3XUBAKVTVHKSP2KLB3XRGTHR56OE3P77R5KKYR4ZBJY3FOJEMPIJQ3` |
+| `vane-router` | Core Vault (`CAP-84` + `CAP-87`) | `CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R` |
+| `Blend FixedV2 Pool` | **Live Blend V2 CPI** (`CCEBVD...4HGF`) | `CCZHFGHKUVCKQWELTGH3ZYHSOUBVA647AUGASMY2CYCRFI6CX54XICVT` |
+| `DeFindex XLM Vault` | **Live DeFindex CPI** (`CCLV4H...FSF6`) | `CC26I5BULJLLXMAHOK4N2J6RFJEUZLBUC642FHAZYWNL3TBBHOLQ474Q` |
+| `Soroswap XLM/USDC LP` | **Live Soroswap CPI** (`CCBX3N...7RQS`) | `CBNZO4GPTILBVDF4AWKVLA5EVVYDBA3ZT6MSBNYLU6QXJRILYSCHHMHH` |
+| `Soroswap XLM/bUSDC LP` | **Live Soroswap CPI** (`CBR76W...YM3V`) | `CAL6RTWK7LSK7I2ZYD75PNZSB2JXFAFZWXRGYJZD5FPZ6S4FE3QCYS7M` |
+| `Aquarius Stableswap LP` | **Live Aquarius CPI** (`CDYWN3...QJPB`) | `CACNL7JPKMKDIECSYQDAIDHJSNIAZT6SG3RWT6MSWT6IUNMVKBUVBUDT` |
 
 *(Zero Testnet sandbox adapters deployed: 100% of active routing slots execute real Soroban CPI calls against live Stellar Protocol 30 Testnet DeFi contracts.)*
 

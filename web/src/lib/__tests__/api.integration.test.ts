@@ -236,5 +236,28 @@ describe("Vane Live x402 & Horizon Verification Handlers", () => {
     });
     expect(depegReport.alerts[0].severity).toBe("critical");
     expect(depegReport.alerts[0].title).toContain("USDC peg guard");
+
+    const ttlReport = buildSafetyAlertsReport({
+      routerId: "CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R",
+      latestLedger: 6371000,
+      paused: false,
+      lastRebalanceTs: 1797880000,
+      isolatedVenues: [],
+      pendingTimelocks: [],
+      ttlHealth: {
+        minRemainingLedgers: 20_000,
+        minRemainingDays: 1.2,
+        checkedContracts: 6,
+        healthy: false,
+      },
+      roles: {
+        owner: "G1",
+        curator: "G2",
+        allocator: "G3",
+        guardian: "G4",
+      },
+    });
+    expect(ttlReport.alerts[0].severity).toBe("critical");
+    expect(ttlReport.alerts[0].title).toContain("TTL");
   });
 });

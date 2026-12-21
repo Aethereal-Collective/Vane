@@ -68,6 +68,12 @@ export function RiskGraphPanel({
       healthy: boolean;
       reason?: string;
     } | null;
+    ttlHealth?: {
+      minRemainingLedgers: number;
+      minRemainingDays: number;
+      checkedContracts: number;
+      healthy: boolean;
+    } | null;
   } | null>(null);
 
   useEffect(() => {
@@ -515,10 +521,10 @@ export function RiskGraphPanel({
           </div>
           <p className="font-mono text-xs text-[var(--muted)] break-all">
             {p30Status?.muxedAddress ||
-              "WD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQAAAAAAAAAAECKNXM"}
+              "WDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGAAAAAAAAAAECLRCC"}
           </p>
           <a
-            href="https://stellar.expert/explorer/testnet/tx/cdbeba14e6e44646166b15396601735c7c44306d0bd0ab2646800a3925426cb9"
+            href="https://stellar.expert/explorer/testnet/tx/54c6b96762ea6b5ef19c62e6900013ceaa47de8fbe9b05f30962437fa1071e07"
             target="_blank"
             rel="noreferrer"
             className="inline-block font-mono text-xs text-[var(--accent)] hover:underline"
@@ -543,7 +549,7 @@ export function RiskGraphPanel({
           </p>
           <div className="flex flex-wrap gap-4 font-mono text-xs">
             <a
-              href="https://stellar.expert/explorer/testnet/tx/4a073f495491c39d2dd190b8376242c136a6128c9a40a39f9b36859811c342f1"
+              href="https://stellar.expert/explorer/testnet/tx/49f0ece554fb4567b0aa627ddf082ea487361263be36d9631e2329b1f0306d79"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
@@ -551,7 +557,7 @@ export function RiskGraphPanel({
               PQ Pause TX
             </a>
             <a
-              href="https://stellar.expert/explorer/testnet/tx/1fc493365f9e1449353379dddb5b5cffb2e9eb32a1f5474fca976b53253aabdf"
+              href="https://stellar.expert/explorer/testnet/tx/3913426ca1f4b1d60ff9667a83fc4b5439db9b76b727d1adc3231e9883620d60"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
@@ -559,7 +565,7 @@ export function RiskGraphPanel({
               PQ Unpause TX
             </a>
             <a
-              href="https://stellar.expert/explorer/testnet/tx/5a1ee4b3a848b53c5170662c7d48d55735156c08d8bcf6598061d8df67eee67c"
+              href="https://stellar.expert/explorer/testnet/tx/3a87c9606265d2d9ab4a7961de1b6ccd535d2be2ad3590d8c1aeca0ec8b2be2a"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"
@@ -641,6 +647,22 @@ export function RiskGraphPanel({
                           alertReport.pegGuard.healthy ? "Healthy" : "Depeg alert"
                         })`
                       : "Oracle checking"}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
+                  <div className="text-[var(--muted)]">Contract storage TTL</div>
+                  <div
+                    className={`mt-1 font-mono font-semibold ${
+                      alertReport.ttlHealth && !alertReport.ttlHealth.healthy
+                        ? "text-[var(--warning)]"
+                        : "text-[var(--fg)]"
+                    }`}
+                  >
+                    {alertReport.ttlHealth
+                      ? `~${alertReport.ttlHealth.minRemainingDays} days (${
+                          alertReport.ttlHealth.healthy ? "Healthy" : "Extend rent"
+                        })`
+                      : "Checking ledgers"}
                   </div>
                 </div>
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">

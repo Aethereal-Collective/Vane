@@ -16,7 +16,7 @@ import {
   fetchLiveVaultHistory,
 } from "./apiHandlers.js";
 
-const DEFAULT_ROUTER_ID = "CD53S3NRWKAD3H55JP3BHFDNC2WI2Q7YDEL5DYB22FD4PGBNEU4RQY2G";
+const DEFAULT_ROUTER_ID = "CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R";
 const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
 const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -305,26 +305,43 @@ export async function handleMcpRpcRequest(
         xdr.ScVal.scvSymbol("Other"),
         xdr.ScVal.scvSymbol("USDC"),
       ]);
-      const [timelockSeconds, pqNonce, muxed1042Vol, oracleDec, oracleUsdc] = await Promise.all([
-        simSorobanRead<bigint | number>(rpcUrl, routerId, "timelock_seconds"),
-        simSorobanRead<bigint | number>(rpcUrl, routerId, "guardian_pq_nonce"),
-        simSorobanRead<bigint | number>(rpcUrl, routerId, "muxed_volume", [
-          nativeToScVal(1042, { type: "u64" }),
-        ]),
-        simSorobanRead<number>(rpcUrl, REFLECTOR_ORACLE_ID, "decimals"),
-        simSorobanRead<{ price: bigint; timestamp: bigint }>(
-          rpcUrl,
-          REFLECTOR_ORACLE_ID,
-          "lastprice",
-          [usdcAsset]
-        ),
-      ]);
+      const [timelockSeconds, pqNonce, muxed1042Vol, oracleDec, oracleUsdc, onChainOracle, alertsOut] =
+        await Promise.all([
+          simSorobanRead<bigint | number>(rpcUrl, routerId, "timelock_seconds"),
+          simSorobanRead<bigint | number>(rpcUrl, routerId, "guardian_pq_nonce"),
+          simSorobanRead<bigint | number>(rpcUrl, routerId, "muxed_volume", [
+            nativeToScVal(1042, { type: "u64" }),
+          ]),
+          simSorobanRead<number>(rpcUrl, REFLECTOR_ORACLE_ID, "decimals"),
+          simSorobanRead<{ price: bigint; timestamp: bigint }>(
+            rpcUrl,
+            REFLECTOR_ORACLE_ID,
+            "lastprice",
+            [usdcAsset]
+          ),
+          simSorobanRead<{
+            spot_price_1e7: bigint;
+            twap_price_1e7: bigint;
+            timestamp: bigint;
+            healthy: boolean;
+          }>(rpcUrl, routerId, "check_oracle_health").catch(() => null),
+          fetchLiveSafetyAlerts(env).catch(() => null),
+        ]);
       payload = {
         routerId,
         network: "testnet",
         timelockSeconds: Number(timelockSeconds),
         cap87PqGuardianNonce: Number(pqNonce),
         cap84Muxed1042VolumeUsdc: Number(muxed1042Vol) / STROOPS,
+        onChainOracleGuard: onChainOracle
+          ? {
+              healthy: Boolean(onChainOracle.healthy),
+              spotPriceUsd: Number(onChainOracle.spot_price_1e7) / 1e7,
+              twapPriceUsd: Number(onChainOracle.twap_price_1e7) / 1e7,
+            }
+          : null,
+        contractTtlMinDays:
+          alertsOut && alertsOut.status === 200 ? alertsOut.body.ttlHealth?.minRemainingDays ?? null : null,
         reflectorOracle: {
           contractId: REFLECTOR_ORACLE_ID,
           usdcPriceUsd: Number(oracleUsdc.price) / 10 ** Number(oracleDec),

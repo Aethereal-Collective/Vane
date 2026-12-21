@@ -145,6 +145,7 @@ $soroswapBId = (& $stellar contract deploy `
   --utilization_bps 5800 `
   --backstop_bps 1350).Trim()
 $deployed["VITE_ADAPTER_SOROSWAP_B_ID"] = $soroswapBId
+& $stellar contract invoke --id $soroswapBId --source vane-deployer --network testnet -- set_max_slippage_bps --bps 300 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- add_adapter --adapter $soroswapBId --risk_tier 2 --max_util_bps 8500 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $soroswapBId --max_allocation_bps 2000 --max_absolute_cap 200000000000 --status 0 | Out-Null
 Write-Host "Deployed Soroswap XLM/bUSDC CPI: $soroswapBId"
@@ -168,13 +169,14 @@ $aquariusId = (& $stellar contract deploy `
   --utilization_bps 5500 `
   --backstop_bps 1400).Trim()
 $deployed["VITE_ADAPTER_AQUARIUS_ID"] = $aquariusId
+& $stellar contract invoke --id $aquariusId --source vane-deployer --network testnet -- set_max_slippage_bps --bps 300 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- add_adapter --adapter $aquariusId --risk_tier 2 --max_util_bps 8500 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_caps --adapter $aquariusId --max_allocation_bps 1500 --max_absolute_cap 150000000000 --status 0 | Out-Null
 Write-Host "Deployed Aquarius Stableswap CPI: $aquariusId"
 
 Write-Host "`n=== 3b. Configuring Risk Groups, Deposit Limit ($5M), Slippage (100 bps) & Checking Live Blend Util ==="
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_deposit_limit --limit 50000000000000 | Out-Null
-& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_max_rebalance_slippage_bps --bps 100 | Out-Null
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_max_rebalance_slippage_bps --max_slippage_bps 100 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group lending --max_group_bps 3500 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group vaults --max_group_bps 4500 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_group_cap --group amm_lp --max_group_bps 6500 | Out-Null
@@ -184,6 +186,29 @@ Write-Host "`n=== 3b. Configuring Risk Groups, Deposit Limit ($5M), Slippage (10
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $soroswapId --group amm_lp | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $soroswapBId --group amm_lp | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_adapter_group --adapter $aquariusId --group amm_lp | Out-Null
+
+# Configure on-chain Reflector SEP-40 OracleGuard & MetaMorpho-style SupplyQueue
+$oracleCfgFile = Join-Path $env:TEMP "vane_oracle_guard.json"
+@{
+  primary_oracle = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63"
+  secondary_oracle = $null
+  asset_symbol = "USDC"
+  min_price_1e7 = "9850000"
+  max_price_1e7 = "10150000"
+  max_staleness_secs = 1800
+  max_twap_deviation_bps = 200
+  max_oracle_divergence_bps = 200
+} | ConvertTo-Json -Compress | Set-Content -Path $oracleCfgFile -Encoding ascii
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_oracle_guard --config-file-path $oracleCfgFile | Out-Null
+Remove-Item -Path $oracleCfgFile -ErrorAction SilentlyContinue
+$oracleHealth = (& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- check_oracle_health) | Out-String
+Write-Host "Reflector SEP-40 OracleGuard active: $($oracleHealth.Trim())"
+
+$sqFile = Join-Path $env:TEMP "vane_supply_queue.json"
+ConvertTo-Json -Compress -InputObject @($defindexId, $soroswapId, $soroswapBId, $aquariusId) | Set-Content -Path $sqFile -Encoding ascii
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_supply_queue --queue-file-path $sqFile | Out-Null
+Remove-Item -Path $sqFile -ErrorAction SilentlyContinue
+Write-Host "SupplyQueue configured across 4 active yield venues"
 
 $blendMetricsRaw = (& $stellar contract invoke --id $blendId --source vane-deployer --network testnet -- metrics) | Out-String
 $blendUtilBps = 0
@@ -206,7 +231,8 @@ Write-Host "Live CPI Rebalance #1 confirmed: Soroswap -> DeFindex ($15)"
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- rebalance --from_adapter $aquariusId --to_adapter $defindexId --amount 100000000 | Out-Null
 Write-Host "Live CPI Rebalance #2 confirmed: Aquarius -> DeFindex ($10)"
 
-Write-Host "`n=== 5. Activating Institutional Safeguards (Timelock + Profit Unlocking + Price Anchor) ==="
+Write-Host "`n=== 5. Activating Institutional Safeguards (Cooldown + Timelock + Profit Unlocking + Price Anchor) ==="
+& $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_rebalance_cooldown --cooldown_secs 60 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_profit_unlock_period --seconds 21600 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- set_timelock --seconds 86400 | Out-Null
 & $stellar contract invoke --id $routerId --source vane-deployer --network testnet -- harvest_and_accrue | Out-Null

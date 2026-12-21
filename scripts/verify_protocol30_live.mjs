@@ -271,14 +271,61 @@ async function main() {
     revokeUpgradeHash
   );
 
-  // 6. Live Blend V2 CPI Adapter metrics verification
+  // 6. Live Reflector SEP-40 OracleGuard + CAP-84 Passive SAC Surplus & Quarantine
+  const oracleHealth = await readContract(ROUTER_ID, "check_oracle_health");
+  console.log(
+    "On-chain Reflector OracleGuard:",
+    JSON.stringify(oracleHealth, (_, v) => (typeof v === "bigint" ? v.toString() : v))
+  );
+  if (!oracleHealth?.healthy) {
+    throw new Error("Expected on-chain check_oracle_health().healthy === true");
+  }
+
+  const regMuxedTx = await sendContractTx(ROUTER_ID, "register_muxed_subaccount", [
+    nativeToScVal(2048, { type: "u64" }),
+    new Address(deployerPub).toScVal(),
+  ]);
+  console.log("CAP-84 register_muxed_subaccount(#2048) TX:", regMuxedTx.hash);
+
+  // Passive SAC transfer directly to router (15 XLM) without calling deposit_muxed
+  const ASSET_ID = envVars.VITE_VANE_ASSET_ID || "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+  const passiveTransferTx = await sendContractTx(ASSET_ID, "transfer", [
+    new Address(deployerPub).toScVal(),
+    new Address(ROUTER_ID).toScVal(),
+    nativeToScVal(150_000_000n, { type: "i128" }),
+  ]);
+  console.log("CAP-84 passive SAC transfer (15 XLM) TX:", passiveTransferTx.hash);
+
+  const muxed2048Str = encodeMuxedContractAddress(ROUTER_ID, 2048);
+  execSync(
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- reconcile_muxed_surplus --vault_subaccount ${muxed2048Str} --amount 100000000 --min_shares_out 1`,
+    { encoding: "utf8" }
+  );
+  const reconcileHash = await latestHorizonTx();
+  console.log("CAP-84 reconcile_muxed_surplus(#2048, 10 XLM) TX:", reconcileHash);
+
+  const muxed9999Str = encodeMuxedContractAddress(ROUTER_ID, 9999);
+  execSync(
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- reconcile_muxed_surplus --vault_subaccount ${muxed9999Str} --amount 50000000 --min_shares_out 0`,
+    { encoding: "utf8" }
+  );
+  const quarantineHash = await latestHorizonTx();
+  console.log("CAP-84 quarantine unregistered(#9999, 5 XLM) TX:", quarantineHash);
+
+  const claimQuarantineTx = await sendContractTx(ROUTER_ID, "claim_quarantined_deposit", [
+    nativeToScVal(9999, { type: "u64" }),
+    new Address(deployerPub).toScVal(),
+  ]);
+  console.log("CAP-84 claim_quarantined_deposit(#9999) TX:", claimQuarantineTx.hash);
+
+  // 7. Live Blend V2 CPI Adapter metrics verification
   const blendMetrics = await readContract(BLEND_ADAPTER_ID, "metrics");
   console.log(
     "Live Blend V2 Adapter Metrics:",
     JSON.stringify(blendMetrics, (_, v) => (typeof v === "bigint" ? v.toString() : v))
   );
 
-  // 7. Real Horizon x402 payment TX to deployer treasury
+  // 8. Real Horizon x402 payment TX to deployer treasury
   const accountRes = await fetch(`${HORIZON_URL}/accounts/${deployerPub}`);
   const accountJson = await accountRes.json();
   const horizonAccount = new Account(deployerPub, accountJson.sequence);
@@ -310,11 +357,25 @@ async function main() {
     deployer: deployerPub,
     latestLedger: latest.sequence,
     withdrawQueueTxHash: wqTx.hash,
+    oracleGuardVerified: {
+      healthy: true,
+      spotPrice1e7: String(oracleHealth.spot_price_1e7),
+      twapPrice1e7: String(oracleHealth.twap_price_1e7),
+    },
     cap84: {
       muxedAddress: muxedStrkey,
       muxedId: 1042,
       txHash: muxedTxHash,
       muxedVolumeStroops: String(muxedVol),
+    },
+    cap84Passive: {
+      muxedIdRegistered: 2048,
+      muxedAddress2048: muxed2048Str,
+      registerTxHash: regMuxedTx.hash,
+      passiveTransferTxHash: passiveTransferTx.hash,
+      reconcileTxHash: reconcileHash,
+      quarantineTxHash: quarantineHash,
+      claimQuarantineTxHash: claimQuarantineTx.hash,
     },
     cap87: {
       setKeyTxHash: setKeyTx.hash,

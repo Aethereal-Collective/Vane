@@ -3,6 +3,7 @@ import {
   Address,
   Contract,
   Keypair,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
   scValToNative,
@@ -32,6 +33,10 @@ const DEFAULT_REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAY
 
 export function isReflectorUsdcHealthy(priceUsd: number, ageSecs: number): boolean {
   return priceUsd >= 0.985 && priceUsd <= 1.015 && ageSecs <= 1800;
+}
+
+export function isTtlHealthy(remainingLedgers: number): boolean {
+  return remainingLedgers >= 120_960;
 }
 
 export interface KeeperCycleResult {
@@ -195,6 +200,37 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     }
   } catch {
     // Non-fatal if oracle RPC temporarily unreachable
+  }
+
+  try {
+    const latestInfo = await server.getLatestLedger();
+    const instanceKey = xdr.LedgerKey.contractData(
+      new xdr.LedgerKeyContractData({
+        contract: xdr.ScAddress.scAddressTypeContract(
+          StrKey.decodeContract(routerId) as unknown as xdr.Hash
+        ),
+        key: xdr.ScVal.scvLedgerKeyContractInstance(),
+        durability: xdr.ContractDataDurability.persistent(),
+      })
+    );
+    const entriesRes = await server.getLedgerEntries(instanceKey);
+    const entry = entriesRes.entries?.[0];
+    if (entry?.liveUntilLedgerSeq != null) {
+      const rem = Number(entry.liveUntilLedgerSeq) - latestInfo.sequence;
+      if (!isTtlHealthy(rem)) {
+        await dispatchAlert(
+          {
+            severity: rem < 34_560 ? "CRITICAL" : "WARN",
+            title: "Router Contract Storage TTL Low",
+            details: `Remaining TTL is ${rem} ledgers (~${(rem / 17_280).toFixed(1)} days). Extend instance TTL.`,
+          },
+          env
+        );
+        alertsSent++;
+      }
+    }
+  } catch {
+    // Non-fatal if TTL check skipped
   }
 
   const rawAdapters = await simulateRead<Array<Record<string, unknown>>>(
