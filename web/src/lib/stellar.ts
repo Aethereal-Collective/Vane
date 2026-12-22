@@ -1266,10 +1266,11 @@ export async function fetchPartnerVolumeUsd(
     return null;
   }
   try {
-    const idVal = nativeToScVal(Math.floor(partnerId), { type: "u64" });
+    const idU32 = nativeToScVal(Math.floor(partnerId), { type: "u32" });
+    const idU64 = nativeToScVal(Math.floor(partnerId), { type: "u64" });
     const [directRaw, muxedRaw] = await Promise.all([
-      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "partner_volume", [idVal]),
-      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "muxed_volume", [idVal]),
+      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "partner_volume", [idU32]),
+      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "muxed_volume", [idU64]),
     ]);
     return {
       directUsd: Number(directRaw ?? 0) / 10_000_000,
