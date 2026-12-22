@@ -115,6 +115,15 @@ export function SiteFooter({
               <li>
                 <button
                   type="button"
+                  onClick={() => onOpenDocs("sdk-widget")}
+                  className="hover:text-[var(--fg)] transition-colors"
+                >
+                  Partner Widget
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   onClick={() => onOpenDocs("api")}
                   className="hover:text-[var(--fg)] transition-colors"
                 >

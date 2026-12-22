@@ -26,7 +26,11 @@ import {
   getRiskProfile,
   type LetterGrade,
 } from "../lib/riskGraph";
-import type { LiveVaultState } from "../lib/stellar";
+import {
+  encodePartnerMuxedAddress,
+  fetchPartnerVolumeUsd,
+  type LiveVaultState,
+} from "../lib/stellar";
 import type { LegalDocId } from "./LegalPortal";
 import { PROTOCOL_LOGOS, ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 import { Badge } from "./ui/badge";
@@ -179,20 +183,60 @@ export function DocsPortal({
   const [apiLoading, setApiLoading] = useState<boolean>(false);
   const [x402TxInput, setX402TxInput] = useState<string>("");
   const [partnerIdInput, setPartnerIdInput] = useState<string>("1042");
+  const [embedTheme, setEmbedTheme] = useState<"dark" | "light">("dark");
+  const [embedAmountInput, setEmbedAmountInput] = useState<string>("500");
+  const [integrationTab, setIntegrationTab] = useState<"iframe" | "sdk" | "muxed">("iframe");
+  const [partnerVol, setPartnerVol] = useState<{ directUsd: number; muxedUsd: number } | null>(null);
   const cleanPartnerId = partnerIdInput.replace(/[^0-9]/g, "") || "1042";
+  const cleanAmountNum = Number(embedAmountInput);
+  const cleanAmount = Number.isFinite(cleanAmountNum) && cleanAmountNum > 0 ? String(cleanAmountNum) : "500";
+  const embedPath = `/vaults?partner=${cleanPartnerId}&theme=${embedTheme}&amount=${cleanAmount}&compact=1`;
+  const embedFullUrl = `https://vane.aethereal.top${embedPath}`;
+  const muxedPartnerAddress = encodePartnerMuxedAddress(
+    VANE_CONTRACTS.routerId || "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
+    Number(cleanPartnerId)
+  );
 
-  const partnerTsSnippet = `import { quoteDeposit, depositWithPartner, getUserPosition } from "@vane-protocol/sdk";
+  useEffect(() => {
+    if (activeChapter !== "sdk-widget") return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void fetchPartnerVolumeUsd(network, Number(cleanPartnerId)).then((vol) => {
+        if (active) setPartnerVol(vol);
+      });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [activeChapter, network, cleanPartnerId]);
 
-const quote = await quoteDeposit(1_000_0000000n); // $1,000.00 USDC
-const minShares = (quote * 995n) / 1000n;          // 0.50% slippage guard
-await depositWithPartner(walletAddr, 1_000_0000000n, minShares, ${cleanPartnerId});
-const pos = await getUserPosition(walletAddr);    // live cost basis & unrealized P&L`;
+  const iframeSnippet = `<iframe
+  src="${embedFullUrl}"
+  title="Vane USDC Vault"
+  style="width:100%;min-height:560px;border:0;border-radius:12px;"
+  allow="clipboard-write"
+></iframe>
 
-  const partnerWidgetSnippet = `<VaneEarnWidget
-  partnerId={${cleanPartnerId}}
-  defaultAmount={1000}
-  theme="dark"
-/>`;
+// Or generate via @vane/sdk:
+import { createVaneWidgetIframeHtml } from "@vane/sdk";
+const html = createVaneWidgetIframeHtml({ partnerId: ${cleanPartnerId}, theme: "${embedTheme}", defaultAmount: ${cleanAmount}, compact: true });`;
+
+  const headlessSnippet = `import { VaneClient } from "@vane/sdk";
+
+const vane = new VaneClient({
+  network: "testnet",
+  routerId: "${VANE_CONTRACTS.routerId || "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT"}",
+  partnerId: ${cleanPartnerId},
+});
+
+// 1. Fetch live APY & venue exposure: GET https://vane.aethereal.top/api/v1/vault/exposure
+// 2. Build unsigned Soroban XDR via MCP (POST https://vane.aethereal.top/api/mcp -> build_deposit_xdr)
+//    or call deposit_with_partner(user, amount, minSharesOut, ${cleanPartnerId}) directly.`;
+
+  const muxedSnippet = `// Send XLM/USDC directly to this deterministic CAP-84 W... address from any Stellar wallet:
+// ${muxedPartnerAddress}
+// Volume is attributed on-chain to muxed_volume(${cleanPartnerId}) without extra Soroban wrappers.`;
 
   const currentIdx = CHAPTERS.findIndex((c) => c.id === activeChapter);
   const currentMeta = CHAPTERS[currentIdx] ?? CHAPTERS[0];
@@ -1400,111 +1444,168 @@ const riskGraph = await paid.json();`;
 
               <Card>
                 <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-                  <CardTitle className="text-base">Interactive Partner Snippet Generator</CardTitle>
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor="vane-partner-id"
-                      className="font-mono text-xs text-[var(--muted)]"
-                    >
-                      partnerId
-                    </label>
-                    <input
-                      id="vane-partner-id"
-                      type="text"
-                      value={partnerIdInput}
-                      onChange={(e) => setPartnerIdInput(e.target.value)}
-                      className="h-8 w-24 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 font-mono text-xs text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
-                    />
+                  <div>
+                    <CardTitle className="text-base">Partner Widget &amp; Integration Playground</CardTitle>
+                    {partnerVol && (
+                      <div className="mt-1 font-mono text-xs text-[var(--muted)]">
+                        On-chain Partner #{cleanPartnerId} Volume: Direct {formatUsd(partnerVol.directUsd)} · CAP-84 Muxed {formatUsd(partnerVol.muxedUsd)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <label
+                        htmlFor="vane-partner-id"
+                        className="font-mono text-xs text-[var(--muted)]"
+                      >
+                        Partner ID
+                      </label>
+                      <input
+                        id="vane-partner-id"
+                        type="text"
+                        value={partnerIdInput}
+                        onChange={(e) => setPartnerIdInput(e.target.value)}
+                        className="h-8 w-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 font-mono text-xs text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label
+                        htmlFor="vane-embed-amount"
+                        className="font-mono text-xs text-[var(--muted)]"
+                      >
+                        Amount
+                      </label>
+                      <input
+                        id="vane-embed-amount"
+                        type="text"
+                        value={embedAmountInput}
+                        onChange={(e) => setEmbedAmountInput(e.target.value)}
+                        className="h-8 w-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 font-mono text-xs text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 font-mono text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setEmbedTheme("dark")}
+                        className={`rounded-md px-2.5 py-1 transition-colors ${
+                          embedTheme === "dark"
+                            ? "bg-[var(--accent)] text-[#0C0A08] font-semibold"
+                            : "text-[var(--muted)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        Dark
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEmbedTheme("light")}
+                        className={`rounded-md px-2.5 py-1 transition-colors ${
+                          embedTheme === "light"
+                            ? "bg-[var(--accent)] text-[#0C0A08] font-semibold"
+                            : "text-[var(--muted)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        Light
+                      </button>
+                    </div>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4 p-5">
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                      <span className="font-mono">TypeScript SDK (5-line Integration)</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5 font-mono text-xs">
                       <button
                         type="button"
-                        onClick={() => onCopy(partnerTsSnippet)}
-                        className="font-mono text-[var(--accent)] hover:underline"
+                        onClick={() => setIntegrationTab("iframe")}
+                        className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                          integrationTab === "iframe"
+                            ? "border-[var(--accent)] bg-[var(--surface-subtle)] text-[var(--fg)] font-semibold"
+                            : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+                        }`}
                       >
-                        {copiedId === partnerTsSnippet ? "Copied" : "Copy"}
+                        Iframe Widget
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIntegrationTab("sdk")}
+                        className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                          integrationTab === "sdk"
+                            ? "border-[var(--accent)] bg-[var(--surface-subtle)] text-[var(--fg)] font-semibold"
+                            : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        Headless SDK / MCP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIntegrationTab("muxed")}
+                        className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                          integrationTab === "muxed"
+                            ? "border-[var(--accent)] bg-[var(--surface-subtle)] text-[var(--fg)] font-semibold"
+                            : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        CAP-84 W-Address
                       </button>
                     </div>
-                    <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3.5 font-mono text-xs text-[#E5E2DC]">
-                      {partnerTsSnippet}
-                    </pre>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const txt =
+                          integrationTab === "iframe"
+                            ? iframeSnippet
+                            : integrationTab === "sdk"
+                              ? headlessSnippet
+                              : muxedPartnerAddress;
+                        onCopy(txt);
+                      }}
+                      className="font-mono text-xs text-[var(--accent)] hover:underline"
+                    >
+                      {copiedId ===
+                      (integrationTab === "iframe"
+                        ? iframeSnippet
+                        : integrationTab === "sdk"
+                          ? headlessSnippet
+                          : muxedPartnerAddress)
+                        ? "Copied"
+                        : "Copy"}
+                    </button>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                      <span className="font-mono">Embeddable React Widget</span>
-                      <button
-                        type="button"
-                        onClick={() => onCopy(partnerWidgetSnippet)}
-                        className="font-mono text-[var(--accent)] hover:underline"
-                      >
-                        {copiedId === partnerWidgetSnippet ? "Copied" : "Copy"}
-                      </button>
+                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3.5 font-mono text-xs text-[#E5E2DC]">
+                    {integrationTab === "iframe"
+                      ? iframeSnippet
+                      : integrationTab === "sdk"
+                        ? headlessSnippet
+                        : muxedSnippet}
+                  </pre>
+
+                  {integrationTab === "muxed" && muxedPartnerAddress && (
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3 font-mono text-xs break-all text-[var(--fg)]">
+                      {muxedPartnerAddress}
                     </div>
-                    <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3.5 font-mono text-xs text-[#E5E2DC]">
-                      {partnerWidgetSnippet}
-                    </pre>
-                  </div>
+                  )}
                 </CardContent>
               </Card>
 
               <Card>
-                <CardHeader className="border-b border-[var(--border)]">
-                  <CardTitle className="text-base">Live Embed Widget Preview</CardTitle>
+                <CardHeader className="flex flex-row items-center justify-between border-b border-[var(--border)]">
+                  <CardTitle className="text-base">Live Embedded Widget</CardTitle>
+                  <a
+                    href={embedPath}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-xs text-[var(--accent)] hover:underline"
+                  >
+                    Open standalone
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </a>
                 </CardHeader>
-                <CardContent className="flex justify-center p-6">
-                  <div className="w-full max-w-[380px] rounded-2xl border border-[#2A2622] bg-[#141210] p-5 text-[#F4F2F0]">
-                    <div className="flex items-center justify-between border-b border-[#2A2622] pb-3.5">
-                      <div className="flex items-center gap-2.5">
-                        <ProtocolLogo src={PROTOCOL_LOGOS.usdc} alt="USDC" size={26} />
-                        <div>
-                          <div className="text-sm font-semibold">Earn USDC with Vane</div>
-                          <div className="font-mono text-[11px] text-[#8F8A83]">
-                            Partner #{cleanPartnerId} · vUSDC
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-right font-mono">
-                        <div className="text-sm font-semibold text-[#E4F222]">
-                          {(() => {
-                            if (blendedApyBps !== undefined && blendedApyBps > 0) {
-                              return formatApy(blendedApyBps);
-                            }
-                            const total = vault?.totalAssets ?? 0;
-                            if (total > 0 && venues.length > 0) {
-                              const weighted = venues.reduce((acc, v) => acc + v.apyBps * v.realAssets, 0) / total;
-                              return formatApy(Math.round(weighted));
-                            }
-                            return "Live RPC";
-                          })()}
-                        </div>
-                        <div className="text-[10px] text-[#8F8A83]">Net APY</div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 rounded-xl border border-[#2A2622] bg-[#0C0A08] p-3.5">
-                      <div className="flex items-center justify-between text-[11px] text-[#8F8A83]">
-                        <span>Deposit Amount</span>
-                        <span className="font-mono">0.50% max slippage</span>
-                      </div>
-                      <div className="mt-1.5 flex items-baseline justify-between font-mono">
-                        <span className="text-xl font-semibold text-[#F4F2F0]">1,000.00</span>
-                        <span className="text-xs text-[#B3AEA7]">USDC</span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={onOpenVaults}
-                      className="mt-4 w-full rounded-xl bg-[#E4F222] py-2.5 text-center text-xs font-semibold text-[#0C0A08] transition-opacity hover:opacity-90"
-                    >
-                      Deposit USDC
-                    </button>
-                  </div>
+                <CardContent className="flex justify-center p-4 sm:p-6">
+                  <iframe
+                    key={embedPath}
+                    src={embedPath}
+                    title="Vane USDC Vault Live Embed"
+                    className="h-[580px] w-full max-w-[440px] rounded-2xl border border-[var(--border)] bg-[var(--bg)]"
+                  />
                 </CardContent>
               </Card>
             </>

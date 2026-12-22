@@ -28,8 +28,8 @@ describe("@vane/sdk", () => {
       defaultAmount: 250,
       compact: true,
     });
-    expect(url).toBe("https://aethereal.top/vaults?partner=1042&theme=dark&amount=250&compact=1");
+    expect(url).toBe("https://vane.aethereal.top/vaults?partner=1042&theme=dark&amount=250&compact=1");
     const html = createVaneWidgetIframeHtml({ partnerId: 1042 });
-    expect(html).toContain("https://aethereal.top/vaults?partner=1042");
+    expect(html).toContain("https://vane.aethereal.top/vaults?partner=1042");
   });
 });

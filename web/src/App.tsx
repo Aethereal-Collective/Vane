@@ -26,7 +26,7 @@ import { VaultsDashboard } from "./components/VaultsDashboard";
 import { VenueRiskTable } from "./components/VenueRiskTable";
 import { InteractiveSecurityPipeline } from "./components/VisualStages";
 import { VaneLogo } from "./components/VaneLogo";
-import type { ActionTab } from "./components/VaultActionPanel";
+import { VaultActionPanel, type ActionTab } from "./components/VaultActionPanel";
 import { WalletMenu } from "./components/WalletMenu";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -99,8 +99,14 @@ export default function App() {
   });
   const [termsModalOpen, setTermsModalOpen] = useState(false);
   const [pendingAfterTerms, setPendingAfterTerms] = useState<"vaults" | "connect" | null>(null);
+  const [isEmbedMode] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("compact") === "1";
+  });
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     if (typeof window !== "undefined") {
+      const q = new URLSearchParams(window.location.search).get("theme");
+      if (q === "dark" || q === "light") return q;
       const saved = localStorage.getItem("vane-theme");
       return saved === "dark" ? "dark" : "light";
     }
@@ -158,7 +164,12 @@ export default function App() {
 
   const [tab, setTab] = useState<ActionTab>("deposit");
   const [withdrawUnit, setWithdrawUnit] = useState<"assets" | "shares">("assets");
-  const [amountInput, setAmountInput] = useState<string>("100");
+  const [amountInput, setAmountInput] = useState<string>(() => {
+    if (typeof window === "undefined") return "100";
+    const raw = new URLSearchParams(window.location.search).get("amount");
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n > 0 ? String(n) : "100";
+  });
   const [transferTo, setTransferTo] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [txHash, setTxHash] = useState<string>("");
@@ -245,8 +256,10 @@ export default function App() {
     } else {
       root.classList.remove("dark");
     }
-    localStorage.setItem("vane-theme", theme);
-  }, [theme]);
+    if (!isEmbedMode) {
+      localStorage.setItem("vane-theme", theme);
+    }
+  }, [theme, isEmbedMode]);
 
   const loadActivity = useCallback(async () => {
     setActivityLoading(true);
@@ -810,6 +823,95 @@ export default function App() {
     } else {
       setTheme(next);
     }
+  }
+
+  if (isEmbedMode) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <TooltipProvider>
+          <div className="min-h-screen bg-[var(--bg)] p-3 text-[var(--fg)] sm:p-4">
+            <div className="mx-auto max-w-[440px] space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                  <VaneLogo className="h-4 w-4" />
+                  <span className="font-display text-sm font-semibold tracking-tight">
+                    Vane USDC Vault
+                  </span>
+                  {partnerId > 0 && (
+                    <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+                      Partner #{partnerId}
+                    </span>
+                  )}
+                </div>
+                <a
+                  href="https://vane.aethereal.top/vaults/usdc"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono text-[11px] text-[var(--muted)] hover:text-[var(--fg)]"
+                >
+                  {weightedApyBps > 0 ? `${(weightedApyBps / 100).toFixed(2)}% APY` : "Open Vane"}
+                </a>
+              </div>
+
+              <VaultActionPanel
+                network={network}
+                vault={vault}
+                blendedApyBps={weightedApyBps}
+                walletAddr={walletAddr}
+                userShares={userShares}
+                userAssetBal={userAssetBal}
+                pendingRedeem={userPendingRedeem}
+                tab={tab}
+                setTab={setTab}
+                amountInput={amountInput}
+                setAmountInput={(v) => setAmountInput(v.replace(/-/g, ""))}
+                transferTo={transferTo}
+                setTransferTo={setTransferTo}
+                submitting={submitting}
+                loading={loading}
+                errorMsg={errorMsg}
+                txHash={txHash}
+                explorerTxBase={explorerTxBase}
+                onSync={() => {
+                  void loadSnapshot();
+                  void loadActivity();
+                }}
+                onSubmit={() => void handleSubmitAction()}
+                onRequestRedeem={() => void handleRequestRedeem()}
+                onFulfillRedeem={() => void handleFulfillRedeem()}
+                onCancelRedeem={() => void handleCancelRedeem()}
+                onTransferShares={() => void handleTransferShares()}
+                onHarvest={() => void handleHarvest()}
+                slippageBps={slippageBps}
+                setSlippageBps={setSlippageBps}
+                withdrawUnit={withdrawUnit}
+                setWithdrawUnit={setWithdrawUnit}
+                partnerId={partnerId}
+                onConnect={requestConnect}
+                onSwitchWallet={() => void handleSwitchWallet()}
+                onFundTestnet={() => void handleFundTestnet()}
+                hideBalances={hideBalances}
+                instantFreeLiquidityUsd={(vault?.totalAssets ?? 0) / 10_000_000}
+                venues={venues}
+              />
+            </div>
+
+            <ToastStack
+              toasts={toasts}
+              explorerTxBase={explorerTxBase}
+              onDismiss={dismissToast}
+            />
+
+            <TermsAcceptanceModal
+              open={termsModalOpen}
+              onOpenChange={setTermsModalOpen}
+              onAccept={handleAcceptTerms}
+              onOpenLegalDoc={(doc) => openLegal(doc)}
+            />
+          </div>
+        </TooltipProvider>
+      </MotionConfig>
+    );
   }
 
   return (
