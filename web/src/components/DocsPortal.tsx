@@ -1448,7 +1448,7 @@ const riskGraph = await paid.json();`;
                     <CardTitle className="text-base">Partner Widget &amp; Integration Playground</CardTitle>
                     {partnerVol && (
                       <div className="mt-1 font-mono text-xs text-[var(--muted)]">
-                        On-chain Partner #{cleanPartnerId} Volume: Direct {formatUsd(partnerVol.directUsd)} · CAP-84 Muxed {formatUsd(partnerVol.muxedUsd)}
+                        On-chain Partner #{cleanPartnerId} Volume: Direct ${partnerVol.directUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · CAP-84 Muxed ${partnerVol.muxedUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </div>
                     )}
                   </div>
