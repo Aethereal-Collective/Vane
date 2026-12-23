@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Area,
   AreaChart,
@@ -10,7 +11,7 @@ import {
 import { motion } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { SPRING_SWAP } from "@/lib/ease";
-import { formatApy, formatUsd } from "../lib/risk";
+import { formatApy, formatUsd, shortVenueName, type VenueRiskInput } from "../lib/risk";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 
@@ -21,6 +22,7 @@ interface WalletPnlPanelProps {
   sharePrice: number;
   highWaterMark: number;
   blendedApyBps: number;
+  venues?: VenueRiskInput[];
   costBasisUsd?: number | null;
   historyPoints?: { day: string; price: number; hwm: number }[] | null;
   historyDays?: number;
@@ -37,6 +39,7 @@ export function WalletPnlPanel({
   sharePrice,
   highWaterMark,
   blendedApyBps,
+  venues = [],
   costBasisUsd,
   historyPoints,
   historyDays = 30,
@@ -62,6 +65,40 @@ export function WalletPnlPanel({
   const projected1yRaw = currentValueRaw * apyDec;
 
   const hasRealHistory = Boolean(historyPoints && historyPoints.length >= 2);
+  const [benchmarkId, setBenchmarkId] = useState<string>("idle");
+
+  const benchmarkOptions = [
+    { id: "none", label: "None", apyBps: 0 },
+    { id: "idle", label: "Idle USDC (0%)", apyBps: 0 },
+    ...venues
+      .filter((v) => v.status === "Active" && v.apyBps > 0)
+      .map((v) => ({
+        id: v.id,
+        label: `${shortVenueName(v.name)} (${(v.apyBps / 100).toFixed(2)}%)`,
+        apyBps: v.apyBps,
+      })),
+  ];
+
+  const selectedBenchmark =
+    benchmarkOptions.find((b) => b.id === benchmarkId) ?? benchmarkOptions[1];
+  const spreadBps = blendedApyBps - selectedBenchmark.apyBps;
+
+  const chartData =
+    hasRealHistory && historyPoints
+      ? historyPoints.map((pt, idx) => {
+          const basePrice = historyPoints[0].price;
+          const spanDays = historyDays && historyDays > 0 ? historyDays : 90;
+          const progress = idx / Math.max(1, historyPoints.length - 1);
+          const benchPrice =
+            benchmarkId === "idle"
+              ? basePrice
+              : basePrice * (1 + (selectedBenchmark.apyBps / 10_000) * (spanDays / 365) * progress);
+          return {
+            ...pt,
+            benchmark: Number(benchPrice.toFixed(6)),
+          };
+        })
+      : [];
 
   return (
     <div className="space-y-4">
@@ -202,66 +239,114 @@ export function WalletPnlPanel({
         </CardHeader>
         <CardContent className="pt-4">
           {hasRealHistory && historyPoints ? (
-            <div className="h-[220px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={historyPoints} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="vaneShareFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#E4F222" stopOpacity={0.32} />
-                      <stop offset="95%" stopColor="#E4F222" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis
-                    dataKey="day"
-                    tick={{ fontSize: 11, fill: "var(--muted)" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    domain={["auto", "auto"]}
-                    tickFormatter={(v: number) => `$${v.toFixed(4)}`}
-                    tick={{ fontSize: 11, fill: "var(--muted)" }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={68}
-                  />
-                  <Tooltip
-                    wrapperStyle={{ zIndex: 30 }}
-                    contentStyle={{
-                      backgroundColor: "var(--surface)",
-                      color: "var(--fg)",
-                      border: "1px solid var(--border-strong)",
-                      borderRadius: "10px",
-                      fontSize: "12px",
-                      fontFamily: "JetBrains Mono, monospace",
-                      boxShadow: "0 10px 30px rgba(0, 0, 0, 0.35)",
-                    }}
-                    itemStyle={{ color: "var(--fg)", fontWeight: 600 }}
-                    labelStyle={{ color: "var(--muted)", marginBottom: "2px" }}
-                    formatter={(value: unknown, name: unknown) => [
-                      `$${Number(value).toFixed(5)}`,
-                      name === "hwm" ? "High-Water Mark" : "vUSDC Price",
-                    ]}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="hwm"
-                    stroke="#8F8A83"
-                    strokeWidth={1.5}
-                    strokeDasharray="4 4"
-                    fill="none"
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="price"
-                    stroke="#E4F222"
-                    strokeWidth={2}
-                    fill="url(#vaneShareFill)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                  <span className="text-[var(--muted)]">Compare to:</span>
+                  {benchmarkOptions.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBenchmarkId(opt.id)}
+                      className={`rounded-md border px-2 py-0.5 transition-colors ${
+                        benchmarkId === opt.id
+                          ? "border-[var(--accent)] bg-[var(--surface-subtle)] font-semibold text-[var(--fg)]"
+                          : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {benchmarkId !== "none" && (
+                  <span
+                    className={`font-mono text-[11px] font-semibold ${
+                      spreadBps >= 0 ? "text-[var(--positive)]" : "text-[var(--muted)]"
+                    }`}
+                  >
+                    Vane vs {selectedBenchmark.label.split(" (")[0]}:{" "}
+                    {spreadBps >= 0 ? "+" : ""}
+                    {(spreadBps / 100).toFixed(2)}% APY
+                  </span>
+                )}
+              </div>
+
+              <div className="h-[220px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="vaneShareFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#E4F222" stopOpacity={0.32} />
+                        <stop offset="95%" stopColor="#E4F222" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis
+                      dataKey="day"
+                      tick={{ fontSize: 11, fill: "var(--muted)" }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      domain={["auto", "auto"]}
+                      tickFormatter={(v: number) => `$${v.toFixed(4)}`}
+                      tick={{ fontSize: 11, fill: "var(--muted)" }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={68}
+                    />
+                    <Tooltip
+                      wrapperStyle={{ zIndex: 30 }}
+                      contentStyle={{
+                        backgroundColor: "var(--surface)",
+                        color: "var(--fg)",
+                        border: "1px solid var(--border-strong)",
+                        borderRadius: "10px",
+                        fontSize: "12px",
+                        fontFamily: "JetBrains Mono, monospace",
+                        boxShadow: "0 10px 30px rgba(0, 0, 0, 0.35)",
+                      }}
+                      itemStyle={{ color: "var(--fg)", fontWeight: 600 }}
+                      labelStyle={{ color: "var(--muted)", marginBottom: "2px" }}
+                      formatter={(value: unknown, name: unknown) => [
+                        `$${Number(value).toFixed(5)}`,
+                        name === "hwm"
+                          ? "High-Water Mark"
+                          : name === "benchmark"
+                            ? selectedBenchmark.label
+                            : "vUSDC Price",
+                      ]}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="hwm"
+                      stroke="#8F8A83"
+                      strokeWidth={1.5}
+                      strokeDasharray="4 4"
+                      fill="none"
+                      isAnimationActive={false}
+                    />
+                    {benchmarkId !== "none" && (
+                      <Area
+                        type="monotone"
+                        dataKey="benchmark"
+                        stroke="#60A5FA"
+                        strokeWidth={1.5}
+                        strokeDasharray="3 3"
+                        fill="none"
+                        isAnimationActive={false}
+                      />
+                    )}
+                    <Area
+                      type="monotone"
+                      dataKey="price"
+                      stroke="#E4F222"
+                      strokeWidth={2}
+                      fill="url(#vaneShareFill)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-lg border border-[var(--border)] font-mono tabular-nums">

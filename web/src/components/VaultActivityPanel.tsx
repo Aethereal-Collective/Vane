@@ -16,7 +16,8 @@ interface VaultActivityPanelProps {
   onRefresh: () => void;
 }
 
-type ActivityFilter = "all" | "deposits" | "withdraws" | "rebalances" | "mine";
+type ActivityFilter = "all" | "deposits" | "withdraws" | "rebalances" | "governance" | "mine";
+type TimeWindow = "all" | "24h" | "7d" | "30d";
 
 function eventBadgeVariant(type: string): "positive" | "warning" | "danger" | "outline" {
   const t = type.toLowerCase();
@@ -45,6 +46,7 @@ export function VaultActivityPanel({
   onRefresh,
 }: VaultActivityPanelProps) {
   const [scope, setScope] = useState<ActivityFilter>("all");
+  const [timeWindow, setTimeWindow] = useState<TimeWindow>("all");
 
   useEffect(() => {
     if (!walletAddr && scope === "mine") {
@@ -52,11 +54,28 @@ export function VaultActivityPanel({
     }
   }, [walletAddr, scope]);
 
+  const nowMs = Date.now();
+  const windowMs =
+    timeWindow === "24h"
+      ? 86_400_000
+      : timeWindow === "7d"
+        ? 7 * 86_400_000
+        : timeWindow === "30d"
+          ? 30 * 86_400_000
+          : 0;
+
   const filteredEvents = events.filter((ev) => {
+    if (windowMs > 0 && ev.timestamp) {
+      const ts = new Date(ev.timestamp).getTime();
+      if (Number.isFinite(ts) && nowMs - ts > windowMs) return false;
+    }
     const t = ev.type.toLowerCase();
     if (scope === "deposits") return t.includes("deposit");
     if (scope === "withdraws") return t.includes("withdraw") || t.includes("redeem");
     if (scope === "rebalances") return t.includes("rebalance");
+    if (scope === "governance") {
+      return /upgrade|pq_|queue|cap|adapter|role|timelock|pause|impaired/.test(t);
+    }
     if (scope === "mine") return Boolean(walletAddr && ev.actor === walletAddr);
     return true;
   });
@@ -66,6 +85,7 @@ export function VaultActivityPanel({
     { id: "deposits", label: "Deposits" },
     { id: "withdraws", label: "Withdraws" },
     { id: "rebalances", label: "Rebalances" },
+    { id: "governance", label: "Governance" },
     ...(walletAddr ? [{ id: "mine" as const, label: "My Wallet" }] : []),
   ];
 
@@ -122,6 +142,22 @@ export function VaultActivityPanel({
                   />
                 )}
                 <span className="relative z-10">{f.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 font-mono text-[11px]">
+            {(["all", "24h", "7d", "30d"] as const).map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => setTimeWindow(w)}
+                className={`rounded-md px-2 py-1 transition-colors ${
+                  timeWindow === w
+                    ? "bg-[var(--surface)] font-semibold text-[var(--fg)]"
+                    : "text-[var(--muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                {w === "all" ? "All" : w}
               </button>
             ))}
           </div>

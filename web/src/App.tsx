@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, Menu, Moon, Sun, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useScroll, useSpring } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { ScrollReveal } from "@/components/motion/scroll-reveal";
@@ -13,6 +13,7 @@ import {
   TERMS_STORAGE_KEY,
   TermsAcceptanceModal,
 } from "./components/ComplianceModals";
+import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { DocsPortal, type DocChapterId } from "./components/DocsPortal";
 import { FaqSection } from "./components/FaqSection";
 import { LegalPortal, type LegalDocId } from "./components/LegalPortal";
@@ -21,6 +22,7 @@ import { RiskGraphPanel } from "./components/RiskGraphPanel";
 import { SettingsPopover } from "./components/SettingsPopover";
 import { SiteFooter } from "./components/SiteFooter";
 import { HeroCircuitSvg } from "./components/SvgAnimations";
+import { TimeMachineCalculator } from "./components/TimeMachineCalculator";
 import { ToastStack, type ToastItem } from "./components/ToastStack";
 import { VaultsDashboard } from "./components/VaultsDashboard";
 import { VenueRiskTable } from "./components/VenueRiskTable";
@@ -176,7 +178,20 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string>("");
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const [cmdOpen, setCmdOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    if (isEmbedMode) return;
+    function onGlobalKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, [isEmbedMode]);
   const activeAddrRef = useRef<string>("");
 
   const dismissToast = useCallback((id: string) => {
@@ -742,6 +757,134 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  const commandItems: CommandItem[] = useMemo(
+    () => [
+      {
+        id: "act-deposit",
+        group: "Actions",
+        label: "Deposit USDC",
+        hint: "Vault",
+        keywords: "earn yield supply",
+        onSelect: () => {
+          setTab("deposit");
+          navigateTo({ view: "vaults", vaultTab: "overview" });
+        },
+      },
+      {
+        id: "act-withdraw",
+        group: "Actions",
+        label: "Withdraw vUSDC",
+        hint: "Vault",
+        keywords: "redeem exit",
+        onSelect: () => {
+          setTab("withdraw");
+          navigateTo({ view: "vaults", vaultTab: "overview" });
+        },
+      },
+      {
+        id: "act-transfer",
+        group: "Actions",
+        label: "Transfer vUSDC",
+        hint: "SEP-41",
+        keywords: "send",
+        onSelect: () => {
+          setTab("transfer");
+          navigateTo({ view: "vaults", vaultTab: "overview" });
+        },
+      },
+      {
+        id: "act-partner",
+        group: "Actions",
+        label: "Embed Partner Widget",
+        hint: "SDK",
+        keywords: "iframe partner sdk cap84",
+        onSelect: () => openDocs("sdk-widget"),
+      },
+      {
+        id: "act-theme",
+        group: "Actions",
+        label: "Toggle Color Theme",
+        hint: theme === "dark" ? "Light" : "Dark",
+        keywords: "dark light mode",
+        onSelect: () => toggleThemeWithTransition(),
+      },
+      {
+        id: "tab-overview",
+        group: "Vault Tabs",
+        label: "Vault Overview",
+        hint: "/vaults/usdc",
+        onSelect: () => navigateTo({ view: "vaults", vaultTab: "overview" }),
+      },
+      {
+        id: "tab-breakdown",
+        group: "Vault Tabs",
+        label: "Venue Breakdown",
+        hint: "/vaults/breakdown",
+        onSelect: () => navigateTo({ view: "vaults", vaultTab: "breakdown" }),
+      },
+      {
+        id: "tab-position",
+        group: "Vault Tabs",
+        label: "Performance & P&L",
+        hint: "/vaults/position",
+        keywords: "benchmark chart share price",
+        onSelect: () => navigateTo({ view: "vaults", vaultTab: "position" }),
+      },
+      {
+        id: "tab-rebalancing",
+        group: "Vault Tabs",
+        label: "Rebalancing Guardrails",
+        hint: "/vaults/rebalancing",
+        onSelect: () => navigateTo({ view: "vaults", vaultTab: "rebalancing" }),
+      },
+      {
+        id: "tab-activity",
+        group: "Vault Tabs",
+        label: "On-Chain Activity",
+        hint: "/vaults/activity",
+        onSelect: () => navigateTo({ view: "vaults", vaultTab: "activity" }),
+      },
+      {
+        id: "page-home",
+        group: "Pages",
+        label: "Home",
+        hint: "/",
+        onSelect: () => navigateTo({ view: "overview" }),
+      },
+      {
+        id: "page-risk",
+        group: "Pages",
+        label: "Risk & Protocol 30",
+        hint: "/risk",
+        keywords: "x402 cap84 cap87",
+        onSelect: () => navigateTo({ view: "risk" }),
+      },
+      {
+        id: "page-docs",
+        group: "Pages",
+        label: "Documentation",
+        hint: "/docs",
+        onSelect: () => openDocs("overview"),
+      },
+      {
+        id: "page-ops",
+        group: "Pages",
+        label: "Operator Console",
+        hint: "/ops",
+        keywords: "guardian curator allocator",
+        onSelect: () => navigateTo({ view: "ops" }),
+      },
+      {
+        id: "page-verify",
+        group: "Pages",
+        label: "Verify Official Channels",
+        hint: "/verify",
+        onSelect: () => openLegal("verify"),
+      },
+    ],
+    [theme]
+  );
+
   function jumpToSection(id: string) {
     if (view !== "overview") {
       navigateTo({ view: "overview" });
@@ -997,6 +1140,19 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setCmdOpen(true)}
+                  aria-label="Open command palette"
+                  className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)] md:inline-flex"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  <span>Search</span>
+                  <kbd className="rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[10px]">
+                    ⌘K
+                  </kbd>
+                </button>
+
                 <Button
                   type="button"
                   variant="outline"
@@ -1340,6 +1496,18 @@ export default function App() {
                       projectedMonthlyUsd={projectedMonthlyUsd}
                     />
                   </div>
+
+                  <div className="mt-6">
+                    <TimeMachineCalculator
+                      blendedApyBps={weightedApyBps}
+                      venues={venues}
+                      onDepositAmount={(amt) => {
+                        setAmountInput(amt);
+                        setTab("deposit");
+                        navigateTo({ view: "vaults", vaultTab: "overview" });
+                      }}
+                    />
+                  </div>
                 </section>
                 </ScrollReveal>
 
@@ -1590,6 +1758,12 @@ export default function App() {
             onOpenChange={setTermsModalOpen}
             onAccept={handleAcceptTerms}
             onOpenLegalDoc={(doc) => openLegal(doc)}
+          />
+
+          <CommandPalette
+            open={cmdOpen}
+            onOpenChange={setCmdOpen}
+            items={commandItems}
           />
         </div>
       </TooltipProvider>

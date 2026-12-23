@@ -649,6 +649,7 @@ export function VaultsDashboard({
                   vault && vault.highWaterMark > 0 ? vault.highWaterMark / 10_000_000 : 1
                 }
                 blendedApyBps={blendedApyBps}
+                venues={venues}
                 costBasisUsd={userCostBasisUsd}
                 historyPoints={historyPoints}
                 historyDays={historyDays}
@@ -660,6 +661,7 @@ export function VaultsDashboard({
             ) : leftTab === "rebalancing" ? (
               <VaultRebalancingPanel
                 vault={vault}
+                venues={venues}
                 activityEvents={activityEvents}
                 explorerTxBase={explorerTxBase}
               />
