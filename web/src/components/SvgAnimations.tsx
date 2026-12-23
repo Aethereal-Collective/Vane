@@ -196,7 +196,7 @@ export function HeroCircuitSvg({
         </svg>
         <div className="flex items-center justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3 font-mono text-[11px] text-[#8F8A83]">
           <span className="inline-block h-3.5 w-36 animate-pulse rounded bg-[#22201D]" />
-          <span>Stellar Testnet</span>
+          <span>Stellar</span>
         </div>
       </div>
     );

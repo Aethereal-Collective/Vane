@@ -260,7 +260,7 @@ export async function fetchVaultSnapshot(
 ): Promise<{ vault: LiveVaultState; venues: VenueRiskInput[] }> {
   if (network !== "testnet" || !VANE_CONTRACTS.routerId) {
     throw new Error(
-      "Mainnet router is not deployed yet. Switch to Stellar Testnet for live on-chain state."
+      "Vault router is unavailable."
     );
   }
 
@@ -908,18 +908,18 @@ export async function fundTestnetAccount(
       `https://friendbot.stellar.org/?addr=${encodeURIComponent(userAddress)}`
     );
     if (res.ok) {
-      return { ok: true, message: "Testnet account funded successfully." };
+      return { ok: true, message: "Account funded successfully." };
     }
     if (res.status === 400) {
       return {
         ok: true,
         message:
-          "Account is already initialized on Testnet. Need test USDC? Use the Circle Testnet Faucet link below.",
+          "Account is already initialized.",
       };
     }
-    return { ok: false, message: `Testnet funding returned HTTP ${res.status}.` };
+    return { ok: false, message: `Account funding returned HTTP ${res.status}.` };
   } catch {
-    return { ok: false, message: "Network error reaching Testnet funding service." };
+    return { ok: false, message: "Network error reaching funding service." };
   }
 }
 
@@ -1173,7 +1173,7 @@ export async function executeX402Payment(walletAddr: string, payTo: string): Pro
   const horizonUrl = NETWORK_CONFIG.testnet.horizonUrl;
   const accRes = await fetch(`${horizonUrl}/accounts/${walletAddr}`);
   if (!accRes.ok) {
-    throw new Error("Account not funded on Stellar Testnet yet. Fund with Friendbot first.");
+    throw new Error("Account not funded yet. Fund your account first.");
   }
   const accJson = (await accRes.json()) as { sequence: string };
   const sourceAcc = new Account(walletAddr, accJson.sequence);

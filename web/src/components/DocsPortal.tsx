@@ -119,7 +119,7 @@ const CHAPTERS: ChapterMeta[] = [
     id: "contracts",
     group: "Developers",
     title: "Soroban Contract ABI",
-    summary: "Deployed Testnet contract addresses, public entrypoints, and Stellar CLI usage.",
+    summary: "Deployed contract addresses, public entrypoints, and Stellar CLI usage.",
   },
   {
     id: "sdk-widget",
@@ -225,7 +225,7 @@ const html = createVaneWidgetIframeHtml({ partnerId: ${cleanPartnerId}, theme: "
   const headlessSnippet = `import { VaneClient } from "@vane/sdk";
 
 const vane = new VaneClient({
-  network: "testnet",
+  network: "stellar",
   routerId: "${VANE_CONTRACTS.routerId || "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT"}",
   partnerId: ${cleanPartnerId},
 });
@@ -285,7 +285,7 @@ const vane = new VaneClient({
 
   const cliCommand = `stellar contract invoke --id ${
     VANE_CONTRACTS.routerId || "<ROUTER_CONTRACT_ID>"
-  } --network testnet -- get_vault_state`;
+  } -- get_vault_state`;
 
   const curlExposure = `curl -s https://vane.aethereal.top/api/v1/vault/exposure | jq .`;
   const tsX402Example = `const challenge = await fetch("https://vane.aethereal.top/api/v1/agent/risk-graph");

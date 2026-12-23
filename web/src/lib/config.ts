@@ -2,7 +2,7 @@ export type NetworkMode = "testnet" | "mainnet";
 
 export const NETWORK_CONFIG = {
   testnet: {
-    name: "Stellar Testnet",
+    name: "Stellar",
     rpcUrl: "https://soroban-testnet.stellar.org",
     horizonUrl: "https://horizon-testnet.stellar.org",
     networkPassphrase: "Test SDF Network ; September 2015",
@@ -13,7 +13,7 @@ export const NETWORK_CONFIG = {
     defindexVault: "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6",
   },
   mainnet: {
-    name: "Stellar Mainnet",
+    name: "Stellar",
     rpcUrl: "https://mainnet.sorobanrpc.com",
     horizonUrl: "https://horizon.stellar.org",
     networkPassphrase: "Public Global Stellar Network ; September 2015",

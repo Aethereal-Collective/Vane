@@ -140,7 +140,7 @@ export default function App() {
     );
   }, [hideBalances, compactNumbers]);
   const initialSnap = useMemo(() => readCachedSnapshot(), []);
-  const [network, setNetwork] = useState<NetworkMode>("testnet");
+  const network: NetworkMode = "testnet";
   const [vault, setVault] = useState<LiveVaultState | null>(() => initialSnap?.vault ?? null);
   const [venues, setVenues] = useState<VenueRiskInput[]>(() => initialSnap?.venues ?? []);
   const [loading, setLoading] = useState(!initialSnap);
@@ -692,7 +692,7 @@ export default function App() {
         }
       }
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Testnet funding failed");
+      setErrorMsg(e instanceof Error ? e.message : "Account funding failed");
     } finally {
       setSubmitting(false);
     }
@@ -1179,22 +1179,6 @@ export default function App() {
                   </AnimatePresence>
                 </Button>
 
-                <div className="hidden sm:block">
-                <Tabs
-                  value={network}
-                  onValueChange={(v) => setNetwork(v as NetworkMode)}
-                >
-                  <TabsList>
-                    <TabsTrigger value="testnet" className="font-mono">
-                      Testnet
-                    </TabsTrigger>
-                    <TabsTrigger value="mainnet" className="font-mono">
-                      Mainnet
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                </div>
-
                 <SettingsPopover
                   hideBalances={hideBalances}
                   onToggleHideBalances={() => setHideBalances((v) => !v)}
@@ -1278,58 +1262,18 @@ export default function App() {
                       ))}
                     </div>
 
-                    <div className="flex items-center justify-between gap-3 pt-1">
-                      <Tabs
-                        value={network}
-                        onValueChange={(v) => setNetwork(v as NetworkMode)}
-                      >
-                        <TabsList>
-                          <TabsTrigger value="testnet" className="font-mono">
-                            Testnet
-                          </TabsTrigger>
-                          <TabsTrigger value="mainnet" className="font-mono">
-                            Mainnet
-                          </TabsTrigger>
-                        </TabsList>
-                      </Tabs>
-
-                      {view !== "vaults" && (
+                    {view !== "vaults" && (
+                      <div className="flex items-center justify-end pt-1">
                         <Button type="button" size="sm" onClick={() => enterVaults()}>
                           Launch App
                         </Button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </motion.div>
               )}
             </AnimatePresence>
           </header>
-
-          <AnimatePresence>
-            {network === "mainnet" && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                className="overflow-hidden border-b border-[var(--border)] bg-[var(--surface-subtle)]"
-              >
-                <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-6">
-                  <span className="font-mono text-[var(--fg)]">
-                    Stellar Mainnet router deployment is pending Circle USDC SAC launch (read-only preview).
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="accent"
-                    onClick={() => setNetwork("testnet")}
-                    className="h-7 px-3 font-mono text-xs"
-                  >
-                    Switch to Testnet
-                  </Button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
 
           <AnimatePresence>
             {vault?.paused && (

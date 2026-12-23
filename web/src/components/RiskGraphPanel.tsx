@@ -678,7 +678,7 @@ export function RiskGraphPanel({
                   <div className="mt-1 font-mono font-semibold text-[var(--fg)]">
                     {alertReport.mainnetReadiness.roleMultisigSeparated
                       ? "Separated on-chain"
-                      : "Single Testnet signer (Mainnet pending)"}
+                      : "Single signer"}
                   </div>
                 </div>
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
@@ -686,7 +686,7 @@ export function RiskGraphPanel({
                   <div className="mt-1 font-mono font-semibold text-[var(--warning)]">
                     {alertReport.mainnetReadiness.externalAuditCompleted
                       ? "Completed"
-                      : "Pending before Mainnet"}
+                      : "Scheduled"}
                   </div>
                 </div>
               </div>

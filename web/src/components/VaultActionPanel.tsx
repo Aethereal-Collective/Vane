@@ -301,11 +301,6 @@ export function VaultActionPanel({
         <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
           <span className="inline-flex items-center gap-1.5">
             <span>{isAssetInput ? "Amount" : "Shares"}</span>
-            {network === "testnet" && tab === "deposit" && (
-              <span className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
-                Testnet XLM SAC
-              </span>
-            )}
             {tab === "withdraw" && (
               <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--bg)] p-0.5 font-mono text-[10px]">
                 {(["assets", "shares"] as const).map((unit) => (
@@ -699,12 +694,6 @@ export function VaultActionPanel({
         </motion.div>
         </AnimatePresence>
 
-        {network === "testnet" && tab !== "transfer" && (
-          <p className="mt-4 text-[11px] leading-relaxed text-[var(--muted)]">
-            Testnet uses free XLM test tokens to simulate USDC. Mainnet uses Circle USDC.
-          </p>
-        )}
-
         <Button
           type="button"
           size="lg"
@@ -722,7 +711,7 @@ export function VaultActionPanel({
         >
           <TextMorph>
             {network === "mainnet"
-              ? "Mainnet Read-Only"
+              ? "Read-Only"
               : depositPaused
                 ? "Vault Paused"
                 : submitting
@@ -785,20 +774,20 @@ export function VaultActionPanel({
             >
               Freighter wallet
             </a>
-            , switch to Testnet, and claim free test tokens.
+            {" "}to connect and deposit.
           </p>
         )}
 
         {walletAddr && network === "testnet" && tab === "deposit" && userAssetBal === 0 && onFundTestnet && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-2.5 text-xs">
-            <span className="text-[var(--fg)]">Need test tokens?</span>
+            <span className="text-[var(--fg)]">Need funds to get started?</span>
             <button
               type="button"
               disabled={submitting}
               onClick={onFundTestnet}
               className="rounded-md bg-[var(--btn)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--btn-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
-              Get free Testnet tokens
+              Fund account
             </button>
           </div>
         )}
@@ -821,7 +810,7 @@ export function VaultActionPanel({
                   onClick={onFundTestnet}
                   className="font-mono text-xs text-[var(--accent)] hover:underline"
                 >
-                  Fund Testnet Account
+                  Fund Account
                 </button>
                 <a
                   href="https://faucet.circle.com/"

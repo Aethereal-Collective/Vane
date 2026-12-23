@@ -229,11 +229,6 @@ export function VaultsDashboard({
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--fg-body)]">
               <span>{NETWORK_CONFIG[network].name}</span>
-              {network === "testnet" && (
-                <span className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
-                  Testnet uses XLM test tokens (Mainnet uses Circle USDC)
-                </span>
-              )}
             </div>
           </div>
         </div>
