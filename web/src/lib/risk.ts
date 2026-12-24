@@ -133,6 +133,11 @@ export function getTierWeight(riskTier: number): number {
 export function shortVenueName(name: string): string {
   const lower = name.toLowerCase();
   if (lower.includes("soroswap") && lower.includes("busdc")) return "Soroswap bUSDC";
+  if (lower.includes("soroswap") && lower.includes("usdc/eurc")) return "Soroswap USDC/EURC";
+  if (lower.includes("soroswap") && lower.includes("eurc/usdc")) return "Soroswap EURC/USDC";
+  if (lower.includes("soroswap") && lower.includes("eurc/xlm")) return "Soroswap EURC/XLM";
+  if (lower.includes("soroswap") && lower.includes("usdc/xlm")) return "Soroswap USDC/XLM";
+  if (lower.includes("soroswap") && lower.includes("xlm/usdc")) return "Soroswap XLM/USDC";
   if (lower.includes("soroswap") && lower.includes("usdc")) return "Soroswap USDC";
   if (lower.includes("blend")) return "Blend V2";
   if (lower.includes("defindex")) return "DeFindex";

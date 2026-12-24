@@ -1,21 +1,23 @@
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
-import type { VenueRiskInput } from "../lib/risk";
+import { VAULTS, type VaultRegistryEntry } from "../lib/config";
+import { formatVaultAmount, type VenueRiskInput } from "../lib/risk";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 
 interface TimeMachineCalculatorProps {
+  activeVault?: VaultRegistryEntry;
   blendedApyBps: number;
   venues: VenueRiskInput[];
   onDepositAmount: (amount: string) => void;
 }
 
 const PRESETS = [
-  { label: "$1K", value: 1000 },
-  { label: "$10K", value: 10000 },
-  { label: "$50K", value: 50000 },
-  { label: "$100K", value: 100000 },
-  { label: "$250K", value: 250000 },
+  { short: "1K", value: 1000 },
+  { short: "10K", value: 10000 },
+  { short: "50K", value: 50000 },
+  { short: "100K", value: 100000 },
+  { short: "250K", value: 250000 },
 ];
 
 const WINDOWS = [
@@ -26,6 +28,7 @@ const WINDOWS = [
 ];
 
 export function TimeMachineCalculator({
+  activeVault = VAULTS.usdc,
   blendedApyBps,
   venues,
   onDepositAmount,
@@ -40,8 +43,11 @@ export function TimeMachineCalculator({
   const isolatedCount = venues.filter((v) => v.status !== "Active").length;
 
   const formattedAmount = amount.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  const fmtDollar = (val: number) =>
-    val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtAsset = (val: number) =>
+    formatVaultAmount(Math.round(val * 10_000_000), {
+      unitPrefix: activeVault.unitPrefix,
+      assetSymbol: activeVault.assetSymbol,
+    });
 
   return (
     <Card>
@@ -77,20 +83,24 @@ export function TimeMachineCalculator({
             htmlFor="time-machine-amount"
             className="block text-xs font-medium text-[var(--fg-body)]"
           >
-            Simulated deposit (USDC)
+            Simulated deposit ({activeVault.assetSymbol})
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[160px]">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-[var(--muted)]">
-                $
-              </span>
+              {activeVault.unitPrefix && (
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-[var(--muted)]">
+                  {activeVault.unitPrefix}
+                </span>
+              )}
               <input
                 id="time-machine-amount"
                 type="number"
                 min={0}
                 value={amountText}
                 onChange={(e) => setAmountText(e.target.value.replace(/-/g, ""))}
-                className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] pl-7 pr-3 font-mono text-sm font-semibold text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                className={`h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] ${
+                  activeVault.unitPrefix ? "pl-7" : "pl-3"
+                } pr-3 font-mono text-sm font-semibold text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none`}
               />
             </div>
             <div className="flex flex-wrap gap-1.5 font-mono text-xs">
@@ -105,7 +115,8 @@ export function TimeMachineCalculator({
                       : "border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]"
                   }`}
                 >
-                  {p.label}
+                  {activeVault.unitPrefix}
+                  {p.short}
                 </button>
               ))}
             </div>
@@ -123,10 +134,10 @@ export function TimeMachineCalculator({
               If deposited {days}d ago in Vane
             </div>
             <div className="mt-1 text-xl font-semibold text-[var(--positive)]">
-              +${fmtDollar(earnedUsd)}
+              +{fmtAsset(earnedUsd)}
             </div>
             <div className="mt-1 text-[11px] text-[var(--muted)]">
-              vs $0.00 holding idle assets
+              vs {fmtAsset(0)} holding idle assets
             </div>
           </div>
 
@@ -134,7 +145,7 @@ export function TimeMachineCalculator({
             <div>
               <div className="text-[11px] text-[var(--muted)]">Weekly opportunity cost</div>
               <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                +${fmtDollar(weeklyOpportunityCost)} / wk
+                +{fmtAsset(weeklyOpportunityCost)} / wk
               </div>
             </div>
             <Button
@@ -142,7 +153,10 @@ export function TimeMachineCalculator({
               onClick={() => onDepositAmount(String(amount > 0 ? amount : 10000))}
               className="mt-3 w-full"
             >
-              Deposit ${formattedAmount}
+              Deposit{" "}
+              {activeVault.unitPrefix
+                ? `${activeVault.unitPrefix}${formattedAmount}`
+                : `${formattedAmount} ${activeVault.assetSymbol}`}
               <ArrowRight className="ml-1.5 h-4 w-4" />
             </Button>
           </div>

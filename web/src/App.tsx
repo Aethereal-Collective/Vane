@@ -1516,6 +1516,7 @@ export default function App() {
 
                   <div className="mt-6">
                     <AllocationMethodology
+                      activeVault={activeVault}
                       vault={vault}
                       venues={venues}
                       simAmount={parsedSimAmount}
@@ -1528,6 +1529,7 @@ export default function App() {
 
                   <div className="mt-6">
                     <TimeMachineCalculator
+                      activeVault={activeVault}
                       blendedApyBps={weightedApyBps}
                       venues={venues}
                       onDepositAmount={(amt) => {

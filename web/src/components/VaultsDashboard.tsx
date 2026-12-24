@@ -419,7 +419,9 @@ export function VaultsDashboard({
                       <div className="p-4">
                         <div className="text-[11px] text-[var(--muted)]">{activeVault.shareSymbol} Rate</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                          ${sharePrice.toFixed(4)}
+                          {activeVault.unitPrefix
+                            ? `${activeVault.unitPrefix}${sharePrice.toFixed(4)}`
+                            : `${sharePrice.toFixed(4)} ${activeVault.assetSymbol}`}
                         </div>
                       </div>
                     </div>

@@ -482,13 +482,17 @@ export function VaultActionPanel({
                 <span className="text-[var(--muted)]">Est. Annual Yield ({formatApy(blendedApyBps)})</span>
                 <span className="font-mono font-semibold text-[var(--accent)] tabular-nums">
                   {estAnnualYieldUsd >= 1_000_000 ? (
-                    `+${formatCompactUsd(estAnnualYieldUsd)} / yr`
+                    `+${formatVaultAmount(Math.round(estAnnualYieldUsd * 10_000_000), {
+                      unitPrefix: activeVault.unitPrefix,
+                      assetSymbol: activeVault.assetSymbol,
+                      compact: true,
+                    })} / yr`
                   ) : (
                     <NumberTicker
                       value={estAnnualYieldUsd}
                       decimals={2}
-                      prefix="+$"
-                      suffix=" / yr"
+                      prefix={activeVault.unitPrefix ? `+${activeVault.unitPrefix}` : "+"}
+                      suffix={activeVault.unitPrefix ? " / yr" : ` ${activeVault.assetSymbol} / yr`}
                       startOnView={false}
                     />
                   )}

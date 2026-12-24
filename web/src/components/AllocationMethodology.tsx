@@ -15,18 +15,20 @@ import {
   TableHeader,
   TableRow,
 } from "./ui/table";
+import { VAULTS, type VaultRegistryEntry } from "../lib/config";
 import {
   computeWaterFillingAllocation,
   evaluateVenueRisk,
   formatApy,
   formatCompactUsd,
-  formatUsd,
+  formatVaultAmount,
   type VenueRiskInput,
 } from "../lib/risk";
 import type { LiveVaultState } from "../lib/stellar";
 import { ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 
 interface AllocationMethodologyProps {
+  activeVault?: VaultRegistryEntry;
   vault: LiveVaultState | null;
   venues: VenueRiskInput[];
   simAmount: number;
@@ -37,6 +39,7 @@ interface AllocationMethodologyProps {
 }
 
 export function AllocationMethodology({
+  activeVault = VAULTS.usdc,
   vault,
   venues,
   simAmount,
@@ -110,13 +113,13 @@ export function AllocationMethodology({
           <div className="grid grid-cols-1 items-center gap-6 border-b border-[var(--border)] bg-[var(--bg-2)]/60 px-5 py-4 lg:grid-cols-12">
             <div className="lg:col-span-7">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
-                <span>Simulated Deposit (USD)</span>
+                <span>Simulated Deposit ({activeVault.assetSymbol})</span>
                 <div className="flex gap-1.5">
                   {[
-                    { label: "$1K", value: 1000 },
-                    { label: "$10K", value: 10000 },
-                    { label: "$100K", value: 100000 },
-                    { label: "$500K", value: 500000 },
+                    { label: `${activeVault.unitPrefix}1K`, value: 1000 },
+                    { label: `${activeVault.unitPrefix}10K`, value: 10000 },
+                    { label: `${activeVault.unitPrefix}100K`, value: 100000 },
+                    { label: `${activeVault.unitPrefix}500K`, value: 500000 },
                   ].map((p) => (
                     <motion.div key={p.value} whileTap={{ scale: 0.94 }}>
                       <Button
@@ -139,20 +142,22 @@ export function AllocationMethodology({
 
               <div className="mt-2.5 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <div className="relative flex items-center sm:w-52 shrink-0">
-                  <span className="pointer-events-none absolute left-3 font-mono text-sm font-semibold text-[var(--muted)]">
-                    $
-                  </span>
+                  {activeVault.unitPrefix && (
+                    <span className="pointer-events-none absolute left-3 font-mono text-sm font-semibold text-[var(--muted)]">
+                      {activeVault.unitPrefix}
+                    </span>
+                  )}
                   <Input
                     type="number"
                     min="0"
                     step="any"
-                    aria-label="Simulated deposit amount in USD"
+                    aria-label={`Simulated deposit amount in ${activeVault.assetSymbol}`}
                     value={simAmountStr ?? String(simAmount)}
                     onChange={(e) => onSimAmountChange(e.target.value)}
-                    className="h-9 pl-6 pr-14 font-mono text-base"
+                    className={`h-9 ${activeVault.unitPrefix ? "pl-6" : "pl-3"} pr-14 font-mono text-base`}
                   />
                   <span className="pointer-events-none absolute right-3 font-mono text-[11px] font-medium text-[var(--muted)]">
-                    USDC
+                    {activeVault.assetSymbol}
                   </span>
                 </div>
 
@@ -179,7 +184,8 @@ export function AllocationMethodology({
                     <NumberTicker
                       value={projectedAnnualUsd ?? 0}
                       decimals={2}
-                      prefix="+$"
+                      prefix={activeVault.unitPrefix ? `+${activeVault.unitPrefix}` : "+"}
+                      suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
                       locale="en-US"
                       startOnView={false}
                     />
@@ -195,7 +201,8 @@ export function AllocationMethodology({
                     <NumberTicker
                       value={projectedMonthlyUsd ?? 0}
                       decimals={2}
-                      prefix="+$"
+                      prefix={activeVault.unitPrefix ? `+${activeVault.unitPrefix}` : "+"}
+                      suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
                       locale="en-US"
                       startOnView={false}
                     />
@@ -227,7 +234,10 @@ export function AllocationMethodology({
                       {b.pct.toFixed(1)}%
                     </span>
                     <span className="text-xs text-[var(--muted)]">
-                      {formatUsd(b.usd)}
+                      {formatVaultAmount(b.usd, {
+                        unitPrefix: activeVault.unitPrefix,
+                        assetSymbol: activeVault.assetSymbol,
+                      })}
                     </span>
                   </div>
                 </div>
@@ -244,7 +254,13 @@ export function AllocationMethodology({
                 <TableHead className="px-3">Tier-Adj -&gt; Marginal</TableHead>
                 <TableHead className="px-3">On-Chain / Cap</TableHead>
                 <TableHead className="px-3 text-right">
-                  Water-Fill ({formatCompactUsd(simAmount)})
+                  Water-Fill (
+                  {formatVaultAmount(Math.round(simAmount * 10_000_000), {
+                    unitPrefix: activeVault.unitPrefix,
+                    assetSymbol: activeVault.assetSymbol,
+                    compact: true,
+                  })}
+                  )
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -345,7 +361,10 @@ export function AllocationMethodology({
                           />
                         </div>
                         <span className="font-semibold text-[var(--fg)]">
-                          {formatUsd(Math.round(entry.allocatedUsd * 10_000_000))}
+                          {formatVaultAmount(Math.round(entry.allocatedUsd * 10_000_000), {
+                            unitPrefix: activeVault.unitPrefix,
+                            assetSymbol: activeVault.assetSymbol,
+                          })}
                         </span>
                         <span className="text-[var(--muted)] w-11 text-right">
                           {entry.allocatedPct.toFixed(1)}%
