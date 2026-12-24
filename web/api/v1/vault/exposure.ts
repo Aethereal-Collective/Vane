@@ -1,8 +1,17 @@
 import { fetchLiveOnChainExposure } from "../../../src/lib/apiHandlers.js";
 
-export async function GET(): Promise<Response> {
+export async function GET(req?: Request): Promise<Response> {
+  let vault: string | undefined;
+  try {
+    if (req?.url) {
+      vault = new URL(req.url).searchParams.get("vault") || undefined;
+    }
+  } catch {
+    vault = undefined;
+  }
   const out = await fetchLiveOnChainExposure(
-    typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {}
+    typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {},
+    vault
   );
   return new Response(JSON.stringify(out.body, null, 2), {
     status: out.status,

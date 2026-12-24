@@ -2,6 +2,7 @@ import { cn } from "../lib/utils";
 
 export const PROTOCOL_LOGOS = {
   usdc: "/logos/usdc.svg",
+  eur: "/logos/eurc.svg",
   blend: "/logos/blend.svg",
   defindex: "/logos/defindex.svg",
   spectra: "/logos/spectra.svg",

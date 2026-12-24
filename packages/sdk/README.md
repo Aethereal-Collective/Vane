@@ -1,15 +1,15 @@
 # @vane/sdk
 
-TypeScript SDK for integrating Vane USDC Yield Vault (`vUSDC`) and Partner Gateway attribution on Stellar Soroban.
+TypeScript SDK for integrating Vane isolated yield vaults (`vUSDC`, `vXLM`, `vEUR`) and Partner Gateway attribution on Stellar Protocol 30.
 
 ## Quickstart
 
 ```ts
-import { VaneClient, buildVaneWidgetUrl } from "@vane/sdk";
+import { VaneClient, VANE_TESTNET_VAULTS, buildVaneWidgetUrl } from "@vane/sdk";
 
 const client = new VaneClient({
   network: "testnet",
-  routerId: "CCSONVVM4CP2762BDYWJIBLOJV2DM7SGCNWW6Z3UVNFQ6OWUDF4ZOG6B",
+  routerId: VANE_TESTNET_VAULTS.usdc.routerId,
   partnerId: 1042,
 });
 
@@ -20,3 +20,9 @@ const xdr = await client.buildDepositWithPartnerTx({
   slippageBps: 50,
 });
 ```
+
+## Live Vault Presets (`VANE_TESTNET_VAULTS`)
+
+- `usdc` (`vUSDC`): `CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD`
+- `xlm` (`vXLM`): `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT`
+- `eur` (`vEUR`): `CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY`

@@ -70,7 +70,7 @@ export function VaultBreakdownPanel({
       }
       if ((vault?.idleAssets ?? 0) > 0) {
         top.push({
-          label: "Idle USDC Buffer",
+          label: "Idle Buffer",
           assets: vault!.idleAssets,
           apyBps: 0,
         });
@@ -91,7 +91,7 @@ export function VaultBreakdownPanel({
         return { label, assets, apyBps };
       });
       if ((vault?.idleAssets ?? 0) > 0) {
-        tiers.push({ label: "Idle USDC Buffer", assets: vault!.idleAssets, apyBps: 0 });
+        tiers.push({ label: "Idle Buffer", assets: vault!.idleAssets, apyBps: 0 });
       }
       return tiers.filter((s) => s.assets > 0);
     }
@@ -111,7 +111,7 @@ export function VaultBreakdownPanel({
       return { label: p, assets, apyBps };
     });
     if ((vault?.idleAssets ?? 0) > 0) {
-      items.push({ label: "Idle USDC Buffer", assets: vault!.idleAssets, apyBps: 0 });
+      items.push({ label: "Idle Buffer", assets: vault!.idleAssets, apyBps: 0 });
     }
     return items.filter((s) => s.assets > 0);
   }, [groupBy, venues, vault]);

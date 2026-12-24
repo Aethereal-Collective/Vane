@@ -7,6 +7,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { VAULT_META } from "../lib/config";
 import type { LiveVaultState } from "../lib/stellar";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 
@@ -100,7 +101,7 @@ export function AnimatedHwmChart({
           <div className="p-4">
             <div className="text-[11px] text-[var(--muted)]">Fees Minted</div>
             <div className="mt-1 text-sm font-semibold text-[var(--fg)]">
-              {(totalFeesMinted / 10_000_000).toFixed(2)} vUSDC
+              {(totalFeesMinted / 10_000_000).toFixed(2)} {VAULT_META.shareSymbol}
             </div>
           </div>
         </div>

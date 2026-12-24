@@ -73,6 +73,37 @@ export function getPoolTvlUsd(protocolTag: string): number | null {
   return typeof val === "number" && Number.isFinite(val) && val > 0 ? val : null;
 }
 
+export function computeVaultNetApyBps(
+  venues: Pick<VenueRiskInput, "status" | "apyBps" | "realAssets" | "maxAllocationBps">[],
+  totalAssets: number,
+  idleBufferBps = 1_000
+): number {
+  if (totalAssets > 0) {
+    let sum = 0;
+    for (const v of venues) {
+      if (v.status === "Active" || v.status === "WindDown") {
+        sum += v.apyBps * v.realAssets;
+      }
+    }
+    return Math.round(sum / totalAssets);
+  }
+
+  const active = venues.filter((v) => v.status === "Active" && v.maxAllocationBps > 0);
+  if (active.length === 0) return 0;
+
+  let capSum = 0;
+  let weightedSum = 0;
+  for (const v of active) {
+    capSum += v.maxAllocationBps;
+    weightedSum += v.apyBps * v.maxAllocationBps;
+  }
+  if (capSum <= 0) return 0;
+
+  const deployableBps = Math.max(0, 10_000 - idleBufferBps);
+  const effectiveDeployBps = Math.min(capSum, deployableBps);
+  return Math.round((weightedSum / capSum) * (effectiveDeployBps / 10_000));
+}
+
 export function computeDynamicCapBps(
   venue: Pick<VenueRiskInput, "status" | "maxAllocationBps" | "utilizationBps" | "maxUtilBps">
 ): number {
@@ -338,6 +369,36 @@ export function formatUsd(raw7: number): string {
 
 export function formatAsset(raw7: number, _symbol?: string): string {
   return formatUsd(raw7);
+}
+
+export function formatVaultAmount(
+  raw7: number,
+  opts?: {
+    unitPrefix?: string;
+    assetSymbol?: string;
+    compact?: boolean;
+    decimals?: number;
+  }
+): string {
+  const val = raw7 / 10_000_000;
+  const prefix = opts?.unitPrefix ?? "$";
+  const symbol = opts?.assetSymbol ?? "USDC";
+  const decimals = opts?.decimals ?? 2;
+
+  if (opts?.compact && Math.abs(val) >= 1_000) {
+    const scaled =
+      Math.abs(val) >= 1_000_000
+        ? `${(val / 1_000_000).toFixed(1)}M`
+        : `${(val / 1_000).toFixed(1)}K`;
+    return prefix ? `${prefix}${scaled}` : `${scaled} ${symbol}`;
+  }
+
+  const formatted = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(val);
+
+  return prefix ? `${prefix}${formatted}` : `${formatted} ${symbol}`;
 }
 
 export function formatApy(bps: number): string {

@@ -9,13 +9,14 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { CopyButton } from "@/components/motion/copy-button";
-import type { NetworkMode } from "../lib/config";
-import { formatUsd, shortAddr } from "../lib/risk";
+import { VAULTS, type NetworkMode, type VaultRegistryEntry } from "../lib/config";
+import { formatVaultAmount, shortAddr } from "../lib/risk";
 import { Button } from "./ui/button";
 
 interface WalletMenuProps {
   walletAddr: string;
   network: NetworkMode;
+  activeVault?: VaultRegistryEntry;
   userAssetBal: number;
   userShares: number;
   sharePrice: number;
@@ -31,6 +32,7 @@ interface WalletMenuProps {
 export function WalletMenu({
   walletAddr,
   network,
+  activeVault = VAULTS.xlm,
   userAssetBal,
   userShares,
   sharePrice,
@@ -137,25 +139,25 @@ export function WalletMenu({
           </div>
 
           <div className="space-y-2 border-b border-[var(--border)] py-3 font-mono text-xs tabular-nums">
-            <div className="flex items-center justify-between" title={hideBalances ? formatUsd(userAssetBal) : undefined}>
-              <span className="text-[var(--muted)]">USDC Balance</span>
+            <div className="flex items-center justify-between" title={hideBalances ? formatVaultAmount(userAssetBal, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol }) : undefined}>
+              <span className="text-[var(--muted)]">{activeVault.assetSymbol} Balance</span>
               <span className="font-medium text-[var(--fg)]">
-                {hideBalances ? "••••••" : formatUsd(userAssetBal)}
+                {hideBalances ? "••••••" : formatVaultAmount(userAssetBal, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol })}
               </span>
             </div>
             <div
               className="flex items-center justify-between"
-              title={hideBalances ? `${(userShares / 10_000_000).toFixed(2)} vUSDC` : undefined}
+              title={hideBalances ? `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}` : undefined}
             >
-              <span className="text-[var(--muted)]">vUSDC Shares</span>
+              <span className="text-[var(--muted)]">{activeVault.shareSymbol} Shares</span>
               <span className="font-medium text-[var(--fg)]">
-                {hideBalances ? "••••••" : `${(userShares / 10_000_000).toFixed(2)} vUSDC`}
+                {hideBalances ? "••••••" : `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`}
               </span>
             </div>
-            <div className="flex items-center justify-between" title={hideBalances ? formatUsd(positionValueRaw) : undefined}>
+            <div className="flex items-center justify-between" title={hideBalances ? formatVaultAmount(positionValueRaw, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol }) : undefined}>
               <span className="text-[var(--muted)]">Position Value</span>
               <span className="font-semibold text-[var(--accent)]">
-                {hideBalances ? "••••••" : formatUsd(positionValueRaw)}
+                {hideBalances ? "••••••" : formatVaultAmount(positionValueRaw, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol })}
               </span>
             </div>
           </div>

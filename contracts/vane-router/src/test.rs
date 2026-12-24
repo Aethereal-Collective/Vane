@@ -2475,6 +2475,15 @@ fn test_security_read_only_reentrancy_blocked_on_nav_views() {
 
     h.router.deposit(&user, &100_0000000);
     assert!(reent_client.read_only_reentrancy_blocked());
+    // Directly verify contract-level ReentrancyLock guard on read-only NAV views
+    h.env.as_contract(&h.router_id, || {
+        h.env.storage().instance().set(&DataKey::ReentrancyLock, &true);
+    });
+    assert_eq!(h.router.try_share_price(), Err(Ok(RouterError::Reentrancy)));
+    assert_eq!(h.router.try_total_assets(), Err(Ok(RouterError::Reentrancy)));
+    h.env.as_contract(&h.router_id, || {
+        h.env.storage().instance().set(&DataKey::ReentrancyLock, &false);
+    });
     // Normal view calls succeed cleanly once lock is released
     assert!(h.router.share_price() > 0);
     assert!(h.router.total_assets() > 0);
@@ -3160,4 +3169,359 @@ fn test_dynamic_cap_tapers_with_utilization_and_spreads_across_all_healthy_venue
 
     let targets = h.router.get_dynamic_targets();
     assert_eq!(targets.len(), 3);
+}
+
+#[test]
+fn test_vault_metadata_update_and_abdicate() {
+    let h = setup();
+    assert_eq!(h.router.name(), String::from_str(&h.env, "Vane Yield USDC"));
+    assert_eq!(h.router.symbol(), String::from_str(&h.env, "vUSDC"));
+
+    h.router.set_vault_metadata(
+        &String::from_str(&h.env, "Vane Yield XLM"),
+        &String::from_str(&h.env, "vXLM"),
+    );
+    assert_eq!(h.router.name(), String::from_str(&h.env, "Vane Yield XLM"));
+    assert_eq!(h.router.symbol(), String::from_str(&h.env, "vXLM"));
+
+    let sel = Symbol::new(&h.env, "set_meta");
+    assert!(!h.router.is_abdicated(&sel));
+    h.router.abdicate(&sel);
+    assert!(h.router.is_abdicated(&sel));
+
+    assert_eq!(
+        h.router.try_set_vault_metadata(
+            &String::from_str(&h.env, "Vane Yield EUR"),
+            &String::from_str(&h.env, "vEUR"),
+        ),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+}
+
+#[test]
+fn test_morpho_v2_first_total_assets_blocks_same_ledger_flash_cap_bypass() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    let attacker = Address::generate(&h.env);
+    h.token_admin.mint(&user, &100_0000000);
+    h.token_admin.mint(&attacker, &1_000_0000000);
+
+    // Normal 100 USDC deposit
+    h.router.deposit(&user, &100_0000000);
+    let spectra_before = h.spectra.real_assets();
+    assert!(spectra_before <= 30_0000000);
+
+    // Attacker flash-deposits 1,000 USDC in a single transaction:
+    // internal_harvest anchors first_total_assets = 100 USDC BEFORE pulling attacker's 1,000 USDC,
+    // so auto_route_idle cannot route 30% of 1,100 USDC (330 USDC) into Spectra; it stays capped at 30 USDC!
+    h.router.deposit(&attacker, &1_000_0000000);
+    assert!(h.spectra.real_assets() <= 30_0000000);
+}
+
+#[test]
+fn test_morpho_v2_abdicate_permanently_locks_fee_and_upgrade() {
+    let h = setup();
+    let fee_sel = Symbol::new(&h.env, "fee_inc");
+    let upg_sel = Symbol::new(&h.env, "upgrade");
+
+    h.router.abdicate(&fee_sel);
+    h.router.abdicate(&upg_sel);
+    assert!(h.router.is_abdicated(&fee_sel));
+    assert!(h.router.is_abdicated(&upg_sel));
+
+    assert_eq!(
+        h.router.try_submit_fee_increase(&1_500u32),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+    let wasm = soroban_sdk::BytesN::from_array(&h.env, &[1u8; 32]);
+    assert_eq!(
+        h.router.try_submit_upgrade(&wasm),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+}
+
+#[test]
+fn test_morpho_v2_max_rate_caps_excess_yield_velocity() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &1_000_0000000);
+
+    // Rejects > 20_000 bps (200% APR)
+    assert_eq!(
+        h.router.try_set_max_rate_bps(&20_001u32),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+
+    h.router.deposit(&user, &1_000_0000000);
+    // Enable max_rate_bps = 500 (5% APR -> max ~50 USDC gain over 365 days)
+    h.router.set_max_rate_bps(&500u32);
+    assert_eq!(h.router.max_rate_bps(), 500u32);
+
+    let state_before = h.router.get_vault_state();
+    // Raise Blend APY to 100% (10_000 bps) -> ~500 USDC yield over 365 days on 500 USDC deployed
+    h.blend.update_metrics(&10_000u32, &6_400u32, &1_850u32);
+    let t0 = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| li.timestamp = t0 + 365 * 86_400);
+    h.token_admin.mint(&user, &500_0000000);
+    h.blend.fund_yield(&user, &500_0000000);
+
+    h.router.harvest_and_accrue();
+    let state_after = h.router.get_vault_state();
+
+    // Excess yield above 5% APR is locked into LockedProfit, keeping effective share_price <= 1.06x (vs ~1.45x uncapped)
+    assert!(h.router.locked_profit() > 100_0000000);
+    assert!(state_after.share_price <= state_before.share_price + 600_000);
+}
+
+// =============================================================================
+// BATTLE-TESTED E2E UAT SUITE (Normal, Edge, Special, Unwanted, Hack, Exploit)
+// =============================================================================
+
+#[test]
+fn test_uat_normal_isolated_multi_vault_metadata_and_lifecycle() {
+    let env = Env::default();
+    env.cost_estimate().budget().reset_unlimited();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_765_000_000;
+        li.sequence_number = 300_000;
+    });
+
+    let admin = Address::generate(&env);
+    let roles = Roles {
+        owner: Address::generate(&env),
+        curator: Address::generate(&env),
+        allocator: Address::generate(&env),
+        guardian: Address::generate(&env),
+        fee_receiver: Address::generate(&env),
+        protocol_treasury: Address::generate(&env),
+    };
+
+    let specs = [
+        ("Vane Yield USDC", "vUSDC", 500_0000000i128),
+        ("Vane Yield XLM", "vXLM", 1_200_0000000i128),
+        ("Vane Yield EUR", "vEUR", 250_0000000i128),
+    ];
+
+    for (v_name, v_sym, dep_amt) in specs {
+        let sac = env.register_stellar_asset_contract_v2(admin.clone());
+        let asset = sac.address();
+        let token_admin = StellarAssetClient::new(&env, &asset);
+        let router_id = env.register(VaneRouter, (&asset, &roles, 1_000u32, 1_000u32));
+        let router = VaneRouterClient::new(&env, &router_id);
+
+        router.set_vault_metadata(
+            &String::from_str(&env, v_name),
+            &String::from_str(&env, v_sym),
+        );
+        assert_eq!(router.name(), String::from_str(&env, v_name));
+        assert_eq!(router.symbol(), String::from_str(&env, v_sym));
+
+        let user = Address::generate(&env);
+        token_admin.mint(&user, &dep_amt);
+        let shares = router.deposit(&user, &dep_amt);
+        assert!(shares > 0);
+
+        // Simulate yield accrual on the vault
+        token_admin.mint(&router_id, &(dep_amt / 10));
+        router.harvest_and_accrue();
+
+        let out = router.withdraw(&user, &shares);
+        assert!(out >= dep_amt);
+        assert_eq!(router.balance(&user), 0);
+    }
+}
+
+#[test]
+fn test_uat_edge_1_stroop_dust_and_zero_share_mint_rejected() {
+    let h = setup();
+    let whale = Address::generate(&h.env);
+    let dust_user = Address::generate(&h.env);
+    h.token_admin.mint(&whale, &1_000_0000000);
+    h.token_admin.mint(&dust_user, &100);
+
+    h.router.deposit(&whale, &1_000_0000000);
+    // Double share price via yield so 1 stroop worth of shares < 1 stroop
+    h.token_admin.mint(&h.router_id, &1_000_0000000);
+    h.router.harvest_and_accrue();
+
+    // 1-stroop dust deposit yields at most 1 share -> never inflates or drains
+    let res = h.router.try_deposit(&dust_user, &1);
+    if let Ok(Ok(sh)) = res {
+        assert!(sh <= 1);
+    }
+    // 10-stroop dust cycle cannot drain vault
+    let bal_before = h.router.get_vault_state().total_assets;
+    for _ in 0..5 {
+        let s = h.router.deposit(&dust_user, &10);
+        if s > 0 {
+            h.router.withdraw(&dust_user, &s);
+        }
+    }
+    let bal_after = h.router.get_vault_state().total_assets;
+    assert!(bal_after >= bal_before);
+}
+
+#[test]
+fn test_uat_special_max_rate_plus_profit_unlock_and_abdicate_matrix() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &1_000_0000000);
+    h.router.deposit(&user, &1_000_0000000);
+
+    h.router.set_profit_unlock_period(&21_600u64);
+    h.router.set_max_rate_bps(&1_500u32);
+
+    let t0 = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| li.timestamp = t0 + 30);
+    h.token_admin.mint(&h.router_id, &200_0000000);
+    let before = h.router.get_vault_state();
+    h.router.harvest_and_accrue();
+    let after = h.router.get_vault_state();
+    assert!(after.total_assets <= before.total_assets + 100);
+
+    // Abdicate every sensitive governance selector and verify permanent lock
+    let selectors = [
+        "roles", "set_fee", "fee_inc", "tl_red", "cap_inc", "upgrade", "max_rate", "set_meta",
+    ];
+    for s in selectors {
+        let sym = Symbol::new(&h.env, s);
+        h.router.abdicate(&sym);
+        assert!(h.router.is_abdicated(&sym));
+    }
+
+    assert_eq!(
+        h.router.try_set_roles(&h.roles),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+    assert_eq!(
+        h.router.try_set_performance_fee_bps(&500),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+    assert_eq!(
+        h.router.try_submit_fee_increase(&1_500),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+    assert_eq!(
+        h.router.try_submit_timelock_reduction(&0),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+    assert_eq!(
+        h.router
+            .try_submit_cap_increase(&h.blend_id, &5_000, &100_0000000, &AdapterStatus::Active),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+    assert_eq!(
+        h.router
+            .try_submit_upgrade(&soroban_sdk::BytesN::from_array(&h.env, &[7u8; 32])),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+    assert_eq!(
+        h.router.try_set_max_rate_bps(&1_000),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+    assert_eq!(
+        h.router.try_set_vault_metadata(
+            &String::from_str(&h.env, "X"),
+            &String::from_str(&h.env, "X"),
+        ),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
+}
+
+#[test]
+fn test_uat_unwanted_empty_metadata_self_rebalance_and_invalid_bounds() {
+    let h = setup();
+    let user = Address::generate(&h.env);
+    h.token_admin.mint(&user, &100_0000000);
+    h.router.deposit(&user, &100_0000000);
+
+    assert_eq!(
+        h.router.try_set_vault_metadata(
+            &String::from_str(&h.env, ""),
+            &String::from_str(&h.env, "vX"),
+        ),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    assert_eq!(
+        h.router.try_set_vault_metadata(
+            &String::from_str(&h.env, "Vane"),
+            &String::from_str(&h.env, ""),
+        ),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    assert_eq!(
+        h.router.try_rebalance(&h.blend_id, &h.blend_id, &10_0000000),
+        Err(Ok(RouterError::SameAdapter))
+    );
+    assert_eq!(
+        h.router.try_set_idle_buffer_bps(&5_001),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    assert_eq!(
+        h.router.try_set_performance_fee_bps(&2_001),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    assert_eq!(
+        h.router.try_set_rebalance_cooldown(&86_401),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+    assert_eq!(
+        h.router.try_set_max_rate_bps(&20_001),
+        Err(Ok(RouterError::InvalidConfig))
+    );
+}
+
+#[test]
+fn test_uat_hack_cap87_expired_deadline_and_wrong_nonce_pq_pause_rejected() {
+    let h = setup();
+    let pq_pk = soroban_sdk::BytesN::from_array(&h.env, &[0x42u8; 1952]);
+    h.router.set_guardian_pq_key(&pq_pk);
+
+    let forged_sig = soroban_sdk::BytesN::from_array(&h.env, &[0u8; 3309]);
+    let now = h.env.ledger().timestamp();
+
+    let expected_nonce = h.router.guardian_pq_nonce();
+    assert_eq!(
+        h.router
+            .try_pq_emergency_pause(&true, &expected_nonce, &(now - 1), &forged_sig),
+        Err(Ok(RouterError::SignatureExpired))
+    );
+    assert_eq!(
+        h.router
+            .try_pq_emergency_pause(&true, &(expected_nonce + 99), &(now + 600), &forged_sig),
+        Err(Ok(RouterError::InvalidPqNonce))
+    );
+}
+
+#[test]
+fn test_uat_exploit_multi_user_sandwich_plus_flash_cap_plus_donation_combo() {
+    let h = setup();
+    let victim = Address::generate(&h.env);
+    let attacker = Address::generate(&h.env);
+    h.token_admin.mint(&victim, &100_0000000);
+    h.token_admin.mint(&attacker, &2_000_0000000);
+
+    // Stage A: Attacker sends unsolicited 500-unit donation before victim enters
+    h.token_admin.mint(&h.router_id, &500_0000000);
+    let victim_shares = h.router.deposit(&victim, &100_0000000);
+    assert!(victim_shares > 0);
+    let victim_val = h.router.preview_redeem(&victim_shares);
+    assert!(victim_val >= 99_9000000);
+
+    // Stage B: Attacker flash-deposits 1,000 units; first_total_assets caps spectra <= 30% of pre-flash TVL
+    let spectra_cap_before = (h.router.get_vault_state().total_assets * 3_000) / 10_000;
+    let attacker_shares = h.router.deposit(&attacker, &1_000_0000000);
+    assert!(h.spectra.real_assets() <= spectra_cap_before + 1);
+
+    // Stage C: Attacker tries to sandwich a 200-unit yield harvest with ProfitUnlock + maxRate
+    h.router.set_profit_unlock_period(&21_600u64);
+    h.router.set_max_rate_bps(&1_000u32);
+    let t0 = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| li.timestamp = t0 + 10);
+    h.token_admin.mint(&h.router_id, &200_0000000);
+    h.router.harvest_and_accrue();
+
+    let attacker_out = h.router.withdraw(&attacker, &attacker_shares);
+    assert!(attacker_out <= 1_000_1000000);
 }

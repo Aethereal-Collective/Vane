@@ -9,9 +9,37 @@ import {
   rpc as SorobanRpc,
   Account,
 } from "@stellar/stellar-sdk";
-import { INDEXER_URL, NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "./config";
-import { setLivePoolTvlMap, setLiveYieldSplitMap, type VenueRiskInput } from "./risk";
+import {
+  INDEXER_URL,
+  NETWORK_CONFIG,
+  VANE_CONTRACTS,
+  VAULT_LIST,
+  VAULTS,
+  type NetworkMode,
+  type VaultId,
+  type VaultRegistryEntry,
+} from "./config";
+import {
+  computeVaultNetApyBps,
+  setLivePoolTvlMap,
+  setLiveYieldSplitMap,
+  type VenueRiskInput,
+} from "./risk";
 import { signTransactionXdr } from "./wallet";
+
+let currentVaultId: VaultId = "xlm";
+
+export function setActiveVaultId(id: VaultId) {
+  currentVaultId = id;
+}
+
+export function getActiveVaultId(): VaultId {
+  return currentVaultId;
+}
+
+export function getActiveVault(): VaultRegistryEntry {
+  return VAULTS[currentVaultId];
+}
 
 export interface LiveVaultState {
   asset: string;
@@ -121,31 +149,42 @@ export async function fetchLiveNetworkInfo(network: NetworkMode) {
   };
 }
 
-const SNAPSHOT_CACHE_KEY = "vane-snapshot-v1";
+const SNAPSHOT_CACHE_PREFIX = "vane-snapshot-v3-";
+const snapshotMemCache = new Map<
+  VaultId,
+  { vault: LiveVaultState; venues: VenueRiskInput[] }
+>();
 
-export function readCachedSnapshot(): { vault: LiveVaultState; venues: VenueRiskInput[] } | null {
+export function readCachedSnapshot(vaultId: VaultId = currentVaultId): { vault: LiveVaultState; venues: VenueRiskInput[] } | null {
+  const mem = snapshotMemCache.get(vaultId);
+  if (mem) return mem;
   try {
     if (typeof localStorage === "undefined") return null;
-    const raw = localStorage.getItem(SNAPSHOT_CACHE_KEY);
+    const raw = localStorage.getItem(`${SNAPSHOT_CACHE_PREFIX}${vaultId}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       vault?: LiveVaultState;
       venues?: VenueRiskInput[];
     };
-    if (!parsed?.vault || !Array.isArray(parsed?.venues) || parsed.venues.length === 0) {
+    if (!parsed?.vault || !Array.isArray(parsed?.venues)) {
       return null;
     }
-    return { vault: parsed.vault, venues: parsed.venues };
+    const snap = { vault: parsed.vault, venues: parsed.venues };
+    snapshotMemCache.set(vaultId, snap);
+    return snap;
   } catch {
     return null;
   }
 }
 
-export function saveCachedSnapshot(snap: { vault: LiveVaultState; venues: VenueRiskInput[] }) {
+export function saveCachedSnapshot(
+  snap: { vault: LiveVaultState; venues: VenueRiskInput[] },
+  vaultId: VaultId = currentVaultId
+) {
+  snapshotMemCache.set(vaultId, snap);
   try {
     if (typeof localStorage === "undefined") return;
-    if (snap.venues.length === 0) return;
-    localStorage.setItem(SNAPSHOT_CACHE_KEY, JSON.stringify(snap));
+    localStorage.setItem(`${SNAPSHOT_CACHE_PREFIX}${vaultId}`, JSON.stringify(snap));
   } catch {
     // ignore storage errors
   }
@@ -155,6 +194,7 @@ export async function fetchFastExposureSnapshot(): Promise<{
   vault: LiveVaultState;
   venues: VenueRiskInput[];
 } | null> {
+  if (currentVaultId !== "xlm") return null;
   try {
     const res = await fetch("/api/v1/vault/exposure");
     if (!res.ok) return null;
@@ -256,11 +296,13 @@ export async function fetchFastExposureSnapshot(): Promise<{
 }
 
 export async function fetchVaultSnapshot(
-  network: NetworkMode
+  network: NetworkMode,
+  vaultOverride?: VaultId
 ): Promise<{ vault: LiveVaultState; venues: VenueRiskInput[] }> {
-  if (network !== "testnet" || !VANE_CONTRACTS.routerId) {
+  const targetVault = vaultOverride ? VAULTS[vaultOverride] : getActiveVault();
+  if (network !== "testnet" || !targetVault.routerId) {
     throw new Error(
-      "Vault router is unavailable."
+      `Vault router for ${targetVault.shareSymbol} is unavailable.`
     );
   }
 
@@ -268,12 +310,12 @@ export async function fetchVaultSnapshot(
     fetchLiveNetworkInfo(network),
     simulateRead<Record<string, unknown>>(
       "testnet",
-      VANE_CONTRACTS.routerId,
+      targetVault.routerId,
       "get_vault_state"
     ),
     simulateRead<Array<Record<string, unknown>>>(
       "testnet",
-      VANE_CONTRACTS.routerId,
+      targetVault.routerId,
       "get_adapters"
     ),
   ]);
@@ -308,7 +350,7 @@ export async function fetchVaultSnapshot(
 
   const result = {
     vault: {
-      asset: String(rawState.asset || VANE_CONTRACTS.assetId),
+      asset: String(rawState.asset || targetVault.assetId),
       paused: Boolean(rawState.paused),
       totalAssets: Number(rawState.total_assets || 0),
       idleAssets: Number(rawState.idle_assets || 0),
@@ -326,39 +368,97 @@ export async function fetchVaultSnapshot(
     },
     venues,
   };
-  saveCachedSnapshot(result);
+  saveCachedSnapshot(result, targetVault.id);
   return result;
+}
+
+export interface VaultSummaryItem {
+  id: VaultId;
+  totalAssets: number;
+  blendedApyBps: number;
+  activeVenues: number;
+  totalVenues: number;
+  sharePrice: number;
+  paused: boolean;
+}
+
+export async function fetchAllVaultSummaries(
+  network: NetworkMode
+): Promise<VaultSummaryItem[]> {
+  if (network !== "testnet") return [];
+  const settled = await Promise.allSettled(
+    VAULT_LIST.map(async (v) => {
+      if (!v.routerId) {
+        return {
+          id: v.id,
+          totalAssets: 0,
+          blendedApyBps: 0,
+          activeVenues: 0,
+          totalVenues: 0,
+          sharePrice: 10_000_000,
+          paused: false,
+        };
+      }
+      const snap = await fetchVaultSnapshot(network, v.id);
+      const activeVenues = snap.venues.filter((x) => x.status === "Active");
+      const weightedApy = computeVaultNetApyBps(
+        snap.venues,
+        snap.vault.totalAssets,
+        snap.vault.idleBufferBps
+      );
+      return {
+        id: v.id,
+        totalAssets: snap.vault.totalAssets,
+        blendedApyBps: weightedApy,
+        activeVenues: activeVenues.length,
+        totalVenues: snap.venues.length,
+        sharePrice: snap.vault.sharePrice,
+        paused: snap.vault.paused,
+      };
+    })
+  );
+  return settled
+    .filter(
+      (r): r is PromiseFulfilledResult<VaultSummaryItem> =>
+        r.status === "fulfilled"
+    )
+    .map((r) => r.value);
 }
 
 export async function fetchUserBalances(
   userAddress: string
 ): Promise<{ vaultShares: number; assetBalance: number; pendingRedeem: number }> {
-  if (!VANE_CONTRACTS.routerId || !userAddress) {
+  const active = getActiveVault();
+  if (!active.routerId || !userAddress) {
     return { vaultShares: 0, assetBalance: 0, pendingRedeem: 0 };
   }
   const [shares, pending] = await Promise.all([
     simulateRead<bigint>(
       "testnet",
-      VANE_CONTRACTS.routerId,
+      active.routerId,
       "balance_of",
       [new Address(userAddress).toScVal()]
     ),
     simulateRead<bigint>(
       "testnet",
-      VANE_CONTRACTS.routerId,
+      active.routerId,
       "pending_redeem_of",
       [new Address(userAddress).toScVal()]
     ).catch(() => 0n),
   ]);
   let assetBalance = 0;
-  if (VANE_CONTRACTS.assetId) {
-    const bal = await simulateRead<bigint>(
-      "testnet",
-      VANE_CONTRACTS.assetId,
-      "balance",
-      [new Address(userAddress).toScVal()]
-    );
-    assetBalance = Number(bal);
+  if (active.assetId) {
+    try {
+      const bal = await simulateRead<bigint>(
+        "testnet",
+        active.assetId,
+        "balance",
+        [new Address(userAddress).toScVal()]
+      );
+      assetBalance = Number(bal);
+    } catch {
+      assetBalance = 0;
+    }
   }
   return {
     vaultShares: Number(shares),
@@ -368,11 +468,12 @@ export async function fetchUserBalances(
 }
 
 export async function checkLivePriceAnchor(): Promise<boolean> {
-  if (!VANE_CONTRACTS.routerId) return true;
+  const active = getActiveVault();
+  if (!active.routerId) return true;
   try {
     return await simulateRead<boolean>(
       "testnet",
-      VANE_CONTRACTS.routerId,
+      active.routerId,
       "check_price_anchor"
     );
   } catch {
@@ -429,7 +530,7 @@ async function submitContractCall(
 
 export async function executeDeposit(userAddress: string, amountUsdc: number): Promise<string> {
   const stroops = BigInt(Math.round(amountUsdc * 10_000_000));
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "deposit", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "deposit", [
     new Address(userAddress).toScVal(),
     nativeToScVal(stroops, { type: "i128" }),
   ]);
@@ -437,32 +538,32 @@ export async function executeDeposit(userAddress: string, amountUsdc: number): P
 
 export async function executeWithdraw(userAddress: string, sharesRaw: number): Promise<string> {
   const shares = BigInt(Math.floor(sharesRaw));
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "withdraw", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "withdraw", [
     new Address(userAddress).toScVal(),
     nativeToScVal(shares, { type: "i128" }),
   ]);
 }
 
 export async function executeHarvest(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "harvest_and_accrue", []);
+  return submitContractCall(userAddress, getActiveVault().routerId, "harvest_and_accrue", []);
 }
 
 export async function executeRequestRedeem(userAddress: string, sharesRaw: number): Promise<string> {
   const shares = BigInt(Math.floor(sharesRaw));
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "request_redeem", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "request_redeem", [
     new Address(userAddress).toScVal(),
     nativeToScVal(shares, { type: "i128" }),
   ]);
 }
 
 export async function executeFulfillRedeem(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "fulfill_redeem", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "fulfill_redeem", [
     new Address(userAddress).toScVal(),
   ]);
 }
 
 export async function executeCancelRedeem(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "cancel_redeem", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "cancel_redeem", [
     new Address(userAddress).toScVal(),
   ]);
 }
@@ -473,7 +574,7 @@ export async function executeTransferShares(
   sharesRaw: number
 ): Promise<string> {
   const shares = BigInt(Math.floor(sharesRaw));
-  return submitContractCall(fromAddress, VANE_CONTRACTS.routerId, "transfer", [
+  return submitContractCall(fromAddress, getActiveVault().routerId, "transfer", [
     new Address(fromAddress).toScVal(),
     new Address(toAddress).toScVal(),
     nativeToScVal(shares, { type: "i128" }),
@@ -489,11 +590,12 @@ export interface UserPositionData {
 }
 
 export async function fetchUserPosition(walletAddr: string): Promise<UserPositionData | null> {
-  if (!walletAddr || !VANE_CONTRACTS.routerId) return null;
+  const active = getActiveVault();
+  if (!walletAddr || !active.routerId) return null;
   try {
     const raw = await simulateRead<Record<string, unknown>>(
       "testnet",
-      VANE_CONTRACTS.routerId,
+      active.routerId,
       "get_user_position",
       [new Address(walletAddr).toScVal()]
     );
@@ -517,7 +619,7 @@ export async function executeDepositWithPartner(
 ): Promise<string> {
   const amt = BigInt(Math.floor(amountStroops));
   const minOut = BigInt(Math.max(1, Math.floor(minSharesOut)));
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "deposit_with_partner", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "deposit_with_partner", [
     new Address(userAddress).toScVal(),
     nativeToScVal(amt, { type: "i128" }),
     nativeToScVal(minOut, { type: "i128" }),
@@ -533,7 +635,7 @@ export async function executeWithdrawMin(
 ): Promise<string> {
   const shares = BigInt(Math.floor(sharesRaw));
   const minOut = BigInt(Math.max(1, Math.floor(minAssetsOut)));
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "withdraw_min", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "withdraw_min", [
     new Address(userAddress).toScVal(),
     nativeToScVal(shares, { type: "i128" }),
     nativeToScVal(minOut, { type: "i128" }),
@@ -546,7 +648,7 @@ export async function executeWithdrawAssets(
   assetsRaw: number
 ): Promise<string> {
   const assets = BigInt(Math.floor(assetsRaw));
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "withdraw_assets", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "withdraw_assets", [
     new Address(userAddress).toScVal(),
     nativeToScVal(assets, { type: "i128" }),
   ]);
@@ -597,7 +699,7 @@ function saveStoredActivity(events: VaultActivityEvent[]) {
 }
 
 export async function fetchVaultActivity(network: NetworkMode): Promise<VaultActivityEvent[]> {
-  if (network !== "testnet" || !VANE_CONTRACTS.routerId) {
+  if (network !== "testnet" || !getActiveVault().routerId) {
     return [];
   }
   const rpcUrl = NETWORK_CONFIG[network].rpcUrl;
@@ -636,7 +738,7 @@ export async function fetchVaultActivity(network: NetworkMode): Promise<VaultAct
             method: "getEvents",
             params: {
               startLedger,
-              filters: [{ type: "contract", contractIds: [VANE_CONTRACTS.routerId] }],
+              filters: [{ type: "contract", contractIds: [getActiveVault().routerId] }],
               pagination: { limit: 60 },
             },
           }),
@@ -781,7 +883,7 @@ export interface VaultRoles {
 let cachedVaultRoles: VaultRoles | null = null;
 
 function rolesCacheKey(): string {
-  return `vane_roles_v1_${VANE_CONTRACTS.routerId || "default"}`;
+  return `vane_roles_v1_${getActiveVault().routerId || "default"}`;
 }
 
 export function readCachedVaultRoles(): VaultRoles | null {
@@ -812,11 +914,11 @@ function writeCachedVaultRoles(roles: VaultRoles): void {
 }
 
 export async function fetchVaultRoles(): Promise<VaultRoles | null> {
-  if (!VANE_CONTRACTS.routerId) return null;
+  if (!getActiveVault().routerId) return null;
   try {
     const raw = await simulateRead<Record<string, unknown>>(
       "testnet",
-      VANE_CONTRACTS.routerId,
+      getActiveVault().routerId,
       "get_roles"
     );
     const resolved: VaultRoles = {
@@ -865,13 +967,13 @@ export async function fetchVaultRoles(): Promise<VaultRoles | null> {
 }
 
 export async function executeEmergencyPause(userAddress: string, paused: boolean): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "emergency_pause", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "emergency_pause", [
     nativeToScVal(paused, { type: "bool" }),
   ]);
 }
 
 export async function executeForceMarkImpaired(userAddress: string, adapter: string): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "force_mark_impaired", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "force_mark_impaired", [
     new Address(adapter).toScVal(),
   ]);
 }
@@ -880,21 +982,21 @@ export async function executeMarkImpairedAndUnwind(
   userAddress: string,
   adapter: string
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "mark_impaired_and_unwind", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "mark_impaired_and_unwind", [
     new Address(adapter).toScVal(),
   ]);
 }
 
 export async function executeResetPriceAnchor(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "reset_price_anchor", []);
+  return submitContractCall(userAddress, getActiveVault().routerId, "reset_price_anchor", []);
 }
 
 export async function executeCheckPriceAnchor(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "check_price_anchor", []);
+  return submitContractCall(userAddress, getActiveVault().routerId, "check_price_anchor", []);
 }
 
 export async function executeRouteIdle(userAddress: string, maxHops = 6): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "route_idle", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "route_idle", [
     nativeToScVal(maxHops, { type: "u32" }),
   ]);
 }
@@ -976,7 +1078,7 @@ export async function executeSetAdapterCaps(
   maxAbsoluteCapStroops: bigint,
   statusCode: 0 | 1 | 2 | 3
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_adapter_caps", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "set_adapter_caps", [
     new Address(adapter).toScVal(),
     nativeToScVal(maxAllocationBps, { type: "u32" }),
     nativeToScVal(maxAbsoluteCapStroops, { type: "i128" }),
@@ -991,7 +1093,7 @@ export async function executeSubmitCapIncrease(
   maxAbsoluteCapStroops: bigint,
   statusCode: 0 | 1 | 2 | 3 = 0
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "submit_cap_increase", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "submit_cap_increase", [
     new Address(adapter).toScVal(),
     nativeToScVal(maxAllocationBps, { type: "u32" }),
     nativeToScVal(maxAbsoluteCapStroops, { type: "i128" }),
@@ -1003,7 +1105,7 @@ export async function executeAcceptCapIncrease(
   userAddress: string,
   adapter: string
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "accept_cap_increase", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "accept_cap_increase", [
     new Address(adapter).toScVal(),
   ]);
 }
@@ -1012,7 +1114,7 @@ export async function executeRevokePendingCap(
   userAddress: string,
   adapter: string
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "revoke_pending_cap", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "revoke_pending_cap", [
     new Address(adapter).toScVal(),
   ]);
 }
@@ -1021,7 +1123,7 @@ export async function executeRemoveAdapter(
   userAddress: string,
   adapter: string
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "remove_adapter", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "remove_adapter", [
     new Address(adapter).toScVal(),
   ]);
 }
@@ -1030,7 +1132,7 @@ export async function executeSetProfitUnlockPeriod(
   userAddress: string,
   seconds: number
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_profit_unlock_period", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "set_profit_unlock_period", [
     nativeToScVal(BigInt(Math.max(0, Math.floor(seconds))), { type: "u64" }),
   ]);
 }
@@ -1039,7 +1141,7 @@ export async function executeSetIdleBufferBps(
   userAddress: string,
   bps: number
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_idle_buffer_bps", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "set_idle_buffer_bps", [
     nativeToScVal(Math.max(0, Math.min(5000, Math.floor(bps))), { type: "u32" }),
   ]);
 }
@@ -1048,20 +1150,20 @@ export async function executeProposeOwner(
   userAddress: string,
   newOwner: string
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "propose_owner", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "propose_owner", [
     new Address(newOwner).toScVal(),
   ]);
 }
 
 export async function executeAcceptOwner(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "accept_owner", []);
+  return submitContractCall(userAddress, getActiveVault().routerId, "accept_owner", []);
 }
 
 export async function executeSweepExcessTokens(
   userAddress: string,
   to: string
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "sweep_excess_tokens", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "sweep_excess_tokens", [
     new Address(to).toScVal(),
   ]);
 }
@@ -1071,7 +1173,7 @@ export async function executeSweepOtherToken(
   tokenAddr: string,
   to: string
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "sweep_other_token", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "sweep_other_token", [
     new Address(tokenAddr).toScVal(),
     new Address(to).toScVal(),
   ]);
@@ -1082,7 +1184,7 @@ export async function executeSetWithdrawQueue(
   queue: string[]
 ): Promise<string> {
   const vecScVal = xdr.ScVal.scvVec(queue.map((addr) => new Address(addr).toScVal()));
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_withdraw_queue", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "set_withdraw_queue", [
     vecScVal,
   ]);
 }
@@ -1091,7 +1193,7 @@ export async function executeSetDepositLimit(
   userAddress: string,
   limitStroops: bigint
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_deposit_limit", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "set_deposit_limit", [
     nativeToScVal(limitStroops, { type: "i128" }),
   ]);
 }
@@ -1101,7 +1203,7 @@ export async function executeSetGroupCap(
   group: string,
   maxGroupBps: number
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_group_cap", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "set_group_cap", [
     nativeToScVal(group, { type: "symbol" }),
     nativeToScVal(maxGroupBps, { type: "u32" }),
   ]);
@@ -1112,7 +1214,7 @@ export async function executeSetAdapterGroup(
   adapterId: string,
   group: string
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "set_adapter_group", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "set_adapter_group", [
     new Address(adapterId).toScVal(),
     nativeToScVal(group, { type: "symbol" }),
   ]);
@@ -1123,7 +1225,7 @@ export async function executeForceDeallocate(
   adapterId: string,
   amountStroops: bigint
 ): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "force_deallocate", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "force_deallocate", [
     new Address(userAddress).toScVal(),
     new Address(adapterId).toScVal(),
     nativeToScVal(amountStroops, { type: "i128" }),
@@ -1147,17 +1249,17 @@ export async function executeSubmitUpgrade(
   wasmHashHex: string
 ): Promise<string> {
   const hashBytes = hexToBytes32(wasmHashHex);
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "submit_upgrade", [
+  return submitContractCall(userAddress, getActiveVault().routerId, "submit_upgrade", [
     xdr.ScVal.scvBytes(Buffer.from(hashBytes)),
   ]);
 }
 
 export async function executeAcceptUpgrade(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "accept_upgrade", []);
+  return submitContractCall(userAddress, getActiveVault().routerId, "accept_upgrade", []);
 }
 
 export async function executeRevokePendingUpgrade(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, VANE_CONTRACTS.routerId, "revoke_pending_upgrade", []);
+  return submitContractCall(userAddress, getActiveVault().routerId, "revoke_pending_upgrade", []);
 }
 
 export async function fundTestnetFriendbot(address: string): Promise<void> {
@@ -1262,15 +1364,15 @@ export async function fetchPartnerVolumeUsd(
   network: NetworkMode,
   partnerId: number
 ): Promise<{ directUsd: number; muxedUsd: number } | null> {
-  if (network !== "testnet" || !VANE_CONTRACTS.routerId || !Number.isFinite(partnerId) || partnerId <= 0) {
+  if (network !== "testnet" || !getActiveVault().routerId || !Number.isFinite(partnerId) || partnerId <= 0) {
     return null;
   }
   try {
     const idU32 = nativeToScVal(Math.floor(partnerId), { type: "u32" });
     const idU64 = nativeToScVal(Math.floor(partnerId), { type: "u64" });
     const [directRaw, muxedRaw] = await Promise.all([
-      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "partner_volume", [idU32]),
-      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "muxed_volume", [idU64]),
+      simulateRead<number | bigint>(network, getActiveVault().routerId, "partner_volume", [idU32]),
+      simulateRead<number | bigint>(network, getActiveVault().routerId, "muxed_volume", [idU64]),
     ]);
     return {
       directUsd: Number(directRaw ?? 0) / 10_000_000,
@@ -1292,12 +1394,12 @@ export interface Protocol30Status {
 export async function fetchProtocol30Status(
   network: NetworkMode
 ): Promise<Protocol30Status | null> {
-  if (network !== "testnet" || !VANE_CONTRACTS.routerId) return null;
+  if (network !== "testnet" || !getActiveVault().routerId) return null;
   try {
     const [pqKey, pqNonce, muxedVol] = await Promise.all([
-      simulateRead<unknown>(network, VANE_CONTRACTS.routerId, "guardian_pq_key"),
-      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "guardian_pq_nonce"),
-      simulateRead<number | bigint>(network, VANE_CONTRACTS.routerId, "muxed_volume", [
+      simulateRead<unknown>(network, getActiveVault().routerId, "guardian_pq_key"),
+      simulateRead<number | bigint>(network, getActiveVault().routerId, "guardian_pq_nonce"),
+      simulateRead<number | bigint>(network, getActiveVault().routerId, "muxed_volume", [
         nativeToScVal(1042, { type: "u64" }),
       ]),
     ]);
@@ -1323,14 +1425,14 @@ export async function fetchPendingGovernance(
   network: NetworkMode,
   adapterIds: string[]
 ): Promise<PendingGovernanceAlert[]> {
-  if (network !== "testnet" || !VANE_CONTRACTS.routerId) return [];
+  if (network !== "testnet" || !getActiveVault().routerId) return [];
   const alerts: PendingGovernanceAlert[] = [];
   try {
     const [pendingOwner, pendingUpgrade] = await Promise.all([
-      simulateRead<string | null>(network, VANE_CONTRACTS.routerId, "pending_owner"),
+      simulateRead<string | null>(network, getActiveVault().routerId, "pending_owner"),
       simulateRead<{ executable_at?: number | bigint } | null>(
         network,
-        VANE_CONTRACTS.routerId,
+        getActiveVault().routerId,
         "pending_upgrade"
       ),
     ]);
@@ -1358,7 +1460,7 @@ export async function fetchPendingGovernance(
         const cap = await simulateRead<{
           max_allocation_bps?: number;
           executable_at?: number | bigint;
-        } | null>(network, VANE_CONTRACTS.routerId, "get_pending_cap", [
+        } | null>(network, getActiveVault().routerId, "get_pending_cap", [
           new Address(adapterId).toScVal(),
         ]);
         if (cap && typeof cap === "object" && cap.executable_at != null) {
@@ -1430,9 +1532,178 @@ export async function fetchLiveQuote(
 
   const out = await simulateRead<bigint | number>(
     network,
-    VANE_CONTRACTS.routerId,
+    getActiveVault().routerId,
     method,
     [nativeToScVal(BigInt(safeStroops), { type: "i128" })]
   );
   return Number(out);
+}
+
+export interface LiveAttackProbeResult {
+  id: string;
+  title: string;
+  target: string;
+  contractId: string;
+  expectedGuard: string;
+  passed: boolean;
+  latencyMs: number;
+  rawOutcome: string;
+}
+
+async function simulateRawProbe(
+  network: NetworkMode,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[]
+): Promise<{ ok: boolean; latencyMs: number; rawOutcome: string }> {
+  const t0 = performance.now();
+  const rpcUrl = NETWORK_CONFIG[network].rpcUrl;
+  const contract = new Contract(contractId);
+  const dummyAccount = new Account(DUMMY_SOURCE, "0");
+  const tx = new TransactionBuilder(dummyAccount, {
+    fee: "100",
+    networkPassphrase: NETWORK_CONFIG[network].networkPassphrase,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(30)
+    .build();
+
+  const res = await fetch(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: { transaction: tx.toXDR() },
+    }),
+  });
+  const latencyMs = Math.round(performance.now() - t0);
+  if (!res.ok) {
+    return { ok: false, latencyMs, rawOutcome: `HTTP ${res.status}` };
+  }
+  const json = (await res.json()) as {
+    error?: { message?: string };
+    result?: {
+      error?: string;
+      results?: Array<{ xdr?: string }>;
+    };
+  };
+  if (json.error) {
+    return { ok: false, latencyMs, rawOutcome: json.error.message || "RPC error" };
+  }
+  if (json.result?.error) {
+    return { ok: false, latencyMs, rawOutcome: json.result.error };
+  }
+  const retvalXdr = json.result?.results?.[0]?.xdr;
+  if (!retvalXdr) {
+    return { ok: true, latencyMs, rawOutcome: "void" };
+  }
+  const decoded = scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64"));
+  return { ok: true, latencyMs, rawOutcome: String(decoded) };
+}
+
+export async function runLiveOnChainAttackLab(
+  network: NetworkMode = "testnet"
+): Promise<LiveAttackProbeResult[]> {
+  const xlmRouter = VAULTS.xlm.routerId;
+  const usdcRouter = VAULTS.usdc.routerId;
+  const blendAdapter =
+    VANE_CONTRACTS.adapters.blend ||
+    "CDESEGG6YUUCJEBKDRL65FKGVDUKUD4XQLJRPBSCOLTFCVIEHQM2DRHK";
+  const defindexAdapter =
+    VANE_CONTRACTS.adapters.defindex ||
+    "CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO";
+
+  const nowSec = Math.floor(Date.now() / 1000) + 3600;
+  const forgedSig = new Uint8Array(3309);
+
+  const probes = await Promise.all([
+    (async (): Promise<LiveAttackProbeResult> => {
+      const r = await simulateRawProbe(network, xlmRouter, "pq_emergency_pause", [
+        nativeToScVal(true, { type: "bool" }),
+        nativeToScVal(0n, { type: "u64" }),
+        nativeToScVal(BigInt(nowSec), { type: "u64" }),
+        nativeToScVal(forgedSig, { type: "bytes" }),
+      ]);
+      const passed = !r.ok;
+      return {
+        id: "cap87-pq",
+        title: "CAP-87 Forged ML-DSA-65 PQ Pause",
+        target: "vXLM Router",
+        contractId: xlmRouter,
+        expectedGuard: "Reject forged 3,309B FIPS-204 signature",
+        passed,
+        latencyMs: r.latencyMs,
+        rawOutcome: r.rawOutcome,
+      };
+    })(),
+    (async (): Promise<LiveAttackProbeResult> => {
+      const r = await simulateRawProbe(network, xlmRouter, "get_dynamic_cap", [
+        new Address(blendAdapter).toScVal(),
+      ]);
+      const passed = r.ok && r.rawOutcome === "0";
+      return {
+        id: "blend-util-cap",
+        title: "Blend V2 97.97% Utilization > 90% Ceiling",
+        target: "vXLM Router",
+        contractId: xlmRouter,
+        expectedGuard: "Auto-isolate WindDown (dynamic cap = 0)",
+        passed,
+        latencyMs: r.latencyMs,
+        rawOutcome: `dynamic_cap=${r.rawOutcome}`,
+      };
+    })(),
+    (async (): Promise<LiveAttackProbeResult> => {
+      const usdcSoroAdapter = "CD4CIPW7IA2C4CYZNKKX5DABK3VVITP4Q5J3YM4K2CUGO6OGFN667DLK";
+      const r = await simulateRawProbe(network, usdcRouter, "force_deallocate", [
+        new Address(DUMMY_SOURCE).toScVal(),
+        new Address(usdcSoroAdapter).toScVal(),
+        nativeToScVal(10_000_000n, { type: "i128" }),
+      ]);
+      const passed = !r.ok && r.rawOutcome.includes("#32");
+      return {
+        id: "force-deallocate-grief",
+        title: "Permissionless Force-Deallocate on Healthy Pool",
+        target: "vUSDC Router",
+        contractId: usdcRouter,
+        expectedGuard: "Revert DeallocateNotPermitted (#32)",
+        passed,
+        latencyMs: r.latencyMs,
+        rawOutcome: r.rawOutcome,
+      };
+    })(),
+    (async (): Promise<LiveAttackProbeResult> => {
+      const r = await simulateRawProbe(network, usdcRouter, "accept_fee_increase", []);
+      const passed = !r.ok && r.rawOutcome.includes("#26");
+      return {
+        id: "timelock-fee-bypass",
+        title: "Bypass 24h Fee Increase Timelock",
+        target: "vUSDC Router",
+        contractId: usdcRouter,
+        expectedGuard: "Revert NoPendingFee (#26)",
+        passed,
+        latencyMs: r.latencyMs,
+        rawOutcome: r.rawOutcome,
+      };
+    })(),
+    (async (): Promise<LiveAttackProbeResult> => {
+      const r = await simulateRawProbe(network, usdcRouter, "set_max_rate_bps", [
+        nativeToScVal(25_000, { type: "u32" }),
+      ]);
+      const passed = !r.ok;
+      return {
+        id: "max-rate-ceiling",
+        title: "Morpho V2 maxRate > 200% APR Ceiling",
+        target: "vUSDC Router",
+        contractId: usdcRouter,
+        expectedGuard: "Reject unauthorized / out-of-bounds rate",
+        passed,
+        latencyMs: r.latencyMs,
+        rawOutcome: r.rawOutcome,
+      };
+    })(),
+  ]);
+
+  return probes;
 }

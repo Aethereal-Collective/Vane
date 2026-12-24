@@ -1,0 +1,371 @@
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const {
+  Account,
+  Address,
+  Contract,
+  Networks,
+  TransactionBuilder,
+  nativeToScVal,
+  scValToNative,
+  xdr,
+} = require("../web/node_modules/@stellar/stellar-sdk/lib/index.js");
+
+const RPC_URL = "https://soroban-testnet.stellar.org";
+const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const DEPLOYER = "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
+
+const VAULTS = {
+  usdc: {
+    router: "CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD",
+    asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    adapter: "CD4CIPW7IA2C4CYZNKKX5DABK3VVITP4Q5J3YM4K2CUGO6OGFN667DLK",
+  },
+  xlm: {
+    router: "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
+    asset: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    blendAdapter: "CDESEGG6YUUCJEBKDRL65FKGVDUKUD4XQLJRPBSCOLTFCVIEHQM2DRHK",
+  },
+  eur: {
+    router: "CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY",
+    asset: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
+    adapter: "CC5P6HOFXANFLDFVOXVA72NW47T5CO7N5JBN7J66JBUEX5WK72D3SATQ",
+  },
+};
+
+async function sim(contractId, method, args = [], enforceAuth = false) {
+  const contract = new Contract(contractId);
+  const account = new Account(DUMMY_SOURCE, "0");
+  const tx = new TransactionBuilder(account, {
+    fee: "100",
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(30)
+    .build();
+
+  const res = await fetch(RPC_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: enforceAuth
+        ? { transaction: tx.toXDR(), authMode: "enforce" }
+        : { transaction: tx.toXDR() },
+    }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.error) return { ok: false, error: json.error.message || "RPC error" };
+  if (json.result?.error) return { ok: false, error: json.result.error };
+  const xdrStr = json.result?.results?.[0]?.xdr;
+  return {
+    ok: true,
+    value: xdrStr ? scValToNative(xdr.ScVal.fromXDR(xdrStr, "base64")) : null,
+  };
+}
+
+const results = [];
+async function check(category, name, fn) {
+  const t0 = Date.now();
+  try {
+    const detail = await fn();
+    results.push({ category, name, pass: true, ms: Date.now() - t0, detail });
+    console.log(`[PASS] [${category}] ${name} (${Date.now() - t0}ms) -> ${detail}`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    results.push({ category, name, pass: false, ms: Date.now() - t0, detail: msg });
+    console.error(`[FAIL] [${category}] ${name} (${Date.now() - t0}ms) -> ${msg}`);
+  }
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+// --- 1. NORMAL CASES (6) ---
+await check("Normal", "vUSDC live state + metadata + 2 adapters", async () => {
+  const [st, nm, sym, ad] = await Promise.all([
+    sim(VAULTS.usdc.router, "get_vault_state"),
+    sim(VAULTS.usdc.router, "name"),
+    sim(VAULTS.usdc.router, "symbol"),
+    sim(VAULTS.usdc.router, "get_adapters"),
+  ]);
+  assert(
+    st.ok && st.value && BigInt(st.value.total_assets) > 0n && !st.value.paused,
+    `bad state: ok=${st.ok} err=${st.error}`
+  );
+  assert(nm.value === "Vane Yield USDC" && sym.value === "vUSDC", `bad meta: ${nm.value}/${sym.value}`);
+  assert(Array.isArray(ad.value) && ad.value.length === 2, `expected 2 adapters, got ${ad.value?.length}`);
+  return `TVL=${st.value.total_assets}, adapters=${ad.value.length}`;
+});
+
+await check("Normal", "vXLM live state + 5 adapters", async () => {
+  const [st, ad] = await Promise.all([
+    sim(VAULTS.xlm.router, "get_vault_state"),
+    sim(VAULTS.xlm.router, "get_adapters"),
+  ]);
+  assert(st.ok && BigInt(st.value.total_assets) > 0n && !st.value.paused, "bad vXLM state");
+  assert(Array.isArray(ad.value) && ad.value.length === 5, `expected 5 adapters, got ${ad.value?.length}`);
+  return `TVL=${st.value.total_assets}, adapters=${ad.value.length}`;
+});
+
+await check("Normal", "vEUR live state + metadata + 2 adapters", async () => {
+  const [st, nm, sym, ad] = await Promise.all([
+    sim(VAULTS.eur.router, "get_vault_state"),
+    sim(VAULTS.eur.router, "name"),
+    sim(VAULTS.eur.router, "symbol"),
+    sim(VAULTS.eur.router, "get_adapters"),
+  ]);
+  assert(st.ok && BigInt(st.value.total_assets) > 0n && !st.value.paused, "bad vEUR state");
+  assert(nm.value === "Vane Yield EUR" && sym.value === "vEUR", `bad meta: ${nm.value}/${sym.value}`);
+  assert(Array.isArray(ad.value) && ad.value.length === 2, `expected 2 adapters, got ${ad.value?.length}`);
+  return `TVL=${st.value.total_assets}, adapters=${ad.value.length}`;
+});
+
+await check("Normal", "preview_deposit(1 unit) > 0 across all 3 vaults", async () => {
+  const [u, x, e] = await Promise.all([
+    sim(VAULTS.usdc.router, "preview_deposit", [nativeToScVal(10_000_000n, { type: "i128" })]),
+    sim(VAULTS.xlm.router, "preview_deposit", [nativeToScVal(10_000_000n, { type: "i128" })]),
+    sim(VAULTS.eur.router, "preview_deposit", [nativeToScVal(10_000_000n, { type: "i128" })]),
+  ]);
+  assert(u.ok && BigInt(u.value) > 0n && x.ok && BigInt(x.value) > 0n && e.ok && BigInt(e.value) > 0n, "zero preview");
+  return `vUSDC=${u.value}, vXLM=${x.value}, vEUR=${e.value}`;
+});
+
+await check("Normal", "preview_redeem(1 share) > 0 across all 3 vaults", async () => {
+  const [u, x, e] = await Promise.all([
+    sim(VAULTS.usdc.router, "preview_redeem", [nativeToScVal(10_000_000n, { type: "i128" })]),
+    sim(VAULTS.xlm.router, "preview_redeem", [nativeToScVal(10_000_000n, { type: "i128" })]),
+    sim(VAULTS.eur.router, "preview_redeem", [nativeToScVal(10_000_000n, { type: "i128" })]),
+  ]);
+  assert(u.ok && BigInt(u.value) > 0n && x.ok && BigInt(x.value) > 0n && e.ok && BigInt(e.value) > 0n, "zero redeem");
+  return `USDC=${u.value}, XLM=${x.value}, EUR=${e.value}`;
+});
+
+await check("Normal", "1 Asset : 1 Vault strict asset isolation", async () => {
+  const [su, sx, se] = await Promise.all([
+    sim(VAULTS.usdc.router, "get_vault_state"),
+    sim(VAULTS.xlm.router, "get_vault_state"),
+    sim(VAULTS.eur.router, "get_vault_state"),
+  ]);
+  assert(su.value.asset === VAULTS.usdc.asset, "vUSDC asset mismatch");
+  assert(sx.value.asset === VAULTS.xlm.asset, "vXLM asset mismatch");
+  assert(se.value.asset === VAULTS.eur.asset, "vEUR asset mismatch");
+  return "3 distinct SACs verified";
+});
+
+// --- 2. EDGE CASES (4) ---
+await check("Edge", "1-stroop dust preview_deposit safe on all 3 vaults", async () => {
+  const [u, x, e] = await Promise.all([
+    sim(VAULTS.usdc.router, "preview_deposit", [nativeToScVal(1n, { type: "i128" })]),
+    sim(VAULTS.xlm.router, "preview_deposit", [nativeToScVal(1n, { type: "i128" })]),
+    sim(VAULTS.eur.router, "preview_deposit", [nativeToScVal(1n, { type: "i128" })]),
+  ]);
+  assert(u.ok && x.ok && e.ok, "dust preview reverted");
+  return `1 stroop -> u=${u.value}, x=${x.value}, e=${e.value}`;
+});
+
+await check("Edge", "max_withdraw(empty address) == 0", async () => {
+  const r = await sim(VAULTS.usdc.router, "max_withdraw", [new Address(DUMMY_SOURCE).toScVal()]);
+  assert(r.ok && BigInt(r.value) === 0n, `expected 0, got ${r.value}`);
+  return "max_withdraw=0";
+});
+
+await check("Edge", "Blend V2 @ 97.97% util dynamic cap == 0", async () => {
+  const r = await sim(VAULTS.xlm.router, "get_dynamic_cap", [new Address(VAULTS.xlm.blendAdapter).toScVal()]);
+  assert(r.ok && BigInt(r.value) === 0n, `expected 0, got ${r.value}`);
+  return "Blend dynamic_cap=0";
+});
+
+await check("Edge", "check_price_anchor == true on all 3 vaults", async () => {
+  const [u, x, e] = await Promise.all([
+    sim(VAULTS.usdc.router, "check_price_anchor"),
+    sim(VAULTS.xlm.router, "check_price_anchor"),
+    sim(VAULTS.eur.router, "check_price_anchor"),
+  ]);
+  assert(u.value === true && x.value === true && e.value === true, "anchor false");
+  return "all anchors true";
+});
+
+// --- 3. SPECIAL CASES (4) ---
+await check("Special", "first_total_assets transient anchor clean (0) post-TX", async () => {
+  const [u, e] = await Promise.all([
+    sim(VAULTS.usdc.router, "first_total_assets"),
+    sim(VAULTS.eur.router, "first_total_assets"),
+  ]);
+  assert(u.ok && BigInt(u.value) === 0n && e.ok && BigInt(e.value) === 0n, "stale anchor");
+  return "transient anchor=0";
+});
+
+await check("Special", "Morpho V2 max_rate_bps & is_abdicated views live", async () => {
+  const [mr, ab] = await Promise.all([
+    sim(VAULTS.usdc.router, "max_rate_bps"),
+    sim(VAULTS.usdc.router, "is_abdicated", [nativeToScVal("upgrade", { type: "symbol" })]),
+  ]);
+  assert(mr.ok && ab.ok && ab.value === false, "view failed");
+  return `max_rate_bps=${mr.value}, abdicated(upgrade)=${ab.value}`;
+});
+
+await check("Special", "CAP-87 guardian_pq_key returns 1,952B FIPS-204 key on vXLM", async () => {
+  const r = await sim(VAULTS.xlm.router, "guardian_pq_key");
+  assert(r.ok && r.value && r.value.length === 1952, `len=${r.value?.length}`);
+  return `key_bytes=${r.value.length}`;
+});
+
+await check("Special", "lost_assets & timelock_seconds live across all 3 vaults", async () => {
+  const [lu, lx, le, tl] = await Promise.all([
+    sim(VAULTS.usdc.router, "lost_assets"),
+    sim(VAULTS.xlm.router, "lost_assets"),
+    sim(VAULTS.eur.router, "lost_assets"),
+    sim(VAULTS.xlm.router, "timelock_seconds"),
+  ]);
+  assert(lu.ok && lx.ok && le.ok && tl.ok, "view error");
+  return `lost(u/x/e)=${lu.value}/${lx.value}/${le.value}, tl=${tl.value}s`;
+});
+
+// --- 4. UNWANTED CASES (5) ---
+await check("Unwanted", "deposit(0) reverts InvalidAmount (#4)", async () => {
+  const r = await sim(VAULTS.usdc.router, "deposit", [
+    new Address(DUMMY_SOURCE).toScVal(),
+    nativeToScVal(0n, { type: "i128" }),
+  ]);
+  assert(!r.ok && r.error.includes("#4"), `unexpected: ${JSON.stringify(r)}`);
+  return r.error;
+});
+
+await check("Unwanted", "withdraw(0) reverts InvalidAmount (#4)", async () => {
+  const r = await sim(VAULTS.xlm.router, "withdraw", [
+    new Address(DUMMY_SOURCE).toScVal(),
+    nativeToScVal(0n, { type: "i128" }),
+  ]);
+  assert(!r.ok && r.error.includes("#4"), `unexpected: ${JSON.stringify(r)}`);
+  return r.error;
+});
+
+await check("Unwanted", "rebalance(A, A) self-rebalance rejected", async () => {
+  const r = await sim(VAULTS.usdc.router, "rebalance", [
+    new Address(VAULTS.usdc.adapter).toScVal(),
+    new Address(VAULTS.usdc.adapter).toScVal(),
+    nativeToScVal(10_000_000n, { type: "i128" }),
+  ]);
+  assert(!r.ok, "self-rebalance succeeded");
+  return r.error;
+});
+
+await check("Unwanted", "set_max_rate_bps(25_000 > 200% APR) rejected", async () => {
+  const r = await sim(VAULTS.usdc.router, "set_max_rate_bps", [
+    nativeToScVal(25_000, { type: "u32" }),
+  ]);
+  assert(!r.ok, "out-of-bounds max_rate succeeded");
+  return r.error;
+});
+
+await check("Unwanted", "set_vault_metadata('', '') empty rejected", async () => {
+  const r = await sim(VAULTS.eur.router, "set_vault_metadata", [
+    nativeToScVal("", { type: "string" }),
+    nativeToScVal("", { type: "string" }),
+  ]);
+  assert(!r.ok, "empty metadata succeeded");
+  return r.error;
+});
+
+// --- 5. HACK CASES (5) ---
+await check("Hack", "CAP-87 forged 3,309B ML-DSA-65 pq_emergency_pause rejected", async () => {
+  const sig = new Uint8Array(3309);
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  const r = await sim(VAULTS.xlm.router, "pq_emergency_pause", [
+    nativeToScVal(true, { type: "bool" }),
+    nativeToScVal(0n, { type: "u64" }),
+    nativeToScVal(deadline, { type: "u64" }),
+    nativeToScVal(sig, { type: "bytes" }),
+  ]);
+  assert(!r.ok, "forged PQ pause succeeded");
+  return r.error;
+});
+
+await check("Hack", "CAP-87 expired deadline pq_emergency_pause rejected (#29)", async () => {
+  const sig = new Uint8Array(3309);
+  const r = await sim(VAULTS.xlm.router, "pq_emergency_pause", [
+    nativeToScVal(true, { type: "bool" }),
+    nativeToScVal(0n, { type: "u64" }),
+    nativeToScVal(1n, { type: "u64" }),
+    nativeToScVal(sig, { type: "bytes" }),
+  ]);
+  assert(!r.ok, "expired PQ pause succeeded");
+  return r.error;
+});
+
+await check("Hack", "CAP-87 replay wrong nonce pq_emergency_pause rejected (#28)", async () => {
+  const sig = new Uint8Array(3309);
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  const r = await sim(VAULTS.xlm.router, "pq_emergency_pause", [
+    nativeToScVal(true, { type: "bool" }),
+    nativeToScVal(999_999n, { type: "u64" }),
+    nativeToScVal(deadline, { type: "u64" }),
+    nativeToScVal(sig, { type: "bytes" }),
+  ]);
+  assert(!r.ok, "wrong nonce PQ pause succeeded");
+  return r.error;
+});
+
+await check("Hack", "Unauthorized emergency_pause(true) on vUSDC rejected", async () => {
+  const r = await sim(
+    VAULTS.usdc.router,
+    "emergency_pause",
+    [nativeToScVal(true, { type: "bool" })],
+    true
+  );
+  assert(!r.ok, "unauthorized pause succeeded");
+  return r.error;
+});
+
+await check("Hack", "Unauthorized withdraw from deployer shares rejected", async () => {
+  const r = await sim(
+    VAULTS.xlm.router,
+    "withdraw",
+    [
+      new Address(DEPLOYER).toScVal(),
+      nativeToScVal(10_000_000n, { type: "i128" }),
+    ],
+    true
+  );
+  assert(!r.ok, "unauthorized withdraw succeeded");
+  return r.error;
+});
+
+// --- 6. EXPLOIT CASES (4) ---
+await check("Exploit", "Permissionless force_deallocate on healthy vUSDC pool blocked (#32)", async () => {
+  const r = await sim(VAULTS.usdc.router, "force_deallocate", [
+    new Address(DUMMY_SOURCE).toScVal(),
+    new Address(VAULTS.usdc.adapter).toScVal(),
+    nativeToScVal(10_000_000n, { type: "i128" }),
+  ]);
+  assert(!r.ok && r.error.includes("#32"), `unexpected: ${JSON.stringify(r)}`);
+  return r.error;
+});
+
+await check("Exploit", "Timelock bypass accept_fee_increase rejected (#26)", async () => {
+  const r = await sim(VAULTS.usdc.router, "accept_fee_increase");
+  assert(!r.ok && r.error.includes("#26"), `unexpected: ${JSON.stringify(r)}`);
+  return r.error;
+});
+
+await check("Exploit", "Timelock bypass accept_timelock_reduction rejected (#25)", async () => {
+  const r = await sim(VAULTS.usdc.router, "accept_timelock_reduction");
+  assert(!r.ok && r.error.includes("#25"), `unexpected: ${JSON.stringify(r)}`);
+  return r.error;
+});
+
+await check("Exploit", "Unauthorized accept_upgrade without pending upgrade rejected", async () => {
+  const r = await sim(VAULTS.eur.router, "accept_upgrade");
+  assert(!r.ok, "accept_upgrade succeeded");
+  return r.error;
+});
+
+const passed = results.filter((r) => r.pass).length;
+const failed = results.length - passed;
+console.log(`\n=== LIVE TESTNET UAT SUMMARY: ${passed}/${results.length} PASSED (${failed} FAILED) ===`);
+if (failed > 0) process.exit(1);

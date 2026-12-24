@@ -12,7 +12,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Activity, Lock, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Activity, Lock, Play, ShieldAlert, ShieldCheck } from "lucide-react";
+import { VAULT_META } from "../lib/config";
 import { TextMorph } from "@/components/motion/text-morph";
 import { Badge } from "./ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
@@ -20,10 +21,15 @@ import {
   evaluateVenueRisk,
   formatApy,
   formatUsd,
+  shortAddr,
   shortVenueName,
   type VenueRiskInput,
 } from "../lib/risk";
-import type { LiveVaultState } from "../lib/stellar";
+import {
+  runLiveOnChainAttackLab,
+  type LiveAttackProbeResult,
+  type LiveVaultState,
+} from "../lib/stellar";
 import { HeroCircuitSvg, SecurityGateSvg } from "./SvgAnimations";
 import { PROTOCOL_LOGOS, ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 
@@ -54,9 +60,13 @@ export function HeroRoutingWorkbench({
         {/* Compact Vault Summary Strip */}
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-3.5">
           <div className="flex items-center gap-2.5">
-            <ProtocolLogo src={PROTOCOL_LOGOS.usdc} alt="USDC" size={24} />
+            <ProtocolLogo
+              src={VAULT_META.assetSymbol === "XLM" ? PROTOCOL_LOGOS.stellar : PROTOCOL_LOGOS.usdc}
+              alt={VAULT_META.assetSymbol}
+              size={24}
+            />
             <span className="font-display text-sm font-semibold text-[var(--fg)]">
-              Vane USDC Vault
+              {VAULT_META.vaultName}
             </span>
           </div>
 
@@ -401,7 +411,19 @@ const SCENARIO_DATA: Record<
 
 export function InteractiveSecurityPipeline() {
   const [scenario, setScenario] = useState<SecurityScenario>("normal");
+  const [attackResults, setAttackResults] = useState<LiveAttackProbeResult[] | null>(null);
+  const [attackRunning, setAttackRunning] = useState(false);
   const current = SCENARIO_DATA[scenario];
+
+  async function handleRunAttackLab() {
+    setAttackRunning(true);
+    try {
+      const res = await runLiveOnChainAttackLab("testnet");
+      setAttackResults(res);
+    } finally {
+      setAttackRunning(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -415,10 +437,63 @@ export function InteractiveSecurityPipeline() {
           </TabsList>
         </Tabs>
 
-        <Badge variant={current.variant}>
-          <TextMorph>{current.verdict}</TextMorph>
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={attackRunning}
+            onClick={() => void handleRunAttackLab()}
+            className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 font-mono text-xs font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {attackRunning ? "Probing Live Contracts..." : "Run Live On-Chain Attack Lab"}
+          </button>
+
+          <Badge variant={current.variant}>
+            <TextMorph>{current.verdict}</TextMorph>
+          </Badge>
+        </div>
       </div>
+
+      {attackResults && (
+        <div className="rounded-xl border border-[var(--band-line)] bg-[#141210] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-mono text-xs font-semibold text-[#EFEBE5]">
+              Live On-Chain Attack Lab ({attackResults.filter((r) => r.passed).length}/{attackResults.length} Blocked On-Chain, No Wallet Required)
+            </div>
+            <span className="font-mono text-[11px] text-[#ABA398]">
+              Direct Soroban RPC simulateTransaction
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+            {attackResults.map((probe) => (
+              <div
+                key={probe.id}
+                className="rounded-lg border border-[var(--band-line)] bg-[#1D1B18] p-3 font-mono text-[11px]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#EFEBE5]">{probe.title}</span>
+                  <span
+                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      probe.passed
+                        ? "bg-[var(--positive-soft)] text-[var(--positive)]"
+                        : "bg-[var(--danger)]/20 text-[var(--danger)]"
+                    }`}
+                  >
+                    {probe.passed ? "BLOCKED ON-CHAIN" : "UNEXPECTED"}
+                  </span>
+                </div>
+                <div className="mt-1 text-[#ABA398]">
+                  {probe.target} ({shortAddr(probe.contractId)}) · {probe.latencyMs}ms
+                </div>
+                <div className="mt-1 text-[var(--accent)]">{probe.expectedGuard}</div>
+                <div className="mt-1 truncate text-[10px] text-[#8F8A83]" title={probe.rawOutcome}>
+                  RPC: {probe.rawOutcome}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <SecurityGateSvg scenario={scenario} />
 

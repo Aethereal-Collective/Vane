@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applySlippageBps, VaneClient } from "./client";
+import { applySlippageBps, VANE_TESTNET_VAULTS, VaneClient } from "./client";
 import { buildVaneWidgetUrl, createVaneWidgetIframeHtml } from "./widget";
 
 describe("@vane/sdk", () => {
@@ -13,12 +13,25 @@ describe("@vane/sdk", () => {
   it("initializes VaneClient with network defaults", () => {
     const client = new VaneClient({
       network: "testnet",
-      routerId: "CCSONVVM4CP2762BDYWJIBLOJV2DM7SGCNWW6Z3UVNFQ6OWUDF4ZOG6B",
+      routerId: VANE_TESTNET_VAULTS.usdc.routerId,
       partnerId: 1042,
     });
     expect(client.network).toBe("testnet");
     expect(client.partnerId).toBe(1042);
     expect(client.rpcUrl).toContain("soroban-testnet.stellar.org");
+  });
+
+  it("exposes 3 isolated live multi-vault presets", () => {
+    const vaults = Object.values(VANE_TESTNET_VAULTS);
+    expect(vaults).toHaveLength(3);
+    const routers = new Set(vaults.map((v) => v.routerId));
+    const assets = new Set(vaults.map((v) => v.assetId));
+    expect(routers.size).toBe(3);
+    expect(assets.size).toBe(3);
+    for (const v of vaults) {
+      expect(v.routerId.startsWith("C")).toBe(true);
+      expect(v.assetId.startsWith("C")).toBe(true);
+    }
   });
 
   it("builds Partner Widget URL and iframe markup", () => {

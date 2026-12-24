@@ -23,6 +23,27 @@ const DEFAULTS: Record<VaneNetwork, { rpcUrl: string; passphrase: string }> = {
 
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
+export const VANE_TESTNET_VAULTS = {
+  usdc: {
+    routerId: "CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD",
+    assetId: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    shareSymbol: "vUSDC",
+    assetSymbol: "USDC",
+  },
+  xlm: {
+    routerId: "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
+    assetId: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    shareSymbol: "vXLM",
+    assetSymbol: "XLM",
+  },
+  eur: {
+    routerId: "CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY",
+    assetId: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
+    shareSymbol: "vEUR",
+    assetSymbol: "EURC",
+  },
+} as const;
+
 export function applySlippageBps(amount: bigint, slippageBps: number): bigint {
   if (amount <= 0n) return 0n;
   const clamped = Math.max(0, Math.min(5_000, Math.floor(slippageBps)));
@@ -54,14 +75,44 @@ export class VaneClient {
       .addOperation(contract.call(method, ...args))
       .setTimeout(30)
       .build();
-    const sim = await this.server.simulateTransaction(tx);
-    if (SorobanRpc.Api.isSimulationError(sim)) {
-      throw new Error(sim.error);
+    const body = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: { transaction: tx.toXDR() },
+    });
+
+    // Direct JSON-RPC call + results[0].xdr avoids Protocol 30 ScValType 22 crash.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetch(this.rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+      if ((res.status === 429 || res.status >= 500) && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
+      }
+      const json = (await res.json()) as {
+        error?: { message?: string };
+        result?: { error?: string; results?: Array<{ xdr?: string }> };
+      };
+      if (json.error) {
+        throw new Error(json.error.message || `Soroban RPC error for ${method}`);
+      }
+      if (json.result?.error) {
+        throw new Error(json.result.error);
+      }
+      const retvalXdr = json.result?.results?.[0]?.xdr;
+      if (!retvalXdr) {
+        throw new Error(`No simulation result for ${method}`);
+      }
+      return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
     }
-    if (!sim.result) {
-      throw new Error(`No simulation result for ${method}`);
-    }
-    return scValToNative(sim.result.retval) as T;
+    throw new Error(`Soroban RPC failed for ${method}`);
   }
 
   private async buildUnsignedCall(user: string, method: string, args: xdr.ScVal[]): Promise<string> {

@@ -21,6 +21,8 @@ const MAX_ADAPTERS: u32 = 12;
 const MAX_AUTO_ROUTE_HOPS: u32 = 5;
 const MAX_TIMELOCK_SECONDS: u64 = 604_800; // 7 days max
 const MAX_PROFIT_UNLOCK_SECONDS: u64 = 604_800; // 7 days max
+const MAX_MAX_RATE_BPS: u32 = 20_000; // 200% APR ceiling (Morpho Vault V2 MAX_MAX_RATE parity)
+const SECONDS_PER_YEAR: i128 = 31_536_000;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -225,6 +227,12 @@ pub enum DataKey {
     SupplyQueue,
     LostAssets,
     RebalanceCooldownSecs,
+    VaultName,
+    VaultSymbol,
+    FirstTotalAssets,
+    Abdicated(Symbol),
+    MaxRateBps,
+    LastRateAccrualTs,
 }
 
 #[contracterror]
@@ -271,6 +279,25 @@ pub enum RouterError {
     QuarantineNotFound = 38,
     NoPendingGuardian = 39,
     CooldownActive = 40,
+    SelectorAbdicated = 41,
+}
+
+#[contractevent]
+pub struct VaultMetadataUpdated {
+    pub name: String,
+    pub symbol: String,
+}
+
+#[contractevent]
+pub struct SelectorAbdicatedEvent {
+    #[topic]
+    pub selector: Symbol,
+    pub by: Address,
+}
+
+#[contractevent]
+pub struct MaxRateUpdated {
+    pub max_rate_bps: u32,
 }
 
 #[contractevent]
@@ -914,17 +941,12 @@ impl VaneRouter {
     }
 
     fn current_locked_profit(env: &Env) -> i128 {
-        let period: u64 = env
-            .storage()
-            .instance()
-            .get(&DataKey::ProfitUnlockPeriod)
-            .unwrap_or(0);
         let locked: i128 = env
             .storage()
             .instance()
             .get(&DataKey::LockedProfit)
             .unwrap_or(0);
-        if period == 0 || locked <= 0 {
+        if locked <= 0 {
             return 0;
         }
         let last_ts: u64 = env
@@ -1302,6 +1324,7 @@ impl VaneRouter {
         }
         env.storage().instance().set(&DataKey::ReentrancyLock, &true);
         let res = f();
+        env.storage().instance().remove(&DataKey::FirstTotalAssets);
         env.storage()
             .instance()
             .set(&DataKey::ReentrancyLock, &false);
@@ -1556,6 +1579,12 @@ impl VaneRouter {
         if idle <= target_buffer || max_hops == 0 {
             return Ok(0);
         }
+        let anchored = Self::anchor_first_total_assets(env, total_assets);
+        let cap_basis = if anchored > 0 && anchored < total_assets {
+            anchored
+        } else {
+            total_assets
+        };
         let mut to_deploy = idle - target_buffer;
         let list = Self::adapters(env);
         let mut routed_count: u32 = 0;
@@ -1574,7 +1603,7 @@ impl VaneRouter {
         for pos in 0..cached_len {
             let (idx, real_assets, apy_bps, util_bps) = cached_mut[pos];
             let cfg = list.get(idx).unwrap();
-            let effective_cap = Self::dynamic_effective_cap(&cfg, util_bps, total_assets)?;
+            let effective_cap = Self::dynamic_effective_cap(&cfg, util_bps, cap_basis)?;
             if effective_cap <= real_assets {
                 continue;
             }
@@ -1582,7 +1611,7 @@ impl VaneRouter {
             let group_cap = Self::group_remaining_capacity_from_cached(
                 env,
                 &cfg.adapter,
-                total_assets,
+                cap_basis,
                 &list,
                 &cached_mut,
                 cached_len,
@@ -1635,7 +1664,7 @@ impl VaneRouter {
                 let group_cap = Self::group_remaining_capacity_from_cached(
                     env,
                     &cfg.adapter,
-                    total_assets,
+                    cap_basis,
                     &list,
                     &cached_mut,
                     cached_len,
@@ -1698,7 +1727,7 @@ impl VaneRouter {
                     let group_cap = Self::group_remaining_capacity_from_cached(
                         env,
                         &cfg.adapter,
-                        total_assets,
+                        cap_basis,
                         &list,
                         &cached_mut,
                         cached_len,
@@ -1782,6 +1811,7 @@ impl VaneRouter {
         let raw_total_assets = Self::idle_balance(env)?
             .checked_add(adapter_total)
             .ok_or(RouterError::Overflow)?;
+        Self::anchor_first_total_assets(env, raw_total_assets);
         let last_accounted: i128 = env
             .storage()
             .instance()
@@ -1799,6 +1829,37 @@ impl VaneRouter {
         };
         Self::set_last_accounted(env, raw_total_assets);
 
+        // Morpho Vault V2 maxRate: cap yield velocity per second when enabled
+        let max_rate_bps: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MaxRateBps)
+            .unwrap_or(0);
+        let now_ts = env.ledger().timestamp();
+        let mut rate_excess: i128 = 0;
+        let mut effective_realized = realized_total;
+        if max_rate_bps > 0 && last_accounted > 0 && realized_total > 0 {
+            let last_ts: u64 = env
+                .storage()
+                .instance()
+                .get(&DataKey::LastRateAccrualTs)
+                .unwrap_or(now_ts);
+            let elapsed = now_ts.saturating_sub(last_ts);
+            let max_allowed_gain = last_accounted
+                .checked_mul(max_rate_bps as i128)
+                .ok_or(RouterError::Overflow)?
+                .checked_mul(elapsed as i128)
+                .ok_or(RouterError::Overflow)?
+                / (BPS_DENOM * SECONDS_PER_YEAR);
+            if realized_total > max_allowed_gain {
+                rate_excess = realized_total - max_allowed_gain;
+                effective_realized = max_allowed_gain;
+            }
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::LastRateAccrualTs, &now_ts);
+
         let period: u64 = env
             .storage()
             .instance()
@@ -1807,7 +1868,7 @@ impl VaneRouter {
         if period > 0 {
             let remaining_locked = Self::current_locked_profit(env);
             if realized_total > 0 {
-                let now = env.ledger().timestamp();
+                let now = now_ts;
                 let cur_end: u64 = env
                     .storage()
                     .instance()
@@ -1854,7 +1915,28 @@ impl VaneRouter {
                     .instance()
                     .set(&DataKey::ProfitUnlockEndTs, &0u64);
             }
+        } else if rate_excess > 0 {
+            let remaining_locked = Self::current_locked_profit(env);
+            let next_locked = remaining_locked
+                .checked_add(rate_excess)
+                .ok_or(RouterError::Overflow)?;
+            env.storage()
+                .instance()
+                .set(&DataKey::LockedProfit, &next_locked);
+            env.storage()
+                .instance()
+                .set(&DataKey::LastProfitReportTs, &now_ts);
+            let cur_end: u64 = env
+                .storage()
+                .instance()
+                .get(&DataKey::ProfitUnlockEndTs)
+                .unwrap_or(0);
+            let target_end = cur_end.max(now_ts.saturating_add(3_600));
+            env.storage()
+                .instance()
+                .set(&DataKey::ProfitUnlockEndTs, &target_end);
         }
+        let _ = effective_realized;
 
         let locked_now = Self::current_locked_profit(env);
         let total_assets = if locked_now >= raw_total_assets {
@@ -2033,6 +2115,12 @@ impl VaneRouter {
         env.storage()
             .instance()
             .set(&DataKey::ReentrancyLock, &false);
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxRateBps, &0u32);
+        env.storage()
+            .instance()
+            .set(&DataKey::LastRateAccrualTs, &env.ledger().timestamp());
         Self::bump_instance(&env);
     }
 
@@ -2040,6 +2128,7 @@ impl VaneRouter {
     pub fn set_roles(env: Env, new_roles: Roles) -> Result<(), RouterError> {
         let roles = Self::roles(&env)?;
         roles.owner.require_auth();
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "roles"))?;
         if new_roles.owner != roles.owner || new_roles.guardian != roles.guardian {
             return Err(RouterError::InvalidConfig);
         }
@@ -2427,6 +2516,7 @@ impl VaneRouter {
     pub fn set_performance_fee_bps(env: Env, fee_bps: u32) -> Result<(), RouterError> {
         let roles = Self::roles(&env)?;
         roles.owner.require_auth();
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "set_fee"))?;
         if fee_bps > MAX_PERFORMANCE_FEE_BPS {
             return Err(RouterError::InvalidConfig);
         }
@@ -2454,6 +2544,7 @@ impl VaneRouter {
     pub fn submit_fee_increase(env: Env, fee_bps: u32) -> Result<u64, RouterError> {
         let roles = Self::roles(&env)?;
         roles.owner.require_auth();
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "fee_inc"))?;
         if fee_bps > MAX_PERFORMANCE_FEE_BPS {
             return Err(RouterError::InvalidConfig);
         }
@@ -2935,7 +3026,14 @@ impl VaneRouter {
                 return Err(RouterError::UtilizationTooHigh);
             }
 
-            let remaining_cap = Self::adapter_remaining_capacity(&env, &to, total_assets_before)?;
+            let anchored = Self::anchor_first_total_assets(&env, total_assets_before);
+            let cap_basis = if anchored > 0 && anchored < total_assets_before {
+                anchored
+            } else {
+                total_assets_before
+            };
+
+            let remaining_cap = Self::adapter_remaining_capacity(&env, &to, cap_basis)?;
             if amount > remaining_cap {
                 return Err(RouterError::CapExceeded);
             }
@@ -2950,7 +3048,7 @@ impl VaneRouter {
                 let group_rem = Self::group_remaining_capacity_live(
                     &env,
                     &to_adapter,
-                    total_assets_before,
+                    cap_basis,
                 )?;
                 if amount > group_rem {
                     return Err(RouterError::GroupCapExceeded);
@@ -3970,6 +4068,7 @@ impl VaneRouter {
     pub fn submit_timelock_reduction(env: Env, new_seconds: u64) -> Result<u64, RouterError> {
         let roles = Self::roles(&env)?;
         roles.owner.require_auth();
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "tl_red"))?;
         if new_seconds > MAX_TIMELOCK_SECONDS {
             return Err(RouterError::InvalidConfig);
         }
@@ -4062,6 +4161,7 @@ impl VaneRouter {
     ) -> Result<u64, RouterError> {
         let roles = Self::roles(&env)?;
         roles.curator.require_auth();
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "cap_inc"))?;
         if max_allocation_bps > 10_000 || max_absolute_cap < 0 {
             return Err(RouterError::InvalidConfig);
         }
@@ -4233,14 +4333,38 @@ impl VaneRouter {
         Ok(pending)
     }
 
-    // --- SEP-41 Composable Yield-Bearing Token (vUSDC) & Previews ---
+    // --- SEP-41 Composable Yield-Bearing Token (1 Asset : 1 Vault) & Previews ---
 
     pub fn name(env: Env) -> String {
-        String::from_str(&env, "Vane Yield USDC")
+        env.storage()
+            .instance()
+            .get(&DataKey::VaultName)
+            .unwrap_or_else(|| String::from_str(&env, "Vane Yield USDC"))
     }
 
     pub fn symbol(env: Env) -> String {
-        String::from_str(&env, "vUSDC")
+        env.storage()
+            .instance()
+            .get(&DataKey::VaultSymbol)
+            .unwrap_or_else(|| String::from_str(&env, "vUSDC"))
+    }
+
+    pub fn set_vault_metadata(
+        env: Env,
+        name: String,
+        symbol: String,
+    ) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.owner.require_auth();
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "set_meta"))?;
+        if name.len() == 0 || symbol.len() == 0 {
+            return Err(RouterError::InvalidConfig);
+        }
+        env.storage().instance().set(&DataKey::VaultName, &name);
+        env.storage().instance().set(&DataKey::VaultSymbol, &symbol);
+        Self::bump_instance(&env);
+        VaultMetadataUpdated { name, symbol }.publish(&env);
+        Ok(())
     }
 
     pub fn decimals(_env: Env) -> u32 {
@@ -5068,6 +5192,7 @@ impl VaneRouter {
     pub fn submit_upgrade(env: Env, wasm_hash: BytesN<32>) -> Result<u64, RouterError> {
         let roles = Self::roles(&env)?;
         roles.owner.require_auth();
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "upgrade"))?;
         let timelock = Self::timelock_seconds(env.clone());
         let executable_at = env.ledger().timestamp().saturating_add(timelock);
         let pending = PendingUpgrade {
@@ -5128,6 +5253,100 @@ impl VaneRouter {
 
     pub fn pending_upgrade(env: Env) -> Option<PendingUpgrade> {
         env.storage().instance().get(&DataKey::PendingUpgrade)
+    }
+
+    // --- Morpho Vault V2 Primitives: firstTotalAssets, abdicate, maxRate ---
+
+    fn anchor_first_total_assets(env: &Env, current_total_assets: i128) -> i128 {
+        let seq = env.ledger().sequence();
+        if let Some((stored_seq, stored_assets)) = env
+            .storage()
+            .instance()
+            .get::<_, (u32, i128)>(&DataKey::FirstTotalAssets)
+        {
+            if stored_seq == seq && stored_assets > 0 {
+                return stored_assets;
+            }
+        }
+        if current_total_assets > 0 {
+            env.storage()
+                .instance()
+                .set(&DataKey::FirstTotalAssets, &(seq, current_total_assets));
+        }
+        current_total_assets
+    }
+
+    pub fn first_total_assets(env: Env) -> i128 {
+        let seq = env.ledger().sequence();
+        if let Some((stored_seq, stored_assets)) = env
+            .storage()
+            .instance()
+            .get::<_, (u32, i128)>(&DataKey::FirstTotalAssets)
+        {
+            if stored_seq == seq {
+                return stored_assets;
+            }
+        }
+        0
+    }
+
+    fn assert_not_abdicated(env: &Env, selector: Symbol) -> Result<(), RouterError> {
+        let abdicated: bool = env
+            .storage()
+            .instance()
+            .get(&DataKey::Abdicated(selector))
+            .unwrap_or(false);
+        if abdicated {
+            return Err(RouterError::SelectorAbdicated);
+        }
+        Ok(())
+    }
+
+    pub fn abdicate(env: Env, selector: Symbol) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.owner.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::Abdicated(selector.clone()), &true);
+        Self::bump_instance(&env);
+        SelectorAbdicatedEvent {
+            selector,
+            by: roles.owner,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn is_abdicated(env: Env, selector: Symbol) -> bool {
+        env.storage()
+            .instance()
+            .get(&DataKey::Abdicated(selector))
+            .unwrap_or(false)
+    }
+
+    pub fn set_max_rate_bps(env: Env, max_rate_bps: u32) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.curator.require_auth();
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "max_rate"))?;
+        if max_rate_bps > MAX_MAX_RATE_BPS {
+            return Err(RouterError::InvalidConfig);
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxRateBps, &max_rate_bps);
+        env.storage()
+            .instance()
+            .set(&DataKey::LastRateAccrualTs, &env.ledger().timestamp());
+        Self::bump_instance(&env);
+        MaxRateUpdated { max_rate_bps }.publish(&env);
+        Ok(())
+    }
+
+    pub fn max_rate_bps(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxRateBps)
+            .unwrap_or(0)
     }
 }
 

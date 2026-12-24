@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { VAULTS, type VaultRegistryEntry } from "../lib/config";
 import { shortVenueName, type VenueRiskInput } from "../lib/risk";
 import { PROTOCOL_LOGOS, ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 
@@ -37,10 +38,12 @@ export function HeroCircuitSvg({
   venues = [],
   totalAssets = 1,
   idlePct = 0,
+  activeVault = VAULTS.xlm,
 }: {
   venues?: VenueRiskInput[];
   totalAssets?: number;
   idlePct?: number;
+  activeVault?: VaultRegistryEntry;
 }) {
   const uid = useId().replace(/:/g, "");
   const [selectedTier, setSelectedTier] = useState<1 | 2 | 3 | null>(null);
@@ -177,7 +180,7 @@ export function HeroCircuitSvg({
           <g transform="translate(70, 130)">
             <circle r="32" fill={`url(#${discId})`} stroke="#2B2925" strokeWidth="1.5" />
             <image
-              href={PROTOCOL_LOGOS.usdc}
+              href={PROTOCOL_LOGOS[activeVault.logoKey]}
               x="-20"
               y="-20"
               width="40"
@@ -185,6 +188,17 @@ export function HeroCircuitSvg({
               clipPath={`url(#${usdcClipId})`}
               preserveAspectRatio="xMidYMid slice"
             />
+            <text
+              x="0"
+              y="50"
+              textAnchor="middle"
+              fill="#C7C2B8"
+              fontSize="11"
+              fontWeight="600"
+              fontFamily="JetBrains Mono, monospace"
+            >
+              {activeVault.assetSymbol}
+            </text>
           </g>
           <g transform="translate(242, 130)">
             <circle r="34" fill={`url(#${discId})`} stroke="#2B2925" strokeWidth="1.5" />
@@ -195,7 +209,7 @@ export function HeroCircuitSvg({
           </g>
         </svg>
         <div className="flex items-center justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3 font-mono text-[11px] text-[#8F8A83]">
-          <span className="inline-block h-3.5 w-36 animate-pulse rounded bg-[#22201D]" />
+          <span>{activeVault.shareSymbol} · 0 Active Venues (Idle Buffer)</span>
           <span>Stellar</span>
         </div>
       </div>
@@ -470,7 +484,7 @@ export function HeroCircuitSvg({
             className="svg-spin-origin animate-spin-slow"
           />
           <image
-            href={PROTOCOL_LOGOS.usdc}
+            href={PROTOCOL_LOGOS[activeVault.logoKey]}
             x="-21"
             y="-21"
             width="42"
@@ -487,7 +501,7 @@ export function HeroCircuitSvg({
             fontWeight="600"
             fontFamily="JetBrains Mono, monospace"
           >
-            USDC
+            {activeVault.assetSymbol}
           </text>
         </g>
 

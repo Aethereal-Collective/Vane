@@ -5,7 +5,7 @@ import { NumberTicker } from "@/components/motion/number-ticker";
 import { StatusIcon } from "@/components/motion/status-icon";
 import { TextMorph } from "@/components/motion/text-morph";
 import { SPRING_SWAP } from "@/lib/ease";
-import type { NetworkMode } from "../lib/config";
+import { VAULTS, type NetworkMode, type VaultRegistryEntry } from "../lib/config";
 import {
   computeWaterFillingAllocation,
   formatApy,
@@ -26,6 +26,7 @@ export type ActionTab = "deposit" | "withdraw" | "transfer";
 
 interface VaultActionPanelProps {
   network: NetworkMode;
+  activeVault?: VaultRegistryEntry;
   vault: LiveVaultState | null;
   blendedApyBps?: number;
   walletAddr: string;
@@ -65,6 +66,7 @@ interface VaultActionPanelProps {
 
 export function VaultActionPanel({
   network,
+  activeVault = VAULTS.xlm,
   vault,
   blendedApyBps = 0,
   walletAddr,
@@ -205,7 +207,7 @@ export function VaultActionPanel({
     const steps: Array<{ label: string; exitProfile: string; drawnUsd: number; availableUsd: number }> = [];
     const idleDraw = Math.min(remaining, idleUsdVal);
     steps.push({
-      label: "Idle USDC Buffer",
+      label: "Idle Buffer",
       exitProfile: "Instant",
       drawnUsd: idleDraw,
       availableUsd: idleUsdVal,
@@ -322,7 +324,7 @@ export function VaultActionPanel({
                         aria-hidden="true"
                       />
                     )}
-                    <span className="relative z-10">{unit === "assets" ? "USDC" : "vUSDC"}</span>
+                    <span className="relative z-10">{unit === "assets" ? activeVault.assetSymbol : activeVault.shareSymbol}</span>
                   </button>
                 ))}
               </div>
@@ -333,7 +335,7 @@ export function VaultActionPanel({
               walletAddr
                 ? tab === "deposit"
                   ? formatUsd(userAssetBal)
-                  : `${(userShares / 10_000_000).toFixed(2)} vUSDC`
+                  : `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`
                 : undefined
             }
             className="font-mono tabular-nums whitespace-nowrap"
@@ -346,30 +348,30 @@ export function VaultActionPanel({
                   ? `Balance: ${formatUsd(userAssetBal)}`
                   : tab === "withdraw" && withdrawUnit === "assets"
                     ? `Avail: ${formatUsd(userShares * sharePriceRatio)}`
-                    : `Balance: ${(userShares / 10_000_000).toFixed(2)} vUSDC`}
+                    : `Balance: ${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`}
           </span>
         </div>
 
         <div className="relative mt-2 flex items-center">
-          {isAssetInput && (
+          {isAssetInput && activeVault.unitPrefix && (
             <span className="pointer-events-none absolute left-3.5 font-mono text-base font-semibold text-[var(--muted)]">
-              $
+              {activeVault.unitPrefix}
             </span>
           )}
           <Input
             type="number"
             min="0"
             step="any"
-            aria-label={isAssetInput ? "Amount in USDC" : "Shares amount in vUSDC"}
+            aria-label={isAssetInput ? `Amount in ${activeVault.assetSymbol}` : `Shares amount in ${activeVault.shareSymbol}`}
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value.replace(/-/g, ""))}
-            className={`${isAssetInput ? "pl-7" : "pl-3.5"} pr-16 h-12 text-xl ${
+            className={`${isAssetInput && activeVault.unitPrefix ? "pl-7" : "pl-3.5"} pr-16 h-12 text-xl ${
               exceedsBalance ? "border-[var(--danger)] focus-visible:ring-[var(--danger)]" : ""
             }`}
             placeholder="0.00"
           />
           <span className="pointer-events-none absolute right-3.5 font-mono text-xs font-medium text-[var(--muted)]">
-            {isAssetInput ? "USDC" : "vUSDC"}
+            {isAssetInput ? activeVault.assetSymbol : activeVault.shareSymbol}
           </span>
         </div>
 
@@ -456,12 +458,12 @@ export function VaultActionPanel({
                 <span className="text-[var(--muted)]">Est. Shares</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
                   {estSharesOut >= 1_000_000 ? (
-                    `${formatCompactUsd(estSharesOut).replace("$", "")} vUSDC`
+                    `${formatCompactUsd(estSharesOut).replace("$", "")} ${activeVault.shareSymbol}`
                   ) : (
                     <NumberTicker
                       value={estSharesOut}
                       decimals={4}
-                      suffix=" vUSDC"
+                      suffix={` ${activeVault.shareSymbol}`}
                       startOnView={false}
                     />
                   )}
@@ -550,8 +552,8 @@ export function VaultActionPanel({
                 <span className="text-[var(--muted)]">Est. Shares Burned</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
                   {estSharesBurned >= 1_000_000
-                    ? `${formatCompactUsd(estSharesBurned).replace("$", "")} vUSDC`
-                    : `${estSharesBurned.toFixed(4)} vUSDC`}
+                    ? `${formatCompactUsd(estSharesBurned).replace("$", "")} ${activeVault.shareSymbol}`
+                    : `${estSharesBurned.toFixed(4)} ${activeVault.shareSymbol}`}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -598,7 +600,7 @@ export function VaultActionPanel({
             <>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Token</span>
-                <span className="font-mono font-medium text-[var(--fg)]">vUSDC (SEP-41)</span>
+                <span className="font-mono font-medium text-[var(--fg)]">{activeVault.shareSymbol} (SEP-41)</span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Value</span>
@@ -634,7 +636,7 @@ export function VaultActionPanel({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--muted)]">Exchange Rate</span>
                       <span className="font-mono text-[var(--fg)] tabular-nums">
-                        1 vUSDC = ${sharePriceRatio.toFixed(4)}
+                        1 {activeVault.shareSymbol} = ${sharePriceRatio.toFixed(4)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -672,10 +674,10 @@ export function VaultActionPanel({
                       </span>
                       <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
                         {tab === "deposit"
-                          ? `${minSharesOut.toFixed(4)} vUSDC`
+                          ? `${minSharesOut.toFixed(4)} ${activeVault.shareSymbol}`
                           : tab === "withdraw" && withdrawUnit === "assets"
-                            ? `${(estSharesBurned * (1 + slippageBps / 10_000)).toFixed(4)} vUSDC`
-                            : `$${minAssetsOut.toFixed(2)} USDC`}
+                            ? `${(estSharesBurned * (1 + slippageBps / 10_000)).toFixed(4)} ${activeVault.shareSymbol}`
+                            : `$${minAssetsOut.toFixed(2)} ${activeVault.assetSymbol}`}
                       </span>
                     </div>
                     {partnerId > 0 && (
@@ -723,14 +725,14 @@ export function VaultActionPanel({
                         ? "Connect Wallet to Withdraw"
                         : "Connect Wallet to Transfer"
                     : tab === "deposit"
-                      ? "Deposit USDC"
+                      ? `Deposit ${activeVault.assetSymbol}`
                       : tab === "withdraw"
                         ? isSyncWithdraw
                           ? withdrawUnit === "assets"
-                            ? "Withdraw Exact USDC"
-                            : "Withdraw USDC"
+                            ? `Withdraw Exact ${activeVault.assetSymbol}`
+                            : `Withdraw ${activeVault.assetSymbol}`
                           : "Request Async Redeem"
-                        : "Transfer vUSDC"}
+                        : `Transfer ${activeVault.shareSymbol}`}
           </TextMorph>
         </Button>
 

@@ -3,11 +3,20 @@ import { ArrowUpRight, Clock } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { CopyButton } from "@/components/motion/copy-button";
 import { NumberTicker } from "@/components/motion/number-ticker";
-import { NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "../lib/config";
+import {
+  NETWORK_CONFIG,
+  VANE_CONTRACTS,
+  VAULT_LIST,
+  VAULTS,
+  type NetworkMode,
+  type VaultId,
+  type VaultRegistryEntry,
+} from "../lib/config";
 import {
   formatApy,
   formatCompactUsd,
   formatUsd,
+  formatVaultAmount,
   getVenueYieldSplit,
   shortAddr,
   type VenueRiskInput,
@@ -17,6 +26,7 @@ import {
   type LiveVaultState,
   type PendingGovernanceAlert,
   type VaultActivityEvent,
+  type VaultSummaryItem,
 } from "../lib/stellar";
 import type { VaultTabId } from "../lib/router";
 import type { DocChapterId } from "./DocsPortal";
@@ -31,6 +41,9 @@ import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 
 interface VaultsDashboardProps {
   network: NetworkMode;
+  activeVault?: VaultRegistryEntry;
+  allVaultSummaries?: VaultSummaryItem[];
+  onSelectVault?: (id: VaultId) => void;
   vault: LiveVaultState | null;
   venues: VenueRiskInput[];
   blendedApyBps: number;
@@ -83,6 +96,9 @@ interface VaultsDashboardProps {
 
 export function VaultsDashboard({
   network,
+  activeVault = VAULTS.xlm,
+  allVaultSummaries = [],
+  onSelectVault,
   vault,
   venues,
   blendedApyBps,
@@ -135,9 +151,17 @@ export function VaultsDashboard({
   const leftTab = activeTab;
   const setLeftTab = onSelectTab;
   const sharePrice = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
-  const routerId = VANE_CONTRACTS.routerId;
+  const routerId = activeVault.routerId || VANE_CONTRACTS.routerId;
+  const explorerContractBaseWithDefault = explorerContractBase;
+  void explorerContractBaseWithDefault;
   const fmtUsd = (raw: number) =>
-    compactNumbers ? formatCompactUsd(raw / 10_000_000) : formatUsd(raw);
+    formatVaultAmount(raw, {
+      unitPrefix: activeVault.unitPrefix,
+      assetSymbol: activeVault.assetSymbol,
+      compact: compactNumbers,
+    });
+  void formatCompactUsd;
+  void formatUsd;
   const instantFreeLiquidityUsd =
     ((vault?.idleAssets ?? 0) +
       venues
@@ -192,7 +216,7 @@ export function VaultsDashboard({
               <Clock className="h-4 w-4 shrink-0 text-[var(--accent)]" />
               <span className="font-semibold">Pending Async Redemption:</span>
               <span className="font-mono text-[var(--fg-body)]">
-                {(pendingRedeem / 10_000_000).toFixed(2)} vUSDC (~{fmtUsd(pendingRedeem * sharePrice)})
+                {(pendingRedeem / 10_000_000).toFixed(2)} {activeVault.shareSymbol} (~{fmtUsd(pendingRedeem * sharePrice)})
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -217,15 +241,44 @@ export function VaultsDashboard({
         )}
       </AnimatePresence>
 
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {VAULT_LIST.map((v) => {
+          const isCurrent = v.id === activeVault.id;
+          const summary = allVaultSummaries.find((s) => s.id === v.id);
+          return (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => onSelectVault?.(v.id)}
+              className={`inline-flex items-center gap-2.5 rounded-xl border px-3.5 py-2 text-xs transition-colors ${
+                isCurrent
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--fg)]"
+                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-body)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              <ProtocolLogo src={PROTOCOL_LOGOS[v.logoKey]} alt={v.assetSymbol} size={20} />
+              <span className="font-semibold">{v.shareSymbol}</span>
+              <span className="font-mono text-[11px] text-[var(--muted)]">
+                {summary ? formatApy(summary.blendedApyBps) : v.assetSymbol}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-6 border-b border-[var(--border)] pb-6">
         <div className="flex items-center gap-3.5">
-          <ProtocolLogo src={PROTOCOL_LOGOS.usdc} alt="USDC" size={36} />
+          <ProtocolLogo
+            src={PROTOCOL_LOGOS[activeVault.logoKey]}
+            alt={activeVault.assetSymbol}
+            size={36}
+          />
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-2xl font-semibold tracking-tight text-[var(--fg)] sm:text-3xl">
-                Vane USDC Vault
+                {activeVault.vaultName}
               </h1>
-              <span className="font-mono text-xs text-[var(--muted)]">vUSDC</span>
+              <span className="font-mono text-xs text-[var(--muted)]">{activeVault.shareSymbol}</span>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--fg-body)]">
               <span>{NETWORK_CONFIG[network].name}</span>
@@ -258,14 +311,18 @@ export function VaultsDashboard({
                 <NumberTicker
                   value={vault.totalAssets / 10_000_000}
                   decimals={2}
-                  prefix="$"
+                  prefix={activeVault.unitPrefix}
+                  suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
                   locale="en-US"
                   startOnView={false}
                 />
               ) : vault ? (
                 fmtUsd(vault.totalAssets)
               ) : (
-                "$0.00"
+                formatVaultAmount(0, {
+                  unitPrefix: activeVault.unitPrefix,
+                  assetSymbol: activeVault.assetSymbol,
+                })
               )}
             </div>
           </div>
@@ -359,7 +416,7 @@ export function VaultsDashboard({
                         </div>
                       </div>
                       <div className="p-4">
-                        <div className="text-[11px] text-[var(--muted)]">vUSDC Rate</div>
+                        <div className="text-[11px] text-[var(--muted)]">{activeVault.shareSymbol} Rate</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
                           ${sharePrice.toFixed(4)}
                         </div>
@@ -377,13 +434,13 @@ export function VaultsDashboard({
                     {[
                       {
                         step: "01",
-                        title: "Deposit USDC once",
-                        desc: "Add USDC in one step and receive vUSDC shares in your wallet.",
+                        title: `Deposit ${activeVault.assetSymbol} once`,
+                        desc: `Add ${activeVault.assetSymbol} in one step and receive ${activeVault.shareSymbol} shares in your wallet.`,
                       },
                       {
                         step: "02",
                         title: "Spread risk safely",
-                        desc: "Your dollars spread across vetted Stellar pools inside strict safety limits.",
+                        desc: "Your assets spread across vetted Stellar pools inside strict safety limits.",
                       },
                       {
                         step: "03",
@@ -425,7 +482,7 @@ export function VaultsDashboard({
                   </CardHeader>
                   <CardContent className="divide-y divide-[var(--border)] p-0">
                     {[
-                      { label: "Share Token", value: "vUSDC (SEP-41, 7 decimals)" },
+                      { label: "Share Token", value: `${activeVault.shareSymbol} (SEP-41, 7 decimals)` },
                       {
                         label: "Idle Buffer",
                         value: `${vault ? (vault.idleBufferBps / 100).toFixed(0) : "--"}% (${
@@ -484,73 +541,87 @@ export function VaultsDashboard({
               <div className="space-y-4">
                 <Card>
                   <CardHeader className="border-b border-[var(--border)] pb-3">
-                    <CardTitle className="text-base">Aggregate Portfolio</CardTitle>
+                    <CardTitle className="text-base">Aggregate Vaults Summary</CardTitle>
                   </CardHeader>
                   <CardContent className="p-0">
-                    <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] font-mono tabular-nums sm:grid-cols-4 sm:divide-y-0">
-                      <div className="p-4">
-                        <div className="text-[11px] text-[var(--muted)]">Total Portfolio</div>
-                        <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                          {walletAddr
-                            ? hideBalances
-                              ? "••••••"
-                              : fmtUsd((userShares + pendingRedeem) * sharePrice)
-                            : "$0.00"}
+                    {(() => {
+                      const totalTvlAll =
+                        allVaultSummaries.length > 0
+                          ? allVaultSummaries.reduce((acc, s) => acc + s.totalAssets, 0)
+                          : vault?.totalAssets ?? 0;
+                      const weightedAllApy =
+                        allVaultSummaries.length > 0 && totalTvlAll > 0
+                          ? Math.round(
+                              allVaultSummaries.reduce(
+                                (acc, s) => acc + s.blendedApyBps * s.totalAssets,
+                                0
+                              ) / totalTvlAll
+                            )
+                          : blendedApyBps;
+                      return (
+                        <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] font-mono tabular-nums sm:grid-cols-4 sm:divide-y-0">
+                          <div className="p-4">
+                            <div className="text-[11px] text-[var(--muted)]">Total TVL (All Vaults)</div>
+                            <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                              {fmtUsd(totalTvlAll)}
+                            </div>
+                          </div>
+                          <div className="p-4">
+                            <div className="text-[11px] text-[var(--muted)]">Weighted Net APY</div>
+                            <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
+                              {formatApy(weightedAllApy)}
+                            </div>
+                          </div>
+                          <div className="p-4">
+                            <div className="text-[11px] text-[var(--muted)]">Live Vaults</div>
+                            <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                              {VAULT_LIST.length}
+                            </div>
+                          </div>
+                          <div className="p-4">
+                            <div className="text-[11px] text-[var(--muted)]">Wallet Status</div>
+                            <div className="mt-1 text-sm font-semibold text-[var(--fg)]">
+                              {walletAddr ? shortAddr(walletAddr) : "Not connected"}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                      <div className="p-4">
-                        <div className="text-[11px] text-[var(--muted)]">Weighted Net APY</div>
-                        <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
-                          {formatApy(blendedApyBps)}
-                        </div>
-                      </div>
-                      <div className="p-4">
-                        <div className="text-[11px] text-[var(--muted)]">Live Vaults</div>
-                        <div className="mt-1 text-lg font-semibold text-[var(--fg)]">1</div>
-                      </div>
-                      <div className="p-4">
-                        <div className="text-[11px] text-[var(--muted)]">Wallet Status</div>
-                        <div className="mt-1 text-sm font-semibold text-[var(--fg)]">
-                          {walletAddr ? shortAddr(walletAddr) : "Not connected"}
-                        </div>
-                      </div>
-                    </div>
+                      );
+                    })()}
                   </CardContent>
                 </Card>
 
                 <Card>
                   <CardHeader className="border-b border-[var(--border)] pb-3">
-                    <CardTitle className="text-base">Vane Vault Markets</CardTitle>
+                    <CardTitle className="text-base">All Vane Vaults (1 Asset : 1 Vault)</CardTitle>
                   </CardHeader>
                   <CardContent className="divide-y divide-[var(--border)] p-0">
-                    {(() => {
-                      const total = vault?.totalAssets ?? 0;
-                      const baseWeighted =
-                        total > 0
-                          ? Math.round(
-                              venues.reduce(
-                                (acc, v) => acc + getVenueYieldSplit(v).baseApyBps * v.realAssets,
-                                0
-                              ) / total
-                            )
-                          : blendedApyBps;
-                      const rewardWeighted = Math.max(0, blendedApyBps - baseWeighted);
+                    {VAULT_LIST.map((vItem) => {
+                      const isCurrent = vItem.id === activeVault.id;
+                      const summary = allVaultSummaries.find((s) => s.id === vItem.id);
+                      const tvlRaw = isCurrent ? (vault?.totalAssets ?? summary?.totalAssets ?? 0) : (summary?.totalAssets ?? 0);
+                      const apyVal = isCurrent ? blendedApyBps : (summary?.blendedApyBps ?? 0);
+                      const activeCount = isCurrent
+                        ? venues.filter((v) => v.status === "Active").length
+                        : (summary?.activeVenues ?? 0);
                       return (
-                        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                        <div key={vItem.id} className="flex flex-wrap items-center justify-between gap-4 p-5">
                           <div className="flex items-center gap-3">
-                            <ProtocolLogo src={PROTOCOL_LOGOS.usdc} alt="USDC" size={30} />
+                            <ProtocolLogo
+                              src={PROTOCOL_LOGOS[vItem.logoKey]}
+                              alt={vItem.assetSymbol}
+                              size={30}
+                            />
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="text-sm font-semibold text-[var(--fg)]">
-                                  Vane USDC Vault
+                                  {vItem.vaultName}
                                 </span>
                                 <span className="rounded border border-[var(--positive)]/40 bg-[var(--positive-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--positive)]">
                                   Live
                                 </span>
                               </div>
                               <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
-                                vUSDC · {venues.filter((v) => v.status === "Active").length} active venues · Base{" "}
-                                {formatApy(baseWeighted)} / Reward {formatApy(rewardWeighted)}
+                                {vItem.shareSymbol} · {activeCount} active venues · {vItem.assetSymbol}
                               </div>
                             </div>
                           </div>
@@ -559,70 +630,36 @@ export function VaultsDashboard({
                             <div>
                               <div className="text-[10px] text-[var(--muted)]">TVL</div>
                               <div className="font-semibold text-[var(--fg)]">
-                                {vault ? fmtUsd(vault.totalAssets) : "$0.00"}
+                                {formatVaultAmount(tvlRaw, {
+                                  unitPrefix: vItem.unitPrefix,
+                                  assetSymbol: vItem.assetSymbol,
+                                  compact: compactNumbers,
+                                })}
                               </div>
                             </div>
                             <div>
                               <div className="text-[10px] text-[var(--muted)]">Net APY</div>
                               <div className="font-semibold text-[var(--accent)]">
-                                {formatApy(blendedApyBps)}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="text-[10px] text-[var(--muted)]">Your Position</div>
-                              <div className="font-semibold text-[var(--fg)]">
-                                {walletAddr
-                                  ? hideBalances
-                                    ? "••••••"
-                                    : fmtUsd((userShares + pendingRedeem) * sharePrice)
-                                  : "$0.00"}
+                                {formatApy(apyVal)}
                               </div>
                             </div>
                             <button
                               type="button"
-                              onClick={() => setLeftTab("overview")}
+                              onClick={() => {
+                                if (isCurrent) {
+                                  setLeftTab("overview");
+                                } else {
+                                  onSelectVault?.(vItem.id);
+                                }
+                              }}
                               className="rounded-lg bg-[var(--btn)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--btn-ink)] transition-opacity hover:opacity-90"
                             >
-                              Manage Vault
+                              {isCurrent ? "Manage Vault" : `Open ${vItem.shareSymbol}`}
                             </button>
                           </div>
                         </div>
                       );
-                    })()}
-
-                    {[
-                      { name: "Vane EURC Vault", symbol: "vEURC", sub: "Circle EURC SAC" },
-                      { name: "Vane XLM Vault", symbol: "vXLM", sub: "Native XLM Curated" },
-                    ].map((upcoming) => (
-                      <div
-                        key={upcoming.symbol}
-                        className="flex flex-wrap items-center justify-between gap-4 p-5 opacity-75"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-[var(--fg)]">
-                              {upcoming.name}
-                            </span>
-                            <span className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
-                              Pending Deployment
-                            </span>
-                          </div>
-                          <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
-                            {upcoming.symbol} · {upcoming.sub}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-6 font-mono text-xs tabular-nums">
-                          <div>
-                            <div className="text-[10px] text-[var(--muted)]">TVL</div>
-                            <div className="text-[var(--muted)]">$0.00</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-[var(--muted)]">Net APY</div>
-                            <div className="text-[var(--muted)]">--</div>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                    })}
                   </CardContent>
                 </Card>
               </div>
@@ -636,6 +673,7 @@ export function VaultsDashboard({
               />
             ) : leftTab === "position" ? (
               <WalletPnlPanel
+                activeVault={activeVault}
                 walletAddr={walletAddr}
                 userShares={userShares}
                 pendingRedeem={pendingRedeem}
@@ -678,6 +716,7 @@ export function VaultsDashboard({
           <div className="lg:sticky lg:top-20">
             <VaultActionPanel
               network={network}
+              activeVault={activeVault}
               vault={vault}
               blendedApyBps={blendedApyBps}
               walletAddr={walletAddr}

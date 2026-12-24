@@ -39,3 +39,83 @@ export const VANE_CONTRACTS = {
 
 export const SCALE = 10_000_000;
 export const INDEXER_URL = import.meta.env.VITE_INDEXER_URL || "";
+
+export const NATIVE_XLM_TESTNET_SAC =
+  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+
+export type VaultId = "usdc" | "xlm" | "eur";
+
+export interface VaultRegistryEntry {
+  id: VaultId;
+  routerId: string;
+  assetId: string;
+  assetSymbol: string;
+  shareSymbol: string;
+  vaultName: string;
+  shareName: string;
+  logoKey: "usdc" | "stellar" | "eur";
+  unitPrefix: string;
+}
+
+export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
+  usdc: {
+    id: "usdc",
+    routerId: import.meta.env.VITE_VANE_USDC_ROUTER_ID || "",
+    assetId:
+      import.meta.env.VITE_VANE_USDC_ASSET_ID ||
+      "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    assetSymbol: "USDC",
+    shareSymbol: "vUSDC",
+    vaultName: "Vane USDC Vault",
+    shareName: "Vane Yield USDC",
+    logoKey: "usdc",
+    unitPrefix: "$",
+  },
+  xlm: {
+    id: "xlm",
+    routerId:
+      import.meta.env.VITE_VANE_XLM_ROUTER_ID ||
+      import.meta.env.VITE_VANE_ROUTER_ID ||
+      "",
+    assetId:
+      import.meta.env.VITE_VANE_XLM_ASSET_ID ||
+      import.meta.env.VITE_VANE_ASSET_ID ||
+      NATIVE_XLM_TESTNET_SAC,
+    assetSymbol: "XLM",
+    shareSymbol: "vXLM",
+    vaultName: "Vane XLM Vault",
+    shareName: "Vane Yield XLM",
+    logoKey: "stellar",
+    unitPrefix: "",
+  },
+  eur: {
+    id: "eur",
+    routerId: import.meta.env.VITE_VANE_EUR_ROUTER_ID || "",
+    assetId:
+      import.meta.env.VITE_VANE_EUR_ASSET_ID ||
+      "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
+    assetSymbol: "EUR",
+    shareSymbol: "vEUR",
+    vaultName: "Vane EUR Vault",
+    shareName: "Vane Yield EUR",
+    logoKey: "eur",
+    unitPrefix: "€",
+  },
+};
+
+export const VAULT_LIST: VaultRegistryEntry[] = [VAULTS.usdc, VAULTS.xlm, VAULTS.eur];
+
+export const VAULT_META =
+  VANE_CONTRACTS.assetId === NATIVE_XLM_TESTNET_SAC
+    ? {
+        assetSymbol: "XLM",
+        shareSymbol: "vXLM",
+        vaultName: "Vane XLM Vault",
+        shareName: "Vane Yield XLM",
+      }
+    : {
+        assetSymbol: "USDC",
+        shareSymbol: "vUSDC",
+        vaultName: "Vane USDC Vault",
+        shareName: "Vane Yield USDC",
+      };

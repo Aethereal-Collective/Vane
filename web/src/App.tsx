@@ -36,9 +36,13 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import {
   NETWORK_CONFIG,
   VANE_CONTRACTS,
+  VAULT_LIST,
+  VAULTS,
   type NetworkMode,
+  type VaultId,
 } from "./lib/config";
 import {
+  computeVaultNetApyBps,
   formatApy,
   formatUsd,
   setLivePoolTvlMap,
@@ -53,6 +57,7 @@ import {
   executeTransferShares,
   executeWithdrawAssets,
   executeWithdrawMin,
+  fetchAllVaultSummaries,
   fetchFastExposureSnapshot,
   fetchIndexerHistory,
   fetchLivePoolTvl,
@@ -62,9 +67,11 @@ import {
   fetchVaultSnapshot,
   fundTestnetAccount,
   readCachedSnapshot,
+  setActiveVaultId,
   type IndexedHistoryPoint,
   type LiveVaultState,
   type VaultActivityEvent,
+  type VaultSummaryItem,
 } from "./lib/stellar";
 import {
   buildPath,
@@ -81,12 +88,18 @@ import {
 } from "./lib/wallet";
 
 export default function App() {
-  const [initialRoute] = useState<ParsedRoute>(() =>
-    typeof window !== "undefined"
-      ? parsePathname(window.location.pathname)
-      : { view: "overview", vaultTab: "overview", docChapter: "overview", legalDoc: "terms" }
-  );
+  const [initialRoute] = useState<ParsedRoute>(() => {
+    const parsed =
+      typeof window !== "undefined"
+        ? parsePathname(window.location.pathname)
+        : { view: "overview" as const, vaultId: "xlm" as const, vaultTab: "overview" as const, docChapter: "overview" as const, legalDoc: "terms" as const };
+    setActiveVaultId(parsed.vaultId);
+    return parsed;
+  });
   const [view, setView] = useState<AppView>(initialRoute.view);
+  const [vaultId, setVaultId] = useState<VaultId>(initialRoute.vaultId);
+  const activeVault = VAULTS[vaultId];
+  const [allVaultSummaries, setAllVaultSummaries] = useState<VaultSummaryItem[]>([]);
   const [vaultTab, setVaultTab] = useState<VaultTabId>(initialRoute.vaultTab);
   const [docChapter, setDocChapter] = useState<DocChapterId>(initialRoute.docChapter);
   const [legalDoc, setLegalDoc] = useState<LegalDocId>(initialRoute.legalDoc);
@@ -139,7 +152,7 @@ export default function App() {
       JSON.stringify({ hideBalances, compactNumbers })
     );
   }, [hideBalances, compactNumbers]);
-  const initialSnap = useMemo(() => readCachedSnapshot(), []);
+  const initialSnap = useMemo(() => readCachedSnapshot(initialRoute.vaultId), [initialRoute.vaultId]);
   const network: NetworkMode = "testnet";
   const [vault, setVault] = useState<LiveVaultState | null>(() => initialSnap?.vault ?? null);
   const [venues, setVenues] = useState<VenueRiskInput[]>(() => initialSnap?.venues ?? []);
@@ -299,7 +312,8 @@ export default function App() {
         return;
       }
       try {
-        const snap = await fetchVaultSnapshot(network);
+        setActiveVaultId(vaultId);
+        const snap = await fetchVaultSnapshot(network, vaultId);
         setVault(snap.vault);
         setVenues(snap.venues);
         if (walletAddr) {
@@ -322,28 +336,60 @@ export default function App() {
         }
       }
     },
-    [network, walletAddr]
+    [network, vaultId, walletAddr]
   );
+
+  // Prefetch all 3 vaults + live pool TVL once on mount (populates 0ms memory/storage cache)
+  useEffect(() => {
+    let active = true;
+    if (network === "testnet") {
+      void fetchAllVaultSummaries(network).then((items) => {
+        if (!active || items.length === 0) return;
+        setAllVaultSummaries(items);
+        const warmed = readCachedSnapshot(vaultId);
+        if (warmed) {
+          setVault((prev) => prev ?? warmed.vault);
+          setVenues((prev) => (prev.length > 0 ? prev : warmed.venues));
+          setLoading(false);
+        }
+      });
+      void fetchLivePoolTvl().then((tvlMap) => {
+        if (active && tvlMap) setLivePoolTvlMap(tvlMap);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [network]);
 
   useEffect(() => {
     let active = true;
-    if (!initialSnap && network === "testnet") {
+    setActiveVaultId(vaultId);
+    const cached = readCachedSnapshot(vaultId);
+    if (cached) {
+      setVault(cached.vault);
+      setVenues(cached.venues);
+      setLoading(false);
+    } else if (network === "testnet" && vaultId === "xlm") {
       void fetchFastExposureSnapshot().then((fast) => {
         if (!active || !fast) return;
         setVault((prev) => prev ?? fast.vault);
         setVenues((prev) => (prev.length > 0 ? prev : fast.venues));
         setLoading(false);
       });
+    } else {
+      setVault(null);
+      setVenues([]);
+      setLoading(true);
     }
-    void loadSnapshot(Boolean(initialSnap));
-    void loadActivity();
-    void fetchLivePoolTvl().then((tvlMap) => {
-      if (tvlMap) setLivePoolTvlMap(tvlMap);
-    });
+    void loadSnapshot(Boolean(cached));
+    if (view === "vaults") {
+      void loadActivity();
+    }
     return () => {
       active = false;
     };
-  }, [initialSnap, network, loadSnapshot, loadActivity]);
+  }, [network, vaultId, view, loadSnapshot, loadActivity]);
 
   useEffect(() => {
     void fetchIndexerHistory(historyDays).then((pts) => setHistoryPoints(pts));
@@ -374,14 +420,11 @@ export default function App() {
   }, [termsAccepted, walletAddr, applyConnectedAddress]);
 
   const weightedApyBps = useMemo(() => {
-    if (!vault || vault.totalAssets <= 0) return 0;
-    let sum = 0;
-    for (const v of venues) {
-      if (v.status === "Active" || v.status === "WindDown") {
-        sum += v.apyBps * v.realAssets;
-      }
-    }
-    return Math.round(sum / vault.totalAssets);
+    return computeVaultNetApyBps(
+      venues,
+      vault?.totalAssets ?? 0,
+      vault?.idleBufferBps ?? 1_000
+    );
   }, [vault, venues]);
 
   const parsedSimAmount = useMemo(() => {
@@ -466,10 +509,10 @@ export default function App() {
     setTxHash("");
     const actionLabel =
       tab === "deposit"
-        ? `Depositing ${val.toFixed(2)} USDC`
+        ? `Depositing ${val.toFixed(2)} ${activeVault.assetSymbol}`
         : withdrawUnit === "assets"
-          ? `Withdrawing ${val.toFixed(2)} USDC`
-          : `Withdrawing ${val.toFixed(2)} vUSDC`;
+          ? `Withdrawing ${val.toFixed(2)} ${activeVault.assetSymbol}`
+          : `Withdrawing ${val.toFixed(2)} ${activeVault.shareSymbol}`;
     const toastId = pushToast({
       status: "syncing",
       title: actionLabel,
@@ -498,7 +541,7 @@ export default function App() {
       updateToast(toastId, {
         status: "success",
         title: tab === "deposit" ? "Deposit confirmed" : "Withdrawal confirmed",
-        detail: `${val.toFixed(2)} ${tab === "deposit" || withdrawUnit === "assets" ? "USDC" : "vUSDC"} settled on Stellar`,
+        detail: `${val.toFixed(2)} ${tab === "deposit" || withdrawUnit === "assets" ? activeVault.assetSymbol : activeVault.shareSymbol} settled on Stellar`,
         txHash: hash,
       });
       await loadSnapshot();
@@ -616,7 +659,7 @@ export default function App() {
     }
     const val = parseFloat(amountInput);
     if (!Number.isFinite(val) || val <= 0) {
-      setErrorMsg("Enter a valid positive vUSDC share amount.");
+      setErrorMsg(`Enter a valid positive ${activeVault.shareSymbol} share amount.`);
       return;
     }
     if (!transferTo.trim().startsWith("G")) {
@@ -628,7 +671,7 @@ export default function App() {
     setTxHash("");
     const toastId = pushToast({
       status: "syncing",
-      title: `Transferring ${val.toFixed(2)} vUSDC`,
+      title: `Transferring ${val.toFixed(2)} ${activeVault.shareSymbol}`,
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
@@ -641,7 +684,7 @@ export default function App() {
       updateToast(toastId, { status: "success", title: "Transfer confirmed", txHash: hash });
       await loadSnapshot();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Transfer vUSDC failed";
+      const msg = e instanceof Error ? e.message : `Transfer ${activeVault.shareSymbol} failed`;
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Transfer failed", detail: msg });
     } finally {
@@ -707,14 +750,20 @@ export default function App() {
 
   const navigateTo = useCallback(
     (next: Partial<ParsedRoute> & { view: AppView }, replace = false) => {
+      const nextVaultId = next.vaultId ?? vaultId;
       const resolved: ParsedRoute = {
         view: next.view,
+        vaultId: nextVaultId,
         vaultTab: next.vaultTab ?? (next.view === "vaults" ? vaultTab : "overview"),
         docChapter: next.docChapter ?? (next.view === "docs" ? docChapter : "overview"),
         legalDoc: next.legalDoc ?? (next.view === "legal" ? legalDoc : "terms"),
       };
       const changingTopView = resolved.view !== view;
       setView(resolved.view);
+      if (resolved.vaultId !== vaultId) {
+        setActiveVaultId(resolved.vaultId);
+        setVaultId(resolved.vaultId);
+      }
       if (resolved.view === "vaults") setVaultTab(resolved.vaultTab);
       if (resolved.view === "docs") setDocChapter(resolved.docChapter);
       if (resolved.view === "legal") setLegalDoc(resolved.legalDoc);
@@ -736,18 +785,20 @@ export default function App() {
       }
       setMobileNavOpen(false);
     },
-    [view, vaultTab, docChapter, legalDoc]
+    [view, vaultId, vaultTab, docChapter, legalDoc]
   );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    document.title = routeTitle({ view, vaultTab, docChapter, legalDoc });
-  }, [view, vaultTab, docChapter, legalDoc]);
+    document.title = routeTitle({ view, vaultId, vaultTab, docChapter, legalDoc });
+  }, [view, vaultId, vaultTab, docChapter, legalDoc]);
 
   useEffect(() => {
     const onPopState = () => {
       const parsed = parsePathname(window.location.pathname);
       setView(parsed.view);
+      setActiveVaultId(parsed.vaultId);
+      setVaultId(parsed.vaultId);
       setVaultTab(parsed.vaultTab);
       setDocChapter(parsed.docChapter);
       setLegalDoc(parsed.legalDoc);
@@ -762,36 +813,44 @@ export default function App() {
       {
         id: "act-deposit",
         group: "Actions",
-        label: "Deposit USDC",
+        label: `Deposit ${activeVault.assetSymbol}`,
         hint: "Vault",
         keywords: "earn yield supply",
         onSelect: () => {
           setTab("deposit");
-          navigateTo({ view: "vaults", vaultTab: "overview" });
+          navigateTo({ view: "vaults", vaultId, vaultTab: "overview" });
         },
       },
       {
         id: "act-withdraw",
         group: "Actions",
-        label: "Withdraw vUSDC",
+        label: `Withdraw ${activeVault.shareSymbol}`,
         hint: "Vault",
         keywords: "redeem exit",
         onSelect: () => {
           setTab("withdraw");
-          navigateTo({ view: "vaults", vaultTab: "overview" });
+          navigateTo({ view: "vaults", vaultId, vaultTab: "overview" });
         },
       },
       {
         id: "act-transfer",
         group: "Actions",
-        label: "Transfer vUSDC",
+        label: `Transfer ${activeVault.shareSymbol}`,
         hint: "SEP-41",
         keywords: "send",
         onSelect: () => {
           setTab("transfer");
-          navigateTo({ view: "vaults", vaultTab: "overview" });
+          navigateTo({ view: "vaults", vaultId, vaultTab: "overview" });
         },
       },
+      ...VAULT_LIST.map((v) => ({
+        id: `vault-${v.id}`,
+        group: "Vault Tabs" as const,
+        label: `${v.vaultName} (${v.shareSymbol})`,
+        hint: `/vaults/${v.id}`,
+        keywords: `${v.assetSymbol} ${v.shareSymbol}`,
+        onSelect: () => navigateTo({ view: "vaults", vaultId: v.id, vaultTab: "overview" }),
+      })),
       {
         id: "act-partner",
         group: "Actions",
@@ -905,20 +964,10 @@ export default function App() {
   }
 
   function enterVaults(targetTab: VaultTabId = vaultTab) {
-    if (!termsAccepted) {
-      setPendingAfterTerms("vaults");
-      setTermsModalOpen(true);
-      return;
-    }
     navigateTo({ view: "vaults", vaultTab: targetTab });
   }
 
   function requestConnect() {
-    if (!termsAccepted) {
-      setPendingAfterTerms("connect");
-      setTermsModalOpen(true);
-      return;
-    }
     void handleConnect();
   }
 
@@ -978,7 +1027,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <VaneLogo className="h-4 w-4" />
                   <span className="font-display text-sm font-semibold tracking-tight">
-                    Vane USDC Vault
+                    {activeVault.vaultName}
                   </span>
                   {partnerId > 0 && (
                     <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
@@ -987,7 +1036,7 @@ export default function App() {
                   )}
                 </div>
                 <a
-                  href="https://vane.aethereal.top/vaults/usdc"
+                  href={`https://vane.aethereal.top/vaults/${activeVault.id}`}
                   target="_blank"
                   rel="noreferrer"
                   className="font-mono text-[11px] text-[var(--muted)] hover:text-[var(--fg)]"
@@ -998,6 +1047,7 @@ export default function App() {
 
               <VaultActionPanel
                 network={network}
+                activeVault={activeVault}
                 vault={vault}
                 blendedApyBps={weightedApyBps}
                 walletAddr={walletAddr}
@@ -1189,6 +1239,7 @@ export default function App() {
                 <WalletMenu
                   walletAddr={walletAddr}
                   network={network}
+                  activeVault={activeVault}
                   userAssetBal={userAssetBal}
                   userShares={userShares}
                   sharePrice={vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1}
@@ -1327,11 +1378,34 @@ export default function App() {
                     <div className="space-y-6 lg:col-span-5">
                       <div>
                         <h1 className="text-4xl font-semibold leading-[1.04] tracking-[-0.04em] text-[var(--fg)] sm:text-[46px]">
-                          Put your idle USDC to work on Stellar.
+                          Put your idle assets to work on Stellar.
                         </h1>
                         <p className="mt-3 text-sm leading-relaxed text-[var(--fg-body)] sm:text-base">
-                          Deposit once. Vane spreads your dollars across vetted pools with strict safety limits and zero deposit or withdraw fees.
+                          Deposit into isolated single-asset vaults (vUSDC, vXLM, vEUR). Strict safety limits and zero deposit or withdraw fees.
                         </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {VAULT_LIST.map((v) => {
+                          const isSelected = v.id === vaultId;
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveVaultId(v.id);
+                                setVaultId(v.id);
+                              }}
+                              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-xs transition-colors ${
+                                isSelected
+                                  ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--fg)]"
+                                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]"
+                              }`}
+                            >
+                              <span>{v.shareSymbol}</span>
+                            </button>
+                          );
+                        })}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -1381,7 +1455,8 @@ export default function App() {
                               <NumberTicker
                                 value={vault.totalAssets / 10_000_000}
                                 decimals={2}
-                                prefix="$"
+                                prefix={activeVault.unitPrefix}
+                                suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
                                 locale="en-US"
                                 startOnView={false}
                               />
@@ -1411,6 +1486,7 @@ export default function App() {
                     <div className="lg:col-span-7">
                       <HeroCircuitSvg
                         venues={venues}
+                        activeVault={activeVault}
                         totalAssets={vault?.totalAssets ?? 1}
                         idlePct={
                           vault && vault.totalAssets > 0
@@ -1426,7 +1502,7 @@ export default function App() {
                 <ScrollReveal y={10} blur={3} duration={0.32} amount={0.04}>
                 <section id="routing" className="mx-auto max-w-[1200px] px-4 pt-16 sm:px-6">
                   <h2 className="text-2xl font-medium leading-tight text-[var(--fg)] sm:text-3xl">
-                    Where your USDC earns
+                    Where your {activeVault.assetSymbol} earns
                   </h2>
 
                   <div className="mt-6">
@@ -1527,7 +1603,7 @@ export default function App() {
                           },
                           {
                             title: "Keep full control",
-                            sub: "Hold vUSDC in your own wallet anytime",
+                            sub: `Hold ${activeVault.shareSymbol} in your own wallet anytime`,
                           },
                         ];
                       })().map((pt) => (
@@ -1620,6 +1696,9 @@ export default function App() {
             ) : (
               <VaultsDashboard
                 network={network}
+                activeVault={activeVault}
+                allVaultSummaries={allVaultSummaries}
+                onSelectVault={(id) => navigateTo({ view: "vaults", vaultId: id, vaultTab })}
                 vault={vault}
                 venues={venues}
                 blendedApyBps={weightedApyBps}
@@ -1691,7 +1770,7 @@ export default function App() {
           />
 
           <CookieConsentBar
-            visible={cookieConsent === null}
+            visible={false}
             onAcceptAll={() => handleCookieChoice("all")}
             onEssentialOnly={() => handleCookieChoice("essential")}
             onOpenPrivacy={() => openLegal("privacy")}

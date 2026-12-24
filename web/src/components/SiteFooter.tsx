@@ -42,7 +42,7 @@ export function SiteFooter({
               </span>
             </button>
             <p className="text-xs text-[var(--fg-body)]">
-              Curated USDC yield on Stellar.
+              Curated multi-asset yield on Stellar.
             </p>
             <div className="text-xs text-[var(--muted)]">© 2026 Vane</div>
           </div>

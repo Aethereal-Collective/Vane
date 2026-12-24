@@ -1,0 +1,126 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { resolve } from "node:path";
+
+const LIB_PATH = resolve(process.cwd(), "../contracts/vane-router/src/lib.rs");
+const CONTRACTS_DIR = resolve(process.cwd(), "../contracts");
+
+const MUTANTS = [
+  {
+    id: "M01_UTIL_HARD_CAP",
+    desc: "Relax MAX_UTIL_HARD_CAP_BPS from 9_000 (90%) to 10_000 (100%)",
+    target: "const MAX_UTIL_HARD_CAP_BPS: u32 = 9_000;",
+    replace: "const MAX_UTIL_HARD_CAP_BPS: u32 = 10_000;",
+    filter: "test_security_add_adapter_rejects_max_util_above_90_percent",
+  },
+  {
+    id: "M02_ABDICATE_BYPASS",
+    desc: "Disable assert_not_abdicated enforcement",
+    target: "if abdicated {\n            return Err(RouterError::SelectorAbdicated);\n        }",
+    replace: "if false && abdicated {\n            return Err(RouterError::SelectorAbdicated);\n        }",
+    filter: "test_morpho_v2_abdicate_permanently_locks_fee_and_upgrade",
+  },
+  {
+    id: "M03_FIRST_TOTAL_ASSETS",
+    desc: "Disable firstTotalAssets intra-TX flash-loan cap anchor",
+    target: "        let cap_basis = if anchored > 0 && anchored < total_assets {\n            anchored\n        } else {\n            total_assets\n        };",
+    replace: "        let _ = anchored;\n        let cap_basis = total_assets;",
+    filter: "test_morpho_v2_first_total_assets_blocks_same_ledger_flash_cap_bypass",
+  },
+  {
+    id: "M04_MAX_RATE_VELOCITY",
+    desc: "Disable Morpho V2 maxRate yield velocity ceiling",
+    target: "if max_rate_bps > 0 && last_accounted > 0 && realized_total > 0 {",
+    replace: "if false && max_rate_bps > 0 && last_accounted > 0 && realized_total > 0 {",
+    filter: "test_morpho_v2_max_rate_caps_excess_yield_velocity",
+  },
+  {
+    id: "M05_FORCE_DEALLOCATE_GUARD",
+    desc: "Disable DeallocateNotPermitted guard on healthy pools",
+    target: "if !allowed {\n                return Err(RouterError::DeallocateNotPermitted);\n            }",
+    replace: "if false && !allowed {\n                return Err(RouterError::DeallocateNotPermitted);\n            }",
+    filter: "test_permissionless_force_deallocate_on_winddown_or_high_util",
+  },
+  {
+    id: "M06_TIMELOCK_BYPASS",
+    desc: "Bypass TimelockNotElapsed check in accept_fee_increase",
+    target: "if env.ledger().timestamp() < executable_at {\n            return Err(RouterError::TimelockNotElapsed);\n        }",
+    replace: "if false && env.ledger().timestamp() < executable_at {\n            return Err(RouterError::TimelockNotElapsed);\n        }",
+    filter: "test_lifecycle_fee_asymmetric_timelock_and_idle_buffer_bounds",
+  },
+  {
+    id: "M07_READ_ONLY_REENTRANCY",
+    desc: "Disable ReentrancyLock read-only NAV view guard",
+    target: "        if locked {\n            return Err(RouterError::Reentrancy);\n        }\n        Ok(())",
+    replace: "        if false && locked {\n            return Err(RouterError::Reentrancy);\n        }\n        Ok(())",
+    filter: "test_security_read_only_reentrancy_blocked_on_nav_views",
+  },
+  {
+    id: "M08_PAUSED_DEPOSIT_GUARD",
+    desc: "Allow deposits while vault is emergency paused",
+    target: "fn deposit_core(\n        env: &Env,\n        user: Address,\n        amount: i128,\n        min_shares_out: i128,\n    ) -> Result<i128, RouterError> {\n        if Self::is_paused(env) {\n            return Err(RouterError::Paused);\n        }",
+    replace: "fn deposit_core(\n        env: &Env,\n        user: Address,\n        amount: i128,\n        min_shares_out: i128,\n    ) -> Result<i128, RouterError> {\n        if false && Self::is_paused(env) {\n            return Err(RouterError::Paused);\n        }",
+    filter: "test_emergency_pause_blocks_deposit_allows_withdraw",
+  },
+  {
+    id: "M09_PQ_DEADLINE",
+    desc: "Disable CAP-87 SignatureExpired deadline check",
+    target: "if env.ledger().timestamp() > deadline {\n            return Err(RouterError::SignatureExpired);\n        }",
+    replace: "if false && env.ledger().timestamp() > deadline {\n            return Err(RouterError::SignatureExpired);\n        }",
+    filter: "test_uat_hack_cap87_expired_deadline_and_wrong_nonce_pq_pause_rejected",
+  },
+  {
+    id: "M10_PQ_NONCE",
+    desc: "Disable CAP-87 InvalidPqNonce replay protection",
+    target: "if nonce != current_nonce {\n            return Err(RouterError::InvalidPqNonce);\n        }",
+    replace: "if false && nonce != current_nonce {\n            return Err(RouterError::InvalidPqNonce);\n        }",
+    filter: "test_uat_hack_cap87_expired_deadline_and_wrong_nonce_pq_pause_rejected",
+  },
+];
+
+const original = readFileSync(LIB_PATH, "utf8");
+const hasCRLF = original.includes("\r\n");
+const normOriginal = original.replace(/\r\n/g, "\n");
+
+let killed = 0;
+let survived = 0;
+
+try {
+  for (const m of MUTANTS) {
+    if (!normOriginal.includes(m.target)) {
+      console.error(`[ERROR] Target not found for ${m.id}`);
+      process.exitCode = 1;
+      break;
+    }
+    const mutated = normOriginal.replace(m.target, m.replace);
+    writeFileSync(LIB_PATH, hasCRLF ? mutated.replace(/\n/g, "\r\n") : mutated, "utf8");
+
+    const t0 = Date.now();
+    try {
+      const out = execSync(`cargo test -p vane-router ${m.filter}`, {
+        cwd: CONTRACTS_DIR,
+        stdio: "pipe",
+        encoding: "utf8",
+      });
+      if (out.includes("0 passed; 0 failed")) {
+        console.error(`[ERROR] Filter matched 0 tests for ${m.id}: ${m.filter}`);
+        process.exitCode = 1;
+        break;
+      }
+      survived += 1;
+      console.error(`[SURVIVED] ${m.id} (${Date.now() - t0}ms): ${m.desc}`);
+    } catch {
+      killed += 1;
+      console.log(`[KILLED]   ${m.id} (${Date.now() - t0}ms): ${m.desc}`);
+    } finally {
+      writeFileSync(LIB_PATH, original, "utf8");
+    }
+  }
+} finally {
+  writeFileSync(LIB_PATH, original, "utf8");
+}
+
+console.log(`\n=== MUTATION SCORE: ${killed}/${MUTANTS.length} KILLED (${survived} SURVIVED) ===`);
+if (survived > 0 || killed !== MUTANTS.length) {
+  process.exit(1);
+}

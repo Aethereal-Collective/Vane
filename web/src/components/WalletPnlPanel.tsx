@@ -11,11 +11,13 @@ import {
 import { motion } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { SPRING_SWAP } from "@/lib/ease";
+import { VAULTS, type VaultRegistryEntry } from "../lib/config";
 import { formatApy, formatUsd, shortVenueName, type VenueRiskInput } from "../lib/risk";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 
 interface WalletPnlPanelProps {
+  activeVault?: VaultRegistryEntry;
   walletAddr: string;
   userShares: number;
   pendingRedeem: number;
@@ -33,6 +35,7 @@ interface WalletPnlPanelProps {
 }
 
 export function WalletPnlPanel({
+  activeVault = VAULTS.xlm,
   walletAddr,
   userShares,
   pendingRedeem,
@@ -69,7 +72,7 @@ export function WalletPnlPanel({
 
   const benchmarkOptions = [
     { id: "none", label: "None", apyBps: 0 },
-    { id: "idle", label: "Idle USDC (0%)", apyBps: 0 },
+    { id: "idle", label: `Idle ${activeVault.assetSymbol} (0%)`, apyBps: 0 },
     ...venues
       .filter((v) => v.status === "Active" && v.apyBps > 0)
       .map((v) => ({
@@ -108,12 +111,12 @@ export function WalletPnlPanel({
             <CardTitle className="text-base">Wallet Position &amp; Net P&amp;L</CardTitle>
             <div className="mt-0.5 text-xs text-[var(--fg-body)]">
               {!walletAddr
-                ? "Connect a Stellar wallet to view your on-chain principal, vUSDC balance, and net P&L."
+                ? `Connect a Stellar wallet to view your on-chain principal, ${activeVault.shareSymbol} balance, and net P&L.`
                 : hasLivePosition
                   ? costBasisUsd != null && costBasisUsd > 0
-                    ? `On-chain cost basis vs live vUSDC redemption value (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
-                    : `Estimated principal at $1.0000 par vs live vUSDC redemption value (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
-                  : `No active vUSDC position on ${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)} yet. Deposit USDC on the right to start earning.`}
+                    ? `On-chain cost basis vs live ${activeVault.shareSymbol} redemption value (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
+                    : `Estimated principal at $1.0000 par vs live ${activeVault.shareSymbol} redemption value (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
+                  : `No active ${activeVault.shareSymbol} position on ${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)} yet. Deposit ${activeVault.assetSymbol} on the right to start earning.`}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -193,7 +196,7 @@ export function WalletPnlPanel({
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
           <div>
-            <CardTitle className="text-sm">On-Chain vUSDC Share Price</CardTitle>
+            <CardTitle className="text-sm">On-Chain {activeVault.shareSymbol} Share Price</CardTitle>
             <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
               Live NAV: ${sharePrice.toFixed(6)} · HWM: ${highWaterMark.toFixed(6)}
             </div>
@@ -314,7 +317,7 @@ export function WalletPnlPanel({
                           ? "High-Water Mark"
                           : name === "benchmark"
                             ? selectedBenchmark.label
-                            : "vUSDC Price",
+                            : `${activeVault.shareSymbol} Price`,
                       ]}
                     />
                     <Area

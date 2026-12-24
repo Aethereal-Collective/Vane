@@ -1,5 +1,6 @@
 import type { DocChapterId } from "../components/DocsPortal";
 import type { LegalDocId } from "../components/LegalPortal";
+import { VAULTS, type VaultId } from "./config";
 
 export type AppView = "overview" | "vaults" | "risk" | "docs" | "legal" | "ops" | "not-found";
 export type VaultTabId =
@@ -12,10 +13,13 @@ export type VaultTabId =
 
 export interface ParsedRoute {
   view: AppView;
+  vaultId: VaultId;
   vaultTab: VaultTabId;
   docChapter: DocChapterId;
   legalDoc: LegalDocId;
 }
+
+const VALID_VAULT_IDS: readonly VaultId[] = ["usdc", "xlm", "eur"];
 
 const VALID_VAULT_TABS: readonly VaultTabId[] = [
   "overview",
@@ -47,13 +51,18 @@ export function parsePathname(pathname: string): ParsedRoute {
   const parts = clean.split("/").filter(Boolean);
   const head = parts[0]?.toLowerCase() ?? "";
   const sub = parts[1]?.toLowerCase() ?? "";
+  const sub2 = parts[2]?.toLowerCase() ?? "";
 
   if (head === "vaults") {
-    const vaultTab = VALID_VAULT_TABS.includes(sub as VaultTabId)
-      ? (sub as VaultTabId)
+    const isAssetSlug = VALID_VAULT_IDS.includes(sub as VaultId);
+    const vaultId: VaultId = isAssetSlug ? (sub as VaultId) : "xlm";
+    const tabCandidate = isAssetSlug ? sub2 : sub;
+    const vaultTab = VALID_VAULT_TABS.includes(tabCandidate as VaultTabId)
+      ? (tabCandidate as VaultTabId)
       : "overview";
     return {
       view: "vaults",
+      vaultId,
       vaultTab,
       docChapter: "overview",
       legalDoc: "terms",
@@ -63,6 +72,7 @@ export function parsePathname(pathname: string): ParsedRoute {
   if (head === "risk") {
     return {
       view: "risk",
+      vaultId: "xlm",
       vaultTab: "overview",
       docChapter: "overview",
       legalDoc: "terms",
@@ -75,6 +85,7 @@ export function parsePathname(pathname: string): ParsedRoute {
       : "overview";
     return {
       view: "docs",
+      vaultId: "xlm",
       vaultTab: "overview",
       docChapter,
       legalDoc: "terms",
@@ -84,6 +95,7 @@ export function parsePathname(pathname: string): ParsedRoute {
   if (head === "verify") {
     return {
       view: "legal",
+      vaultId: "xlm",
       vaultTab: "overview",
       docChapter: "overview",
       legalDoc: "verify",
@@ -96,6 +108,7 @@ export function parsePathname(pathname: string): ParsedRoute {
       : "terms";
     return {
       view: "legal",
+      vaultId: "xlm",
       vaultTab: "overview",
       docChapter: "overview",
       legalDoc,
@@ -105,6 +118,7 @@ export function parsePathname(pathname: string): ParsedRoute {
   if (head === "ops") {
     return {
       view: "ops",
+      vaultId: "xlm",
       vaultTab: "overview",
       docChapter: "overview",
       legalDoc: "terms",
@@ -114,6 +128,7 @@ export function parsePathname(pathname: string): ParsedRoute {
   if (head === "") {
     return {
       view: "overview",
+      vaultId: "xlm",
       vaultTab: "overview",
       docChapter: "overview",
       legalDoc: "terms",
@@ -122,6 +137,7 @@ export function parsePathname(pathname: string): ParsedRoute {
 
   return {
     view: "not-found",
+    vaultId: "xlm",
     vaultTab: "overview",
     docChapter: "overview",
     legalDoc: "terms",
@@ -130,8 +146,9 @@ export function parsePathname(pathname: string): ParsedRoute {
 
 export function buildPath(route: Partial<ParsedRoute> & { view: AppView }): string {
   if (route.view === "vaults") {
+    const vId = route.vaultId ?? "xlm";
     const tab = route.vaultTab && route.vaultTab !== "overview" ? route.vaultTab : "";
-    return tab ? `/vaults/${tab}` : "/vaults";
+    return tab ? `/vaults/${vId}/${tab}` : `/vaults/${vId}`;
   }
   if (route.view === "risk") {
     return "/risk";
@@ -152,7 +169,7 @@ export function buildPath(route: Partial<ParsedRoute> & { view: AppView }): stri
 }
 
 export function routeTitle(route: ParsedRoute): string {
-  if (route.view === "vaults") return "Vane USDC Vault | Vane";
+  if (route.view === "vaults") return `${VAULTS[route.vaultId ?? "xlm"].vaultName} | Vane`;
   if (route.view === "risk") return "Risk & Exposure | Vane";
   if (route.view === "docs") return "Documentation | Vane";
   if (route.view === "legal") {

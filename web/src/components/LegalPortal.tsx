@@ -351,7 +351,7 @@ export function LegalPortal({
                     4. Liquidity & Asynchronous Redemption Latency
                   </h3>
                   <p>
-                    The router maintains a 10% idle USDC buffer for instant withdrawals. If aggregate withdrawal
+                    The router maintains a 10% idle liquidity buffer for instant withdrawals. If aggregate withdrawal
                     demand exceeds idle liquidity and immediately available adapter liquidity, users may need to
                     use the asynchronous redemption queue (`request_redeem`) while the Allocator unwinds
                     positions from underlying venues.

@@ -14,6 +14,62 @@ import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID =
   "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT";
+
+const VAULT_ROUTERS: Record<
+  "usdc" | "xlm" | "eur",
+  { id: "usdc" | "xlm" | "eur"; routerId: string; vaultName: string; assetSymbol: string; shareSymbol: string }
+> = {
+  usdc: {
+    id: "usdc",
+    routerId: "CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD",
+    vaultName: "Vane USDC Vault",
+    assetSymbol: "USDC",
+    shareSymbol: "vUSDC",
+  },
+  xlm: {
+    id: "xlm",
+    routerId: "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
+    vaultName: "Vane XLM Vault",
+    assetSymbol: "XLM",
+    shareSymbol: "vXLM",
+  },
+  eur: {
+    id: "eur",
+    routerId: "CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY",
+    vaultName: "Vane EUR Vault",
+    assetSymbol: "EUR",
+    shareSymbol: "vEUR",
+  },
+};
+
+export function resolveVaultParam(
+  vaultParam?: string,
+  env: Record<string, string | undefined> = {}
+) {
+  const key = (vaultParam || "").toLowerCase();
+  if (key === "usdc") {
+    return {
+      ...VAULT_ROUTERS.usdc,
+      routerId: env.VITE_VANE_USDC_ROUTER_ID || VAULT_ROUTERS.usdc.routerId,
+    };
+  }
+  if (key === "eur" || key === "eurc") {
+    return {
+      ...VAULT_ROUTERS.eur,
+      routerId: env.VITE_VANE_EUR_ROUTER_ID || VAULT_ROUTERS.eur.routerId,
+    };
+  }
+  if (key === "xlm") {
+    return {
+      ...VAULT_ROUTERS.xlm,
+      routerId: env.VITE_VANE_XLM_ROUTER_ID || env.VITE_VANE_ROUTER_ID || VAULT_ROUTERS.xlm.routerId,
+    };
+  }
+  const fallbackRouter = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
+  if (fallbackRouter === VAULT_ROUTERS.usdc.routerId) return VAULT_ROUTERS.usdc;
+  if (fallbackRouter === VAULT_ROUTERS.eur.routerId) return VAULT_ROUTERS.eur;
+  return { ...VAULT_ROUTERS.xlm, routerId: fallbackRouter };
+}
 const DEFAULT_X402_PAY_TO =
   "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
 const DEFAULT_TESTNET_USDC_ISSUER =
@@ -73,37 +129,73 @@ async function simulateSorobanRead<T>(
 
   // Direct JSON-RPC call + results[0].xdr decode avoids @stellar/stellar-sdk
   // crashing on Protocol 30 diagnostic events (ScValType 22).
-  const res = await fetch(rpcUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "simulateTransaction",
-      params: { transaction: tx.toXDR() },
-    }),
+  // Retry up to 3 times on transient 429 / 5xx / network errors.
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "simulateTransaction",
+    params: { transaction: tx.toXDR() },
   });
-  if (!res.ok) {
-    throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        signal: controller.signal,
+      });
+      if (res.status === 429 || res.status >= 500) {
+        lastErr = new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+          continue;
+        }
+        throw lastErr;
+      }
+      if (!res.ok) {
+        throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
+      }
+      const json = (await res.json()) as {
+        error?: { message?: string };
+        result?: {
+          error?: string;
+          results?: Array<{ xdr?: string }>;
+        };
+      };
+      if (json.error) {
+        throw new Error(json.error.message || `Soroban RPC error for ${method}`);
+      }
+      if (json.result?.error) {
+        throw new Error(json.result.error);
+      }
+      const retvalXdr = json.result?.results?.[0]?.xdr;
+      if (!retvalXdr) {
+        throw new Error(`No simulation result for ${method}`);
+      }
+      return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        msg.includes("abort") ||
+        msg.includes("fetch") ||
+        msg.includes("network") ||
+        msg.includes("Soroban RPC HTTP 429") ||
+        msg.includes("Soroban RPC HTTP 5");
+      if (isTransient && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
-  const json = (await res.json()) as {
-    error?: { message?: string };
-    result?: {
-      error?: string;
-      results?: Array<{ xdr?: string }>;
-    };
-  };
-  if (json.error) {
-    throw new Error(json.error.message || `Soroban RPC error for ${method}`);
-  }
-  if (json.result?.error) {
-    throw new Error(json.result.error);
-  }
-  const retvalXdr = json.result?.results?.[0]?.xdr;
-  if (!retvalXdr) {
-    throw new Error(`No simulation result for ${method}`);
-  }
-  return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
+  throw lastErr instanceof Error ? lastErr : new Error(`Soroban RPC failed for ${method}`);
 }
 
 async function fetchLiveDefiLlamaTvls(): Promise<Record<string, number>> {
@@ -190,7 +282,10 @@ async function fetchLiveDefiLlamaYieldSplits(): Promise<
 }
 
 export interface LiveExposurePayload {
+  vaultId?: "usdc" | "xlm" | "eur";
   vault: string;
+  assetSymbol?: string;
+  shareSymbol?: string;
   network: string;
   routerId: string;
   latestLedger: number;
@@ -223,12 +318,14 @@ export interface LiveExposurePayload {
 }
 
 export async function fetchLiveOnChainExposure(
-  env: Record<string, string | undefined> = {}
+  env: Record<string, string | undefined> = {},
+  vaultParam?: string
 ): Promise<
   | { status: 200; body: LiveExposurePayload }
   | { status: 503; body: { error: string; detail: string; routerId: string } }
 > {
-  const routerId = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
+  const resolvedVault = resolveVaultParam(vaultParam, env);
+  const routerId = resolvedVault.routerId;
   const rpcUrl = env.STELLAR_RPC_URL || DEFAULT_RPC_URL;
 
   try {
@@ -319,7 +416,10 @@ export async function fetchLiveOnChainExposure(
     return {
       status: 200,
       body: {
-        vault: "Vane USDC Vault",
+        vaultId: resolvedVault.id,
+        vault: resolvedVault.vaultName,
+        assetSymbol: resolvedVault.assetSymbol,
+        shareSymbol: resolvedVault.shareSymbol,
         network: "stellar:testnet",
         routerId,
         latestLedger: latest.sequence,
@@ -603,12 +703,13 @@ export interface LiveVaultHistoryPoint {
 
 export async function fetchLiveVaultHistory(
   env: Record<string, string | undefined> = {},
-  days = 30
+  days = 30,
+  vaultParam?: string
 ): Promise<
   | { status: 200; body: { routerId: string; latestLedger: number; days: number; points: LiveVaultHistoryPoint[] } }
   | { status: 503; body: { error: string; detail: string; routerId: string } }
 > {
-  const routerId = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
+  const routerId = resolveVaultParam(vaultParam, env).routerId;
   const rpcUrl = env.STELLAR_RPC_URL || DEFAULT_RPC_URL;
   const horizonUrl = env.STELLAR_HORIZON_URL || DEFAULT_HORIZON_URL;
 
@@ -945,12 +1046,13 @@ export function buildSafetyAlertsReport(input: {
 }
 
 export async function fetchLiveSafetyAlerts(
-  env: Record<string, string | undefined> = {}
+  env: Record<string, string | undefined> = {},
+  vaultParam?: string
 ): Promise<
   | { status: 200; body: LiveSafetyAlertReport }
   | { status: 503; body: { error: string; detail: string; routerId: string } }
 > {
-  const routerId = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
+  const routerId = resolveVaultParam(vaultParam, env).routerId;
   const rpcUrl = env.STELLAR_RPC_URL || DEFAULT_RPC_URL;
 
   try {

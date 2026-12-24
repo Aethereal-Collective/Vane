@@ -14,9 +14,18 @@ import {
   fetchLiveOnChainExposure,
   fetchLiveSafetyAlerts,
   fetchLiveVaultHistory,
+  resolveVaultParam,
 } from "./apiHandlers.js";
 
 const DEFAULT_ROUTER_ID = "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT";
+const DEFAULT_ASSET_ID =
+  process.env.VITE_VANE_ASSET_ID ||
+  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+const SHARE_SYMBOL =
+  DEFAULT_ASSET_ID === "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+    ? "vXLM"
+    : "vUSDC";
+const ASSET_SYMBOL = SHARE_SYMBOL === "vXLM" ? "XLM" : "USDC";
 const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
 const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -28,10 +37,16 @@ export const MCP_TOOLS = [
   {
     name: "get_vault_exposure",
     description:
-      "Read live Stellar Testnet vault exposure, share price, utilization, and all 5 Soroban adapter allocations.",
+      "Read live Stellar Testnet vault exposure, share price, utilization, and Soroban adapter allocations for any Vane vault (usdc, xlm, eur).",
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        vault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault ID (defaults to xlm).",
+        },
+      },
       additionalProperties: false,
     },
   },
@@ -41,17 +56,28 @@ export const MCP_TOOLS = [
       "Inspect live on-chain safety alerts across Vane adapters (utilization WindDown, paused state, impaired venues).",
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        vault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault ID (defaults to xlm).",
+        },
+      },
       additionalProperties: false,
     },
   },
   {
     name: "get_vault_history",
     description:
-      "Query historical on-chain Soroban deposit, withdraw, rebalance, and harvest events for the Vane vault.",
+      "Query historical on-chain Soroban deposit, withdraw, rebalance, and harvest events for a Vane vault.",
     inputSchema: {
       type: "object",
       properties: {
+        vault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault ID (defaults to xlm).",
+        },
         range: {
           type: "string",
           enum: ["7D", "30D", "90D", "ALL"],
@@ -64,13 +90,18 @@ export const MCP_TOOLS = [
   {
     name: "preview_deposit",
     description:
-      "Simulate preview_deposit(amount) on the live Stellar Testnet VaneRouter contract and compute expected vUSDC shares.",
+      `Simulate preview_deposit(amount) on the live Stellar Testnet VaneRouter contract and compute expected vault shares.`,
     inputSchema: {
       type: "object",
       properties: {
+        vault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault ID (defaults to xlm).",
+        },
         amountUsdc: {
           type: "number",
-          description: "Positive USDC deposit amount (for example 100 or 250.5).",
+          description: `Positive deposit amount in the vault's asset (for example 100 or 250.5).`,
         },
       },
       required: ["amountUsdc"],
@@ -90,7 +121,7 @@ export const MCP_TOOLS = [
   {
     name: "build_deposit_xdr",
     description:
-      "Build and simulate an unsigned Soroban transaction XDR for depositing USDC into the Vane vault (supports optional CAP-84 muxedId).",
+      `Build and simulate an unsigned Soroban transaction XDR for depositing ${ASSET_SYMBOL} into the Vane vault (supports optional CAP-84 muxedId).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -100,11 +131,11 @@ export const MCP_TOOLS = [
         },
         amountUsdc: {
           type: "number",
-          description: "Positive USDC amount to deposit.",
+          description: `Positive ${ASSET_SYMBOL} amount to deposit.`,
         },
         minSharesOut: {
           type: "number",
-          description: "Optional minimum vUSDC shares out (slippage protection).",
+          description: `Optional minimum ${SHARE_SYMBOL} shares out (slippage protection).`,
         },
         muxedId: {
           type: "number",
@@ -118,7 +149,7 @@ export const MCP_TOOLS = [
   {
     name: "build_withdraw_xdr",
     description:
-      "Build and simulate an unsigned Soroban transaction XDR for withdrawing USDC from the Vane vault by burning vUSDC shares.",
+      `Build and simulate an unsigned Soroban transaction XDR for withdrawing ${ASSET_SYMBOL} from the Vane vault by burning ${SHARE_SYMBOL} shares.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -128,11 +159,11 @@ export const MCP_TOOLS = [
         },
         shares: {
           type: "number",
-          description: "Positive vUSDC share amount to burn.",
+          description: `Positive ${SHARE_SYMBOL} share amount to burn.`,
         },
         minAssetsOut: {
           type: "number",
-          description: "Optional minimum USDC assets out (slippage protection).",
+          description: `Optional minimum ${ASSET_SYMBOL} assets out (slippage protection).`,
         },
       },
       required: ["userAddress", "shares"],
@@ -252,22 +283,25 @@ export async function handleMcpRpcRequest(
 
   const toolName = String(req.params?.name || "");
   const args = (req.params?.arguments as Record<string, unknown> | undefined) ?? {};
+  const vaultParam = typeof args.vault === "string" ? args.vault : undefined;
+  const resolvedVault = resolveVaultParam(vaultParam, env);
+  const activeRouterId = resolvedVault.routerId || routerId;
 
   try {
     let payload: unknown;
 
     if (toolName === "get_vault_exposure") {
-      const out = await fetchLiveOnChainExposure(env);
+      const out = await fetchLiveOnChainExposure(env, vaultParam);
       if (out.status !== 200) throw new Error(JSON.stringify(out.body));
       payload = out.body;
     } else if (toolName === "get_safety_alerts") {
-      const out = await fetchLiveSafetyAlerts(env);
+      const out = await fetchLiveSafetyAlerts(env, vaultParam);
       if (out.status !== 200) throw new Error(JSON.stringify(out.body));
       payload = out.body;
     } else if (toolName === "get_vault_history") {
       const range = String(args.range || "30D").toUpperCase();
       const days = range === "7D" ? 7 : range === "90D" ? 90 : range === "ALL" ? 365 : 30;
-      const out = await fetchLiveVaultHistory(env, days);
+      const out = await fetchLiveVaultHistory(env, days, vaultParam);
       if (out.status !== 200) throw new Error(JSON.stringify(out.body));
       payload = out.body;
     } else if (toolName === "preview_deposit") {
@@ -284,15 +318,17 @@ export async function handleMcpRpcRequest(
       }
       const stroops = BigInt(Math.round(amountUsdc * STROOPS));
       const [rawShares, exposure] = await Promise.all([
-        simSorobanRead<bigint>(routerId ? rpcUrl : DEFAULT_RPC_URL, routerId, "preview_deposit", [
+        simSorobanRead<bigint>(activeRouterId ? rpcUrl : DEFAULT_RPC_URL, activeRouterId, "preview_deposit", [
           nativeToScVal(stroops, { type: "i128" }),
         ]),
-        fetchLiveOnChainExposure(env),
+        fetchLiveOnChainExposure(env, vaultParam),
       ]);
       const sharesOut = Number(rawShares) / STROOPS;
       payload = {
-        routerId,
-        amountUsdc,
+        vaultId: resolvedVault.id,
+        shareSymbol: resolvedVault.shareSymbol,
+        routerId: activeRouterId,
+        amount: amountUsdc,
         sharesOut,
         exchangeRate: sharesOut > 0 ? amountUsdc / sharesOut : 1,
         activeAdapters:

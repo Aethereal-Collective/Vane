@@ -2,9 +2,12 @@ import { fetchLiveVaultHistory } from "../../../src/lib/apiHandlers.js";
 
 export async function GET(req?: Request): Promise<Response> {
   let days = 30;
+  let vault: string | undefined;
   try {
     if (req?.url) {
-      const q = new URL(req.url).searchParams.get("days");
+      const sp = new URL(req.url).searchParams;
+      vault = sp.get("vault") || undefined;
+      const q = sp.get("days");
       if (q === "all" || q === "0") {
         days = 0;
       } else if (q) {
@@ -20,7 +23,8 @@ export async function GET(req?: Request): Promise<Response> {
 
   const out = await fetchLiveVaultHistory(
     typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {},
-    days
+    days,
+    vault
   );
   return new Response(JSON.stringify(out.body, null, 2), {
     status: out.status,

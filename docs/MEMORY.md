@@ -36,3 +36,15 @@
 - **Live Horizon `x402` Payment TX:** `84000c09f02a11cca4236c97832e1966ffe57534d5d0a531c0af18f657f79be5`
 - **Live Blend V2 CPI Evacuation TXs (>97% util guard -> WindDown):** `657ddfd74643a823075f7a662c925ad6176a151f3a56a1d94658df2af88dbe1d`, `a014a53e27d71544a35869bf6a10200d07aeb82135653b99dcfeebdc7334bde1`, `52be29066003eb71059b80f514c53c2db01e3fe8386dc7f9faa5c6d5baf1e1ff`
 - **Blend V2 Instant 0s `WindDown` Cap-Cut TX (`0%` cap):** `e43de9c9160f191d7f298d298920192a84de1235b6e4d294562cc09cc0ddded3`
+
+## Multi-Vault & Morpho V2 Production Parity (2026-12-24)
+- **vUSDC Router (`vUSDC` / Circle USDC SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`):** `CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD`
+  - `CAP-87` `ML-DSA-65` PQ Key TX: `3d1c98dc4f0e6d83ed9c900fe9517fd80b107de818dbfa8fb0ed4c7efcc022cb`
+  - Live `1 vUSDC` Withdraw TX: `92f07cab074db1ce6d0cf1f2a9881041ed6927506d74f20ae02a5a3babb12825`
+  - Morpho V2 / Timelock Config: `max_rate_bps = 5000`, `profit_unlock_period = 21600`, `timelock_seconds = 86400`
+- **vXLM Router (`vXLM` / Native XLM SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`):** `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT`
+  - 24h Timelocked Morpho V2 Upgrade `submit_upgrade` TX: `0cbf31e6782a89798b83f2a4fda20ca733f79db53cb25cc66fc7e95ecc2554c3` (`executable_at: 1798165919`)
+- **vEUR Router (`vEUR` / Circle EURC SAC `CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ`):** `CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY`
+  - `CAP-87` `ML-DSA-65` PQ Key TX: `ede87e9137862d0468951b20fbc761b7f2070326d20e1e45221e0f5c5a1ccf0d`
+  - Morpho V2 / Timelock Config: `max_rate_bps = 5000`, `profit_unlock_period = 21600`, `timelock_seconds = 86400`
+- **Verification Matrix:** `103/103` Rust `cargo test`, `10/10` Mutation Testing KILLED (`scripts/mutation_test.mjs`), `28/28` Live Testnet UAT (`npm run uat:live`), `24/24` Web Vitest, `4/4` `@vane/sdk`, `2/2` `@vane/cli`.

@@ -3,10 +3,18 @@ import {
   fetchLiveSafetyAlerts,
 } from "../../../src/lib/apiHandlers.js";
 
-export async function GET(): Promise<Response> {
+export async function GET(req?: Request): Promise<Response> {
   const env =
     typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {};
-  const out = await fetchLiveSafetyAlerts(env);
+  let vault: string | undefined;
+  try {
+    if (req?.url) {
+      vault = new URL(req.url).searchParams.get("vault") || undefined;
+    }
+  } catch {
+    vault = undefined;
+  }
+  const out = await fetchLiveSafetyAlerts(env, vault);
   return new Response(JSON.stringify(out.body, null, 2), {
     status: out.status,
     headers: {

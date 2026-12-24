@@ -49,7 +49,7 @@ export function TimeMachineCalculator({
         <div>
           <CardTitle className="text-base">Yield Time Machine</CardTitle>
           <p className="mt-0.5 text-xs text-[var(--fg-body)]">
-            Compare holding idle USDC against routing into Vane at the current{" "}
+            Compare holding idle assets against routing into Vane at the current{" "}
             {(blendedApyBps / 100).toFixed(2)}% net APY.
           </p>
         </div>
@@ -126,7 +126,7 @@ export function TimeMachineCalculator({
               +${fmtDollar(earnedUsd)}
             </div>
             <div className="mt-1 text-[11px] text-[var(--muted)]">
-              vs $0.00 holding idle USDC
+              vs $0.00 holding idle assets
             </div>
           </div>
 

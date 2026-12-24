@@ -1,82 +1,84 @@
 # Vane
 
-Curated USD Yield Router, Protocol 30 ("Bell") Native Vault, and Transparent Risk Engine built on Stellar Soroban.
+**One-sentence primitive:** Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar Protocol 30 that route deposits across real DeFi pools under hard on-chain utilization caps, Morpho V2 flash-loan/velocity guards, and a `CAP-87` post-quantum Guardian kill-switch.
 
 - **Live Production App:** https://vane.aethereal.top
 - **Network:** Stellar Protocol 30 ("Bell") Testnet (`soroban-sdk 30.0.0`, `stellar-cli 30.0.1`)
-- **Testnet Asset Note:** Testnet deployments use native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) for frictionless Friendbot verification; Mainnet targets Circle USDC SAC (`CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75`, SCF Milestone 1).
+- **Asset Isolation (`1 Asset : 1 Vault`):** Every vault accepts and routes strictly one SAC asset (`vUSDC` -> Circle USDC SAC, `vXLM` -> Native XLM SAC, `vEUR` -> Circle EURC SAC) with zero cross-asset mixing.
 
-## 60-Second Judge Verification Guide
+## 30-Second Walletless Judge Verification (No Freighter Needed)
 
-1. Open **https://vane.aethereal.top/vaults/usdc** and verify live Soroban Testnet RPC state (`totalAssets`, `sharePrice`, `highWaterMark`, and per-venue telemetry).
-2. Connect Freighter (Stellar Testnet) to deposit, mint `vUSDC` (`SEP-41`), or redeem shares against the live router.
-3. Open **https://vane.aethereal.top/risk** to inspect the live Protocol 30 (`CAP-84` & `CAP-87`) proof panel and test the `x402` endpoint:
-   - `GET https://vane.aethereal.top/api/v1/vault/exposure` returns live on-chain exposure JSON (`HTTP 200`).
-   - `GET https://vane.aethereal.top/api/v1/agent/risk-graph` without `X-PAYMENT` returns `HTTP 402` (`X-Payment-Required` challenge).
-   - Passing a confirmed payment TX hash (`>= 0.001` USDC/XLM to `payTo` on Horizon `/operations`) unlocks `HTTP 200` once and blocks replay.
+1. Open the homepage and scroll to **Built to protect your principal**.
+2. Click **Run Live On-Chain Attack Lab** (zero wallet required). The frontend fires 5 real Soroban `simulateTransaction` exploits against the live Stellar Testnet contracts:
+   - Forged 3,309-byte `CAP-87` `ML-DSA-65` pause signature -> rejected on-chain.
+   - Blend V2 `97.97%` utilization (`> 90%` ceiling) -> `get_dynamic_cap` returns `0` (`WindDown` isolated).
+   - Permissionless `force_deallocate` on healthy DeFindex pool -> reverted `Error(Contract, #32)`.
+   - `accept_fee_increase` bypassing 24h timelock -> reverted `Error(Contract, #26)`.
+   - `set_max_rate_bps(25_000)` (`> 200% APR` ceiling) -> rejected on-chain.
+3. Click **Launch App** (zero blocking Terms modal or Cookie banner) to switch across `/vaults/usdc`, `/vaults/xlm`, and `/vaults/eur` and inspect live on-chain TVL, Net APY, and per-adapter CPI allocations.
 
-## Protocol 30 ("Bell") Native On-Chain Proofs
+## Live Multi-Vault Deployments (Stellar Testnet, 100% Real CPI)
+
+| Vault | Underlying SAC | Router Contract | Seed Deposit Proof | Active CPI Adapters |
+|---|---|---|---|---|
+| **Vane USDC Vault (`vUSDC`)** | Circle USDC (`CBIELTK6...AMA`) | `CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD` | [100 USDC TX](https://stellar.expert/explorer/testnet/tx/1a8a24fd6850366fc2cfb8e677c3aebd2ec21a19b31a1cb8ad4db00e2f67445e) | Soroswap USDC/XLM LP (`CD4CIPW7...7DLK`), Soroswap USDC/EURC LP (`CCUSWBQ4...UXG3`) |
+| **Vane XLM Vault (`vXLM`)** | Native XLM (`CDLZFC3S...YSC`) | `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT` | [1 XLM Roundtrip](https://stellar.expert/explorer/testnet/tx/db567b8e028624d8c262e7abe2443091468d3113bfb84b881625d21519b629d9) | Blend V2 (`CDESEGG6...DRHK`, WindDown), DeFindex (`CCIMAOYT...BSBVO`), Soroswap XLM/USDC (`CD522NYP...ETJX`), Soroswap XLM/bUSDC (`CBAVW372...T76U`), Aquarius (`CDWYN6HS...UYBA`) |
+| **Vane EUR Vault (`vEUR`)** | Circle EURC (`CCUUDM43...CGZ`) | `CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY` | [0.50 EURC TX](https://stellar.expert/explorer/testnet/tx/a981581ef2f266bd8c86339fee481783832d2357445be51e688c7e19ccab8b84) | Soroswap EURC/USDC LP (`CC5P6HOF...SATQ`), Soroswap EURC/XLM LP (`CCXZWXK3...NKME`) |
+
+## Protocol 30 ("Bell") & Morpho V2 Architecture
+
+- **Four-Role Separation & 2-Step Ownership:** `Owner`, `Curator`, `Allocator`, and `Guardian` permissions are separated across 4 distinct on-chain addresses (`propose_owner` / `accept_owner`).
+- **Morpho V2 Protections (`vane-router`):**
+  - `first_total_assets`: anchors `total_assets` at the start of `run_nonreentrant` so same-transaction flash deposits cannot inflate `relativeCap` or `group_cap` limits.
+  - `abdicate(selector)`: irreversibly locks sensitive governance entrypoints (`roles`, `set_fee`, `fee_inc`, `tl_red`, `cap_inc`, `upgrade`, `max_rate`, `set_meta`) on-chain (`RouterError::SelectorAbdicated = 41`).
+  - `set_max_rate_bps`: caps yield velocity per second up to `MAX_MAX_RATE_BPS = 20_000` (`200% APR`), locking excess yield spikes into `LockedProfit`.
+- **Protocol 30 Native Safeguards:** `CAP-84` `MuxedAddress` (`W...`) sub-account attribution (`deposit_muxed`) and `CAP-87` NIST FIPS-204 `ML-DSA-65` post-quantum Guardian kill-switch (`pq_emergency_pause`, `pq_force_mark_impaired`) active across all 3 vaults.
+- **Dynamic Utilization-Adjusted Caps:** Effective caps taper linearly from `75%` of `max_util_bps` down to `0%` above `max_util_bps` (`MAX_UTIL_HARD_CAP_BPS = 9_000`).
+- **High-Water Mark (HWM) Fees:** 0% deposit/withdraw fees, 0% management fee, and 10% performance fee strictly above the historical High-Water Mark (70% Curator / 30% Protocol Treasury).
+
+## Multi-Vault API, MCP & SDK (`?vault=usdc|xlm|eur`)
+
+- **Public Live RPC Endpoints:** `/api/v1/vault/exposure?vault=usdc`, `/api/v1/vault/history?vault=usdc`, `/api/v1/alerts/check?vault=usdc` (supports `usdc`, `xlm`, `eur`).
+- **x402 Agent Risk Graph:** `/api/v1/agent/risk-graph` returns `HTTP 402` challenge and settles via Stellar Horizon payment verification.
+- **MCP Server:** `/api/mcp` exposes `get_vault_exposure`, `get_safety_alerts`, `get_vault_history`, and `preview_deposit` with optional `vault: "usdc" | "xlm" | "eur"`.
+- **Developer Packages:** [`packages/sdk`](packages/sdk/README.md) (`@vane/sdk` with `VANE_TESTNET_VAULTS` presets) and [`packages/cli`](packages/cli/README.md) (`@vane/cli`).
+
+## Protocol 30 & Multi-Vault On-Chain Proofs
 
 | Capability | Proof Detail | Stellar Expert |
 |---|---|---|
-| **CAP-84 `W...` Muxed Contract Sub-Account** | `deposit_muxed` (`muxed_id: 1042`, `WCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNCAAAAAAAAAAECKT2U`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/e3774dd506dc894039c41d09dba8ddcbc907b62b59dc71d37e005bbd8626aba4) |
-| **CAP-87 `ML-DSA-65` PQ Key Registration** | `set_guardian_pq_key` (`1,952`-byte NIST FIPS-204 verifying key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/cc5e402403330bb4a6834f5232f28ed0eb85ff0dd3b3824eb1a199cc67190e08) |
-| **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` verified by `env.crypto().ml_dsa_65_verify` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/2a729c1e113ab3808442479d23b953cc117b0a635a0bd42b85b689d4c5a05aae) |
-| **CAP-87 `ML-DSA-65` PQ Unpause (Replay-Protected)** | `pq_emergency_pause(false)` with replay-protected nonce increment | [Verify TX](https://stellar.expert/explorer/testnet/tx/dbe881d906be397beba2bf36ded03595a467a5b12dbf9cb2164b903516cc06b7) |
-| **ERC-4626 Exact-Out `mint` & `withdraw_assets`** | Exact-share `mint(5 vUSDC)` + exact-asset `withdraw_assets(5 USDC)` with ceiling rounding | [Mint TX](https://stellar.expert/explorer/testnet/tx/10b686b85acde99549a2720d02ad2b5347be0628b05c3b61fc435408bbb3146f) / [Withdraw TX](https://stellar.expert/explorer/testnet/tx/18c49d74b4c49f6628959d3640f73f1d8983f9407d69a31d73582ec28b7b7460) |
-| **Timelocked WASM Upgrade & Guardian Revoke** | `submit_upgrade(sha256)` 24h user exit window + `revoke_pending_upgrade` | [Submit TX](https://stellar.expert/explorer/testnet/tx/7e86aacf5a676b9b9e3dd2c8c37c93f70b95474f3a44e38c324076447cfa8f27) / [Revoke TX](https://stellar.expert/explorer/testnet/tx/7de248101f3b94b6f0e59d48af574e2e747701ef8baf7533773b2c63dfd2bd97) |
-| **Live Blend V2 CPI Utilization Guard** | Live Blend V2 pool `CCEBVD...4HGF` at `97.97%` util auto-isolated into `WindDown` (`0%` cap) | [Router State](https://stellar.expert/explorer/testnet/contract/CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT) |
-| **Live Horizon `x402` Payment Proof** | Confirmed Horizon payment to `GDKGQ63Q...GFXBCL` (`0.01 XLM`, issuer-checked) | [Verify TX](https://stellar.expert/explorer/testnet/tx/4dc17e030350718921fdde486f56ac35b53890da9489331645800d42b07aa04e) |
+| **CAP-84 `W...` Muxed Sub-Account** | `deposit_muxed` on `vXLM` (`muxed_id: 1042`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/e3774dd506dc894039c41d09dba8ddcbc907b62b59dc71d37e005bbd8626aba4) |
+| **CAP-87 `ML-DSA-65` PQ Key (`vXLM`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/cc5e402403330bb4a6834f5232f28ed0eb85ff0dd3b3824eb1a199cc67190e08) |
+| **CAP-87 `ML-DSA-65` PQ Key (`vUSDC`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/3d1c98dc4f0e6d83ed9c900fe9517fd80b107de818dbfa8fb0ed4c7efcc022cb) |
+| **CAP-87 `ML-DSA-65` PQ Key (`vEUR`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/ede87e9137862d0468951b20fbc761b7f2070326d20e1e45221e0f5c5a1ccf0d) |
+| **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/2a729c1e113ab3808442479d23b953cc117b0a635a0bd42b85b689d4c5a05aae) |
+| **Live `vUSDC` Redemption Proof** | `withdraw_assets` (`1 vUSDC` -> `9836773` stroops) | [Verify TX](https://stellar.expert/explorer/testnet/tx/92f07cab074db1ce6d0cf1f2a9881041ed6927506d74f20ae02a5a3babb12825) |
+| **Timelocked Morpho V2 Upgrade (`vXLM`)** | `submit_upgrade` (`executable_at: 1798165919`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/0cbf31e6782a89798b83f2a4fda20ca733f79db53cb25cc66fc7e95ecc2554c3) |
+| **Live Horizon `x402` Payment Proof** | Confirmed `0.01 XLM` payment for `/api/v1/agent/risk-graph` | [Verify TX](https://stellar.expert/explorer/testnet/tx/4dc17e030350718921fdde486f56ac35b53890da9489331645800d42b07aa04e) |
 
-## Architecture & Security Design
+## Verification & Security Testing ([UAT Matrix](docs/UAT.md) | [Security Policy](SECURITY.md))
 
-- **Four-Role Separation & 2-Step Ownership:** `Owner`, `Curator`, `Allocator`, and `Guardian` permissions are strictly separated across 4 distinct on-chain addresses, with `propose_owner` / `accept_owner`.
-- **Dynamic Utilization-Adjusted Caps & Proportional Water-Filling:** Both on-chain `auto_route_idle` (`get_dynamic_cap` / `get_dynamic_targets`) and the off-chain keeper dynamically taper effective caps from `75%` of `max_util_bps` down to `0%` above `max_util_bps`, distributing capital proportionally across all healthy venues in 3 passes.
-- **Protocol 30 Native Safeguards:** `CAP-84` `MuxedAddress` (`W...`) sub-account attribution (`deposit_muxed`, `transfer`) and `CAP-87` NIST FIPS-204 `ML-DSA-65` post-quantum Guardian kill-switch (`pq_emergency_pause`, `pq_force_mark_impaired`).
-- **On-Chain Risk Guardrails:** Hard `90%` utilization ceiling (`MAX_UTIL_HARD_CAP_BPS = 9_000`), full ERC-4626 symmetry (`deposit`, `mint`, `withdraw`, `withdraw_assets`, `preview_*`, `max_deposit`, `max_withdraw`) + SEP-41 `burn`/`burn_from`, timelocked WASM upgradeability (`submit_upgrade` / `accept_upgrade` / `revoke_pending_upgrade`), relative caps (`max_allocation_bps`), absolute caps (`max_absolute_cap`), multi-dimensional group caps (`set_group_cap` / `set_adapter_group`), global `deposit_limit`, curator-ordered `withdraw_queue`, permissionless `force_deallocate`, read-only reentrancy guard on NAV views (`share_price`, `total_assets`, `preview_*`), rebalance NAV slippage guard (`max_rebalance_slippage_bps`), and `remove_adapter` lifecycle cleanup.
-- **Asymmetric Timelock & Anti-Sandwich:** `24h` timelock for cap hikes, fee increases, timelock reductions, and un-impairment; `0s` instant cuts, Guardian `force_mark_impaired`, `VIRTUAL_OFFSET = 1_000_000`, `TrackedIdleAssets`, and weighted linear `ProfitUnlockPeriod` (`6h`).
-- **High-Water Mark (HWM) Fees:** 0% deposit/withdraw fees, 0% management fee, and a 10% performance fee strictly above the historical High-Water Mark (70% Curator / 30% Protocol Treasury).
+- **Smart Contracts (`cargo test`):** `103/103 PASSED` (`91` `vane-router` + `4` `vane-adapter-blend` + `3` `vane-adapter-defindex` + `3` `vane-adapter-soroswap` + `2` `vane-adapter-aquarius`).
+- **Mutation Testing (`scripts/mutation_test.mjs`):** `10/10 KILLED (0 SURVIVED)` across 10 targeted security/accounting faults. `M04_MAX_RATE_VELOCITY` caught and fixed a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
+- **Live Stellar Testnet UAT (`npm run uat:live`):** `28/28 PASSED` real `simulateTransaction` checks across `vUSDC`, `vXLM`, and `vEUR`.
+- **Frontend & Packages:** `24/24` Web Vitest, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
 
-## Live Stellar Testnet Deployments (Protocol 30, 100% Real CPI)
+## Honest Limits
 
-| Component | Target Protocol / Mode | Contract ID |
-|---|---|---|
-| `vane-router` | Core Vault (`CAP-84` + `CAP-87`) | `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT` |
-| `Blend FixedV2 Pool` | **Live Blend V2 CPI** (`CCEBVD...4HGF`) | `CDESEGG6YUUCJEBKDRL65FKGVDUKUD4XQLJRPBSCOLTFCVIEHQM2DRHK` |
-| `DeFindex XLM Vault` | **Live DeFindex CPI** (`CCLV4H...FSF6`) | `CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO` |
-| `Soroswap XLM/USDC LP` | **Live Soroswap CPI** (`CCBX3N...7RQS`) | `CD522NYPNL4B5UNRDXHQPMDZNFTOYPTV7UX5VIZGN2AFK52DFGKSETJX` |
-| `Soroswap XLM/bUSDC LP` | **Live Soroswap CPI** (`CBR76W...YM3V`) | `CBAVW372WOXLSF4MIGD6ZEFFUOJIO2BYSRLWP6YRFGHRB2LLE7SIT76U` |
-| `Aquarius Stableswap LP` | **Live Aquarius CPI** (`CDYWN3...QJPB`) | `CDWYN6HSUUTVTS6JA3DC27QXCQQT5QSGEJZ7DUCWC55QJCMQJE7JUYBA` |
-
-*(Zero Testnet sandbox adapters deployed: 100% of active routing slots execute real Soroban CPI calls against live Stellar Protocol 30 Testnet DeFi contracts.)*
-
-## Repository Structure
-
-- `contracts/vane-router/`: Core curated yield router vault (`soroban-sdk 30.0.0`, 75 unit/E2E/audit/CAP-84/CAP-87/ERC-4626/upgrade tests).
-- `contracts/vane-adapter-blend/`: Live Blend V2 protocol CPI adapter (`b_rate` `1e12` accounting, on-chain `BlendReserveData` utilization/backstop/APY derivation, `BLND` reward sweep, 4 tests).
-- `contracts/vane-adapter-defindex/`: Live DeFindex protocol CPI adapter (`CCLV4H...FSF6` share NAV & single-sided withdrawal, 1 test).
-- `contracts/vane-adapter-soroswap/`: Live Soroswap AMM pair CPI adapter (`CCBX3N...7RQS` & `CBR76W...YM3V` zap LP deposit/withdraw, 1 test).
-- `contracts/vane-adapter-aquarius/`: Live Aquarius Stableswap CPI adapter (`CDYWN3...QJPB` single-coin exit & kill-switch guard, 1 test).
-- `contracts/vane-adapter/`: Standardized SEP-41 adapter trait mock used in router unit tests.
-- `packages/sdk/`: `@vane/sdk` TypeScript SDK and embeddable Partner Widget builder.
-- `packages/cli/`: `@vane/cli` Operator & Guardian CLI (`--dry-run` / `--send`).
-- `services/keeper/`: `@vane/keeper` automated water-filling rebalancer and Telegram/Discord alerting Worker.
-- `services/indexer/`: `@vane/indexer` Cloudflare D1 historical snapshot indexer, DefiLlama TVL feed, and `/api/v1/*` x402 API.
-- `web/`: React 19 + Vite 6 + Tailwind CSS v4 + Stellar Wallets Kit frontend (`/`, `/vaults/*`, `/risk`, `/docs/*`, `/legal/*`, `/verify`, `/ops`).
-- `docs/`: `PRD.md`, `ADR.md`, `SPEC.md`, `MEMORY.md`, `UAT.md`, `SCF-PROPOSAL.md`, and `INCIDENT-RUNBOOK.md`.
+- **Testnet Pool Depth:** Testnet Soroswap pairs (especially `EURC/XLM` and `EURC/USDC`) have thin liquidity compared to Mainnet, so Testnet Soroswap adapters currently use `500 bps` max slippage (`5%`) and small seed deposits (`100 USDC`, `0.50 EURC`).
+- **Single-Deployer Seed Liquidity:** Initial TVL across `vUSDC`, `vXLM`, and `vEUR` is seeded by the project deployer on Stellar Testnet rather than external organic LPs.
+- **Security Audit Status:** Verified by `103` Rust unit/invariant/adversarial tests, `10/10` automated mutation tests, and `28/28` live Testnet UAT checks (`0` failures), but not yet formally audited by an external security firm.
+- **Mainnet Rollout:** Mainnet Circle USDC/EURC SAC deployment and institutional custody gates are gated on formal external audit completion.
 
 ## Quick Start
 
 ```bash
-# 1. Smart contracts (93 Rust tests)
-cd contracts && cargo test && stellar contract build
+# 1. Smart contracts (103 Rust tests) + 10-mutant fault injection
+cd contracts && cargo test && stellar contract build --package vane-router
+cd ../web && node ../scripts/mutation_test.mjs
 
-# 2. Frontend
-cd web && npm install && npm test && npm run build
-
-# 3. SDK / CLI / Keeper / Indexer
-cd packages/sdk && npm install && npm test
-cd packages/cli && npm install && npm test
-cd services/keeper && npm install && npm test
-cd services/indexer && npm install && npm test
+# 2. Frontend, Live Testnet UAT, SDK & CLI
+cd web && npm install && npm test && npm run build && npm run uat:live
+cd ../packages/sdk && npm install && npm run typecheck && npm test
+cd ../cli && npm install && npm run typecheck && npm test
 ```
