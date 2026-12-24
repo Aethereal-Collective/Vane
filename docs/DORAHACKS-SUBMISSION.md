@@ -22,6 +22,7 @@ Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar 
   - **Vane USDC Vault (`vUSDC`):** Router `CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD` | USDC SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` | [100 USDC Seed TX](https://stellar.expert/explorer/testnet/tx/1a8a24fd6850366fc2cfb8e677c3aebd2ec21a19b31a1cb8ad4db00e2f67445e) | [1 vUSDC Withdraw TX](https://stellar.expert/explorer/testnet/tx/92f07cab074db1ce6d0cf1f2a9881041ed6927506d74f20ae02a5a3babb12825)
   - **Vane XLM Vault (`vXLM`):** Router `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT` | XLM SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | [1 XLM Roundtrip TX](https://stellar.expert/explorer/testnet/tx/db567b8e028624d8c262e7abe2443091468d3113bfb84b881625d21519b629d9)
   - **Vane EUR Vault (`vEUR`):** Router `CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY` | EURC SAC `CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ` | [0.50 EURC Seed TX](https://stellar.expert/explorer/testnet/tx/a981581ef2f266bd8c86339fee481783832d2357445be51e688c7e19ccab8b84)
+  - **Cross-Asset Auto-Swap (`VaneZapper`):** Stateless contract `CBXMIYGXD6OCNYPRMQ2RBJ3AKO3YREFNEEBH4GOFTTHYZ5AUE4MWQ3BO` | [1 USDC -> vXLM Atomic Zap TX](https://stellar.expert/explorer/testnet/tx/3201b70ccfcbe67e72f31792d39747a01260d757b9c4e1bfd742a5b4a85f3aae)
 - **30-Second Walletless Judge Toy (Live On-Chain Attack Lab):** Directly on the homepage (`Run Live On-Chain Attack Lab`), judges can execute 5 real `simulateTransaction` exploit probes against the live contracts with zero wallet or gas required.
 - **Zero Judge Friction:** `Launch App` and `Connect Wallet` open immediately with zero blocking Terms modals or Cookie banners.
 
@@ -43,10 +44,10 @@ Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar 
 - **Live Auto-Isolation Proven on Testnet:** When Blend V2 pool `CCEBVD...4HGF` hit `97.97%` utilization on Testnet, Vane's on-chain utilization guard automatically isolated it into `WindDown` (`0%` cap) while keeping user principal safe across DeFindex, Soroswap, and Aquarius.
 
 ### 4. Code Quality & Verification (20 Points)
-- **103/103 Rust Contract Tests (`cargo test`):** `91` `vane-router` + `12` adapter unit, invariant, and adversarial tests.
+- **109/109 Rust Contract Tests (`cargo test`):** `91` `vane-router` + `6` `vane-zapper` + `12` adapter unit, invariant, and adversarial tests.
 - **10/10 Mutation Testing (`scripts/mutation_test.mjs`):** Automated fault-injection suite killing 10/10 security-critical mutants (which caught and fixed a real `current_locked_profit` edge case when `ProfitUnlockPeriod == 0`).
 - **28/28 Live Stellar Testnet UAT (`npm run uat:live`):** Live RPC verification across normal, edge, special, unwanted, hack, and exploit categories.
-- **24/24 Web Vitest + `4/4` `@vane/sdk` + `2/2` `@vane/cli` + `npm run build` (`0` errors).**
+- **25/25 Web Vitest + `4/4` `@vane/sdk` + `2/2` `@vane/cli` + `npm run build` (`0` errors).**
 
 ---
 

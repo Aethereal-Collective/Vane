@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { VAULTS, VAULT_LIST } from "../config";
+import { getZapPairId, VAULTS, VAULT_LIST } from "../config";
 import {
   computeDynamicCapBps,
   computeVaultNetApyBps,
@@ -162,5 +162,17 @@ describe("Vane Battle UAT Suite (Normal, Edge, Special, Unwanted, Hack, Exploit)
     const rogue2 = wf.entries.find((e) => e.venue.id === "C_ROGUE_IMPAIRED");
     expect(rogue1?.allocatedUsd).toBe(0);
     expect(rogue2?.allocatedUsd).toBe(0);
+  });
+
+  it("maps all 6 cross-asset Zap-In pairs and rejects same-asset routes", () => {
+    expect(getZapPairId("usdc", "usdc")).toBeNull();
+    expect(getZapPairId("xlm", "xlm")).toBeNull();
+    expect(getZapPairId("eur", "eur")).toBeNull();
+    expect(getZapPairId("usdc", "xlm")).toMatch(/^C[A-Z0-9]{55}$/);
+    expect(getZapPairId("xlm", "usdc")).toBe(getZapPairId("usdc", "xlm"));
+    expect(getZapPairId("usdc", "eur")).toMatch(/^C[A-Z0-9]{55}$/);
+    expect(getZapPairId("eur", "usdc")).toBe(getZapPairId("usdc", "eur"));
+    expect(getZapPairId("eur", "xlm")).toMatch(/^C[A-Z0-9]{55}$/);
+    expect(getZapPairId("xlm", "eur")).toBe(getZapPairId("eur", "xlm"));
   });
 });

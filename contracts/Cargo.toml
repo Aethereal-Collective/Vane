@@ -7,6 +7,7 @@ members = [
   "vane-adapter-defindex",
   "vane-adapter-soroswap",
   "vane-router",
+  "vane-zapper",
 ]
 
 [workspace.dependencies]

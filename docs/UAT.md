@@ -6,9 +6,9 @@ Full battle-tested User Acceptance Testing across all 6 test categories (**Norma
 
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
-| **Smart Contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (`91`), `vane-adapter-blend` (`4`), `vane-adapter-defindex` (`3`), `vane-adapter-soroswap` (`3`), `vane-adapter-aquarius` (`2`) | **103/103 PASSED** |
+| **Smart Contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (`91`), `vane-zapper` (`6`), `vane-adapter-blend` (`4`), `vane-adapter-defindex` (`3`), `vane-adapter-soroswap` (`3`), `vane-adapter-aquarius` (`2`) | **109/109 PASSED** |
 | **Live Stellar Testnet RPC** | `cd web && npm run uat:live` | 28 live `simulateTransaction` checks against deployed `vUSDC`, `vXLM`, and `vEUR` routers | **28/28 PASSED** |
-| **Frontend Vitest Suite** | `cd web && npm test` | `uat_battle.test.ts` (`6`), `risk.test.ts` (`8`), `api.integration.test.ts` (`6`), `mcp.test.ts` (`4`) | **24/24 PASSED** |
+| **Frontend Vitest Suite** | `cd web && npm test` | `uat_battle.test.ts` (`7`), `risk.test.ts` (`8`), `api.integration.test.ts` (`6`), `mcp.test.ts` (`4`) | **25/25 PASSED** |
 | **Production Build** | `cd web && npm run build` | `tsc -b && vite build` | **0 errors** |
 | **Mutation Testing** | `cd web && node ../scripts/mutation_test.mjs` | 10 security-critical mutants across `lib.rs` | **10/10 KILLED (0 SURVIVED)** |
 

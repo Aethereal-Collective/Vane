@@ -5,6 +5,7 @@
 - **Live Production App:** https://vane.aethereal.top
 - **Network:** Stellar Protocol 30 ("Bell") Testnet (`soroban-sdk 30.0.0`, `stellar-cli 30.0.1`)
 - **Asset Isolation (`1 Asset : 1 Vault`):** Every vault accepts and routes strictly one SAC asset (`vUSDC` -> Circle USDC SAC, `vXLM` -> Native XLM SAC, `vEUR` -> Circle EURC SAC) with zero cross-asset mixing.
+- **Cross-Asset Auto-Swap Zap-In (`VaneZapper`):** Stateless Soroban zapper (`CBXMIYGXD6OCNYPRMQ2RBJ3AKO3YREFNEEBH4GOFTTHYZ5AUE4MWQ3BO`) lets depositors pay with `USDC`, `XLM`, or `EURC` and atomically swap via Soroswap + deposit into any vault in 1 transaction.
 
 ## 30-Second Walletless Judge Verification (No Freighter Needed)
 
@@ -55,13 +56,14 @@
 | **Live `vUSDC` Redemption Proof** | `withdraw_assets` (`1 vUSDC` -> `9836773` stroops) | [Verify TX](https://stellar.expert/explorer/testnet/tx/92f07cab074db1ce6d0cf1f2a9881041ed6927506d74f20ae02a5a3babb12825) |
 | **Timelocked Morpho V2 Upgrade (`vXLM`)** | `submit_upgrade` (`executable_at: 1798165919`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/0cbf31e6782a89798b83f2a4fda20ca733f79db53cb25cc66fc7e95ecc2554c3) |
 | **Live Horizon `x402` Payment Proof** | Confirmed `0.01 XLM` payment for `/api/v1/agent/risk-graph` | [Verify TX](https://stellar.expert/explorer/testnet/tx/4dc17e030350718921fdde486f56ac35b53890da9489331645800d42b07aa04e) |
+| **Atomic Cross-Asset Zap-In (`VaneZapper`)** | `1 USDC` -> `2.2238 XLM` -> `2.4822 vXLM` in 1 TX (`CBXMIYGX...WQ3BO`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/3201b70ccfcbe67e72f31792d39747a01260d757b9c4e1bfd742a5b4a85f3aae) |
 
 ## Verification & Security Testing ([UAT Matrix](docs/UAT.md) | [Security Policy](SECURITY.md))
 
-- **Smart Contracts (`cargo test`):** `103/103 PASSED` (`91` `vane-router` + `4` `vane-adapter-blend` + `3` `vane-adapter-defindex` + `3` `vane-adapter-soroswap` + `2` `vane-adapter-aquarius`).
+- **Smart Contracts (`cargo test`):** `109/109 PASSED` (`91` `vane-router` + `6` `vane-zapper` + `4` `vane-adapter-blend` + `3` `vane-adapter-defindex` + `3` `vane-adapter-soroswap` + `2` `vane-adapter-aquarius`).
 - **Mutation Testing (`scripts/mutation_test.mjs`):** `10/10 KILLED (0 SURVIVED)` across 10 targeted security/accounting faults. `M04_MAX_RATE_VELOCITY` caught and fixed a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
 - **Live Stellar Testnet UAT (`npm run uat:live`):** `28/28 PASSED` real `simulateTransaction` checks across `vUSDC`, `vXLM`, and `vEUR`.
-- **Frontend & Packages:** `24/24` Web Vitest, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
+- **Frontend & Packages:** `25/25` Web Vitest, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
 
 ## Honest Limits
 

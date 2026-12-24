@@ -67,6 +67,12 @@ interface VaultsDashboardProps {
   explorerTxBase: string;
   onSync: () => void;
   onSubmit: () => void;
+  onZapSubmit?: (params: {
+    payVaultId: VaultId;
+    amountStroops: number;
+    minSwappedOut: number;
+    minSharesOut: number;
+  }) => Promise<void>;
   onRequestRedeem: () => void;
   onFulfillRedeem: () => void;
   onCancelRedeem: () => void;
@@ -122,6 +128,7 @@ export function VaultsDashboard({
   explorerTxBase,
   onSync,
   onSubmit,
+  onZapSubmit,
   onRequestRedeem,
   onFulfillRedeem,
   onCancelRedeem,
@@ -744,6 +751,7 @@ export function VaultsDashboard({
               explorerTxBase={explorerTxBase}
               onSync={onSync}
               onSubmit={onSubmit}
+              onZapSubmit={onZapSubmit}
               onRequestRedeem={onRequestRedeem}
               onFulfillRedeem={onFulfillRedeem}
               onCancelRedeem={onCancelRedeem}

@@ -13,6 +13,7 @@ import {
   INDEXER_URL,
   NETWORK_CONFIG,
   VANE_CONTRACTS,
+  VANE_ZAPPER_ID,
   VAULT_LIST,
   VAULTS,
   type NetworkMode,
@@ -533,6 +534,69 @@ export async function executeDeposit(userAddress: string, amountUsdc: number): P
   return submitContractCall(userAddress, getActiveVault().routerId, "deposit", [
     new Address(userAddress).toScVal(),
     nativeToScVal(stroops, { type: "i128" }),
+  ]);
+}
+
+export async function fetchSacBalance(userAddress: string, assetId: string): Promise<number> {
+  if (!userAddress || !assetId) return 0;
+  try {
+    const raw = await simulateRead<number | bigint>("testnet", assetId, "balance", [
+      new Address(userAddress).toScVal(),
+    ]);
+    return Number(raw || 0);
+  } catch {
+    return 0;
+  }
+}
+
+export async function fetchZapDepositQuote(
+  network: NetworkMode,
+  tokenIn: string,
+  amountStroops: number,
+  targetRouterId: string,
+  pairId: string
+): Promise<{ amountOut: number; estimatedShares: number } | null> {
+  if (network !== "testnet" || !VANE_ZAPPER_ID || !tokenIn || !targetRouterId || !pairId || amountStroops <= 0) {
+    return null;
+  }
+  try {
+    const raw = await simulateRead<Record<string, unknown>>(
+      network,
+      VANE_ZAPPER_ID,
+      "preview_zap_deposit",
+      [
+        new Address(tokenIn).toScVal(),
+        nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+        new Address(targetRouterId).toScVal(),
+        new Address(pairId).toScVal(),
+      ]
+    );
+    return {
+      amountOut: Number(raw.amount_out ?? 0),
+      estimatedShares: Number(raw.estimated_shares ?? 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function executeZapDeposit(
+  userAddress: string,
+  tokenIn: string,
+  amountStroops: number,
+  targetRouterId: string,
+  pairId: string,
+  minSwappedOut: number,
+  minSharesOut: number
+): Promise<string> {
+  return submitContractCall(userAddress, VANE_ZAPPER_ID, "zap_deposit", [
+    new Address(userAddress).toScVal(),
+    new Address(tokenIn).toScVal(),
+    nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+    new Address(targetRouterId).toScVal(),
+    new Address(pairId).toScVal(),
+    nativeToScVal(BigInt(Math.max(1, Math.floor(minSwappedOut))), { type: "i128" }),
+    nativeToScVal(BigInt(Math.max(1, Math.floor(minSharesOut))), { type: "i128" }),
   ]);
 }
 

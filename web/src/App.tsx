@@ -34,6 +34,7 @@ import { Button } from "./components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { TooltipProvider } from "./components/ui/tooltip";
 import {
+  getZapPairId,
   NETWORK_CONFIG,
   VANE_CONTRACTS,
   VAULT_LIST,
@@ -58,6 +59,7 @@ import {
   executeTransferShares,
   executeWithdrawAssets,
   executeWithdrawMin,
+  executeZapDeposit,
   fetchAllVaultSummaries,
   fetchFastExposureSnapshot,
   fetchIndexerHistory,
@@ -494,6 +496,63 @@ export default function App() {
       window.clearInterval(id);
     };
   }, [walletAddr, handleSyncAddress]);
+
+  async function handleZapDeposit(params: {
+    payVaultId: VaultId;
+    amountStroops: number;
+    minSwappedOut: number;
+    minSharesOut: number;
+  }) {
+    if (!walletAddr) {
+      await handleConnect();
+      return;
+    }
+    const payVault = VAULTS[params.payVaultId];
+    const pairId = getZapPairId(params.payVaultId, activeVault.id);
+    if (!payVault || !pairId) {
+      setErrorMsg("Cross-asset Soroswap pair is unavailable.");
+      return;
+    }
+    setSubmitting(true);
+    setErrorMsg("");
+    setTxHash("");
+    const amtLabel = (params.amountStroops / 10_000_000).toFixed(2);
+    const toastId = pushToast({
+      status: "syncing",
+      title: `Auto-swapping ${amtLabel} ${payVault.assetSymbol} -> ${activeVault.shareSymbol}`,
+      detail: "Approve atomic Soroswap + Vault Zap in Freighter...",
+    });
+    try {
+      const hash = await executeZapDeposit(
+        walletAddr,
+        payVault.assetId,
+        params.amountStroops,
+        activeVault.routerId,
+        pairId,
+        params.minSwappedOut,
+        params.minSharesOut
+      );
+      setTxHash(hash);
+      updateToast(toastId, {
+        status: "success",
+        title: "Swap & Deposit confirmed",
+        detail: `${amtLabel} ${payVault.assetSymbol} zapped into ${activeVault.shareSymbol}`,
+        txHash: hash,
+      });
+      await loadSnapshot();
+      await loadActivity();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Zap deposit failed";
+      setErrorMsg(msg);
+      updateToast(toastId, {
+        status: "error",
+        title: "Swap & Deposit failed",
+        detail: msg,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleSubmitAction() {
     if (!walletAddr) {
@@ -1076,6 +1135,7 @@ export default function App() {
                   void loadActivity();
                 }}
                 onSubmit={() => void handleSubmitAction()}
+                onZapSubmit={handleZapDeposit}
                 onRequestRedeem={() => void handleRequestRedeem()}
                 onFulfillRedeem={() => void handleFulfillRedeem()}
                 onCancelRedeem={() => void handleCancelRedeem()}
@@ -1736,6 +1796,7 @@ export default function App() {
                   void loadActivity();
                 }}
                 onSubmit={() => void handleSubmitAction()}
+                onZapSubmit={handleZapDeposit}
                 onRequestRedeem={() => void handleRequestRedeem()}
                 onFulfillRedeem={() => void handleFulfillRedeem()}
                 onCancelRedeem={() => void handleCancelRedeem()}

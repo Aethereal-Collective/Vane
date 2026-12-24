@@ -5,7 +5,13 @@ import { NumberTicker } from "@/components/motion/number-ticker";
 import { StatusIcon } from "@/components/motion/status-icon";
 import { TextMorph } from "@/components/motion/text-morph";
 import { SPRING_SWAP } from "@/lib/ease";
-import { VAULTS, type NetworkMode, type VaultRegistryEntry } from "../lib/config";
+import {
+  VAULT_LIST,
+  VAULTS,
+  type NetworkMode,
+  type VaultId,
+  type VaultRegistryEntry,
+} from "../lib/config";
 import {
   computeWaterFillingAllocation,
   formatApy,
@@ -15,7 +21,12 @@ import {
   shortVenueName,
   type VenueRiskInput,
 } from "../lib/risk";
-import { fetchLiveQuote, type LiveVaultState } from "../lib/stellar";
+import {
+  fetchLiveQuote,
+  fetchSacBalance,
+  fetchZapDepositQuote,
+  type LiveVaultState,
+} from "../lib/stellar";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader } from "./ui/card";
 import { Input } from "./ui/input";
@@ -62,6 +73,12 @@ interface VaultActionPanelProps {
   hideBalances?: boolean;
   instantFreeLiquidityUsd?: number;
   venues?: VenueRiskInput[];
+  onZapSubmit?: (params: {
+    payVaultId: VaultId;
+    amountStroops: number;
+    minSwappedOut: number;
+    minSharesOut: number;
+  }) => Promise<void>;
 }
 
 export function VaultActionPanel({
@@ -102,10 +119,16 @@ export function VaultActionPanel({
   hideBalances = false,
   instantFreeLiquidityUsd,
   venues = [],
+  onZapSubmit,
 }: VaultActionPanelProps) {
   const [showDetails, setShowDetails] = useState(partnerId > 0);
   const [internalWithdrawUnit, setInternalWithdrawUnit] = useState<"assets" | "shares">("assets");
   const [liveQuoteOut, setLiveQuoteOut] = useState<number | null>(null);
+  const [payVaultId, setPayVaultId] = useState<VaultId>(activeVault.id);
+  const [payAssetBalance, setPayAssetBalance] = useState<number>(0);
+  const [zapQuote, setZapQuote] = useState<{ amountOut: number; estimatedShares: number } | null>(null);
+  const payVault = VAULTS[payVaultId] ?? activeVault;
+  const isZapMode = tab === "deposit" && payVault.id !== activeVault.id;
   const tabDraftsRef = useRef<Record<ActionTab, string>>({
     deposit: amountInput,
     withdraw: "",
@@ -164,10 +187,70 @@ export function VaultActionPanel({
     };
   }, [network, tab, withdrawUnit, amountNum]);
 
+  useEffect(() => {
+    setPayVaultId(activeVault.id);
+    setZapQuote(null);
+  }, [activeVault.id]);
+
+  useEffect(() => {
+    if (tab !== "deposit") {
+      setPayVaultId(activeVault.id);
+      setZapQuote(null);
+    }
+  }, [tab, activeVault.id]);
+
+  useEffect(() => {
+    if (!walletAddr || !isZapMode) {
+      setPayAssetBalance(0);
+      return;
+    }
+    let cancelled = false;
+    fetchSacBalance(walletAddr, payVault.assetId).then((bal) => {
+      if (!cancelled) setPayAssetBalance(bal);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [walletAddr, isZapMode, payVault.assetId]);
+
+  useEffect(() => {
+    if (!isZapMode || network !== "testnet" || amountNum <= 0) {
+      setZapQuote(null);
+      return;
+    }
+    const pairKey = `${payVault.id}-${activeVault.id}`;
+    const pairMap: Record<string, string> = {
+      "usdc-xlm": "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
+      "xlm-usdc": "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
+      "usdc-eur": "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
+      "eur-usdc": "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
+      "eur-xlm": "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
+      "xlm-eur": "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
+    };
+    const pairId = pairMap[pairKey];
+    const stroops = Math.round(amountNum * 10_000_000);
+    if (!pairId || !Number.isFinite(stroops) || stroops <= 0) {
+      setZapQuote(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      fetchZapDepositQuote(network, payVault.assetId, stroops, activeVault.routerId, pairId).then(
+        (q) => {
+          if (!cancelled) setZapQuote(q);
+        }
+      );
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isZapMode, network, amountNum, payVault.id, payVault.assetId, activeVault.id, activeVault.routerId]);
+
   function applyPercent(pct: number) {
     const rawUsdOrShares =
       tab === "deposit"
-        ? userAssetBal / 10_000_000
+        ? (isZapMode ? payAssetBalance : userAssetBal) / 10_000_000
         : tab === "withdraw" && withdrawUnit === "assets"
           ? (userShares / 10_000_000) * sharePriceRatio
           : userShares / 10_000_000;
@@ -184,11 +267,13 @@ export function VaultActionPanel({
           : amountNum * sharePriceRatio
       : amountNum;
   const estSharesOut =
-    tab === "deposit" && liveQuoteOut !== null
-      ? liveQuoteOut
-      : sharePriceRatio > 0
-        ? amountNum / sharePriceRatio
-        : amountNum;
+    isZapMode && zapQuote
+      ? zapQuote.estimatedShares / 10_000_000
+      : tab === "deposit" && liveQuoteOut !== null
+        ? liveQuoteOut
+        : sharePriceRatio > 0
+          ? amountNum / sharePriceRatio
+          : amountNum;
   const estSharesBurned =
     tab === "withdraw"
       ? withdrawUnit === "shares"
@@ -199,7 +284,9 @@ export function VaultActionPanel({
             ? amountNum / sharePriceRatio
             : amountNum
       : 0;
-  const estAnnualYieldUsd = (amountNum * blendedApyBps) / 10_000;
+  const effectiveSwappedAssets =
+    isZapMode && zapQuote ? zapQuote.amountOut / 10_000_000 : amountNum;
+  const estAnnualYieldUsd = (effectiveSwappedAssets * blendedApyBps) / 10_000;
 
   const withdrawQueueSteps = useMemo(() => {
     const idleUsdVal = (vault?.idleAssets ?? 0) / 10_000_000;
@@ -245,7 +332,7 @@ export function VaultActionPanel({
   const minAssetsOut = withdrawAssetsUsd * slipFactor;
   const maxAvailable =
     tab === "deposit"
-      ? userAssetBal / 10_000_000
+      ? (isZapMode ? payAssetBalance : userAssetBal) / 10_000_000
       : tab === "withdraw" && withdrawUnit === "assets"
         ? (userShares / 10_000_000) * sharePriceRatio
         : userShares / 10_000_000;
@@ -334,9 +421,9 @@ export function VaultActionPanel({
             title={
               walletAddr
                 ? tab === "deposit"
-                  ? formatVaultAmount(userAssetBal, {
-                      unitPrefix: activeVault.unitPrefix,
-                      assetSymbol: activeVault.assetSymbol,
+                  ? formatVaultAmount(isZapMode ? payAssetBalance : userAssetBal, {
+                      unitPrefix: (isZapMode ? payVault : activeVault).unitPrefix,
+                      assetSymbol: (isZapMode ? payVault : activeVault).assetSymbol,
                     })
                   : `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`
                 : undefined
@@ -348,9 +435,9 @@ export function VaultActionPanel({
               : hideBalances
                 ? "Balance: ••••••"
                 : tab === "deposit"
-                  ? `Balance: ${formatVaultAmount(userAssetBal, {
-                      unitPrefix: activeVault.unitPrefix,
-                      assetSymbol: activeVault.assetSymbol,
+                  ? `Balance: ${formatVaultAmount(isZapMode ? payAssetBalance : userAssetBal, {
+                      unitPrefix: (isZapMode ? payVault : activeVault).unitPrefix,
+                      assetSymbol: (isZapMode ? payVault : activeVault).assetSymbol,
                     })}`
                   : tab === "withdraw" && withdrawUnit === "assets"
                     ? `Avail: ${formatVaultAmount(userShares * sharePriceRatio, {
@@ -362,26 +449,49 @@ export function VaultActionPanel({
         </div>
 
         <div className="relative mt-2 flex items-center">
-          {isAssetInput && activeVault.unitPrefix && (
+          {isAssetInput && (isZapMode ? payVault.unitPrefix : activeVault.unitPrefix) && (
             <span className="pointer-events-none absolute left-3.5 font-mono text-base font-semibold text-[var(--muted)]">
-              {activeVault.unitPrefix}
+              {isZapMode ? payVault.unitPrefix : activeVault.unitPrefix}
             </span>
           )}
           <Input
             type="number"
             min="0"
             step="any"
-            aria-label={isAssetInput ? `Amount in ${activeVault.assetSymbol}` : `Shares amount in ${activeVault.shareSymbol}`}
+            aria-label={
+              isAssetInput
+                ? `Amount in ${(isZapMode ? payVault : activeVault).assetSymbol}`
+                : `Shares amount in ${activeVault.shareSymbol}`
+            }
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value.replace(/-/g, ""))}
-            className={`${isAssetInput && activeVault.unitPrefix ? "pl-7" : "pl-3.5"} pr-16 h-12 text-xl ${
+            className={`${
+              isAssetInput && (isZapMode ? payVault.unitPrefix : activeVault.unitPrefix)
+                ? "pl-7"
+                : "pl-3.5"
+            } ${tab === "deposit" ? "pr-24" : "pr-16"} h-12 text-xl ${
               exceedsBalance ? "border-[var(--danger)] focus-visible:ring-[var(--danger)]" : ""
             }`}
             placeholder="0.00"
           />
-          <span className="pointer-events-none absolute right-3.5 font-mono text-xs font-medium text-[var(--muted)]">
-            {isAssetInput ? activeVault.assetSymbol : activeVault.shareSymbol}
-          </span>
+          {tab === "deposit" ? (
+            <select
+              aria-label="Pay with asset"
+              value={payVaultId}
+              onChange={(e) => setPayVaultId(e.target.value as VaultId)}
+              className="absolute right-2 h-8 rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2 font-mono text-xs font-semibold text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+            >
+              {VAULT_LIST.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.assetSymbol}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="pointer-events-none absolute right-3.5 font-mono text-xs font-medium text-[var(--muted)]">
+              {isAssetInput ? activeVault.assetSymbol : activeVault.shareSymbol}
+            </span>
+          )}
         </div>
 
         <AnimatePresence>
@@ -463,6 +573,32 @@ export function VaultActionPanel({
         >
           {tab === "deposit" && (
             <>
+              {isZapMode && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--muted)]">Auto-Swap (Soroswap)</span>
+                    <span className="font-mono font-medium text-[var(--accent)]">
+                      {payVault.assetSymbol} -&gt; {activeVault.assetSymbol}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--muted)]">Est. Swapped</span>
+                    <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                      {zapQuote
+                        ? formatVaultAmount(zapQuote.amountOut, {
+                            unitPrefix: activeVault.unitPrefix,
+                            assetSymbol: activeVault.assetSymbol,
+                          })
+                        : amountNum > 0
+                          ? "Quoting..."
+                          : formatVaultAmount(0, {
+                              unitPrefix: activeVault.unitPrefix,
+                              assetSymbol: activeVault.assetSymbol,
+                            })}
+                    </span>
+                  </div>
+                </>
+              )}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Shares</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
@@ -724,7 +860,13 @@ export function VaultActionPanel({
         <Button
           type="button"
           size="lg"
-          disabled={submitting || network === "mainnet" || exceedsBalance || depositPaused}
+          disabled={
+            submitting ||
+            network === "mainnet" ||
+            exceedsBalance ||
+            depositPaused ||
+            (isZapMode && Boolean(walletAddr) && (!zapQuote || zapQuote.amountOut <= 0))
+          }
           onClick={
             !walletAddr
               ? onConnect ?? onSubmit
@@ -732,7 +874,15 @@ export function VaultActionPanel({
                 ? onTransferShares ?? onSubmit
                 : tab === "withdraw"
                   ? handleWithdrawClick
-                  : onSubmit
+                  : isZapMode && onZapSubmit && zapQuote
+                    ? () =>
+                        void onZapSubmit({
+                          payVaultId: payVault.id,
+                          amountStroops: Math.round(amountNum * 10_000_000),
+                          minSwappedOut: Math.max(1, Math.floor(zapQuote.amountOut * slipFactor)),
+                          minSharesOut: Math.max(1, Math.floor(zapQuote.estimatedShares * slipFactor)),
+                        })
+                    : onSubmit
           }
           className="mt-5 w-full"
         >
@@ -745,12 +895,16 @@ export function VaultActionPanel({
                   ? "Confirming..."
                   : !walletAddr
                     ? tab === "deposit"
-                      ? "Connect Wallet to Deposit"
+                      ? isZapMode
+                        ? "Connect Wallet to Swap & Deposit"
+                        : "Connect Wallet to Deposit"
                       : tab === "withdraw"
                         ? "Connect Wallet to Withdraw"
                         : "Connect Wallet to Transfer"
                     : tab === "deposit"
-                      ? `Deposit ${activeVault.assetSymbol}`
+                      ? isZapMode
+                        ? "Swap & Deposit"
+                        : `Deposit ${activeVault.assetSymbol}`
                       : tab === "withdraw"
                         ? isSyncWithdraw
                           ? withdrawUnit === "assets"
