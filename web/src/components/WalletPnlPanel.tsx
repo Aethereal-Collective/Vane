@@ -12,7 +12,7 @@ import { motion } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { SPRING_SWAP } from "@/lib/ease";
 import { VAULTS, type VaultRegistryEntry } from "../lib/config";
-import { formatApy, formatUsd, shortVenueName, type VenueRiskInput } from "../lib/risk";
+import { formatApy, formatVaultAmount, shortVenueName, type VenueRiskInput } from "../lib/risk";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 
@@ -149,47 +149,56 @@ export function WalletPnlPanel({
         </CardHeader>
 
         <CardContent className="p-0">
-          <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] font-mono tabular-nums sm:grid-cols-4 sm:divide-y-0">
-            <div className="p-4" title={walletAddr && hideBalances ? formatUsd(principalRaw) : undefined}>
-              <div className="text-[11px] text-[var(--muted)]">Deposited Principal</div>
-              <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                {walletAddr && hideBalances ? "••••••" : formatUsd(principalRaw)}
+          {(() => {
+            const fmtAsset = (raw: number) =>
+              formatVaultAmount(raw, {
+                unitPrefix: activeVault.unitPrefix,
+                assetSymbol: activeVault.assetSymbol,
+              });
+            return (
+              <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] font-mono tabular-nums sm:grid-cols-4 sm:divide-y-0">
+                <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(principalRaw) : undefined}>
+                  <div className="text-[11px] text-[var(--muted)]">Deposited Principal</div>
+                  <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                    {walletAddr && hideBalances ? "••••••" : fmtAsset(principalRaw)}
+                  </div>
+                </div>
+                <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(currentValueRaw) : undefined}>
+                  <div className="text-[11px] text-[var(--muted)]">Current Value</div>
+                  <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                    {walletAddr && hideBalances ? "••••••" : fmtAsset(currentValueRaw)}
+                  </div>
+                </div>
+                <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(netProfitRaw) : undefined}>
+                  <div className="text-[11px] text-[var(--muted)]">Net Profit</div>
+                  <div
+                    className={`mt-1 text-lg font-semibold ${
+                      netProfitRaw >= 0 ? "text-[var(--positive)]" : "text-[var(--danger)]"
+                    }`}
+                  >
+                    {walletAddr && hideBalances
+                      ? "••••••"
+                      : `${netProfitRaw >= 0 ? "+" : ""}${fmtAsset(netProfitRaw)}`}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[var(--muted)]">
+                    {pnlPct >= 0 ? "+" : ""}
+                    {pnlPct.toFixed(2)}%
+                  </div>
+                </div>
+                <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(projected30dRaw) : undefined}>
+                  <div className="text-[11px] text-[var(--muted)]">Est. 30d / 1y Yield</div>
+                  <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
+                    {walletAddr && hideBalances ? "••••••" : `+${fmtAsset(projected30dRaw)}`}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[var(--muted)]">
+                    {walletAddr && hideBalances
+                      ? formatApy(blendedApyBps)
+                      : `+${fmtAsset(projected1yRaw)} / yr (${formatApy(blendedApyBps)})`}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="p-4" title={walletAddr && hideBalances ? formatUsd(currentValueRaw) : undefined}>
-              <div className="text-[11px] text-[var(--muted)]">Current Value</div>
-              <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                {walletAddr && hideBalances ? "••••••" : formatUsd(currentValueRaw)}
-              </div>
-            </div>
-            <div className="p-4" title={walletAddr && hideBalances ? formatUsd(netProfitRaw) : undefined}>
-              <div className="text-[11px] text-[var(--muted)]">Net Profit</div>
-              <div
-                className={`mt-1 text-lg font-semibold ${
-                  netProfitRaw >= 0 ? "text-[var(--positive)]" : "text-[var(--danger)]"
-                }`}
-              >
-                {walletAddr && hideBalances
-                  ? "••••••"
-                  : `${netProfitRaw >= 0 ? "+" : ""}${formatUsd(netProfitRaw)}`}
-              </div>
-              <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-                {pnlPct >= 0 ? "+" : ""}
-                {pnlPct.toFixed(2)}%
-              </div>
-            </div>
-            <div className="p-4" title={walletAddr && hideBalances ? formatUsd(projected30dRaw) : undefined}>
-              <div className="text-[11px] text-[var(--muted)]">Est. 30d / 1y Yield</div>
-              <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
-                {walletAddr && hideBalances ? "••••••" : `+${formatUsd(projected30dRaw)}`}
-              </div>
-              <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-                {walletAddr && hideBalances
-                  ? formatApy(blendedApyBps)
-                  : `+${formatUsd(projected1yRaw)} / yr (${formatApy(blendedApyBps)})`}
-              </div>
-            </div>
-          </div>
+            );
+          })()}
         </CardContent>
       </Card>
 

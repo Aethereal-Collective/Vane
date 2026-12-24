@@ -26,14 +26,28 @@ export const NETWORK_CONFIG = {
 } as const;
 
 export const VANE_CONTRACTS = {
-  routerId: import.meta.env.VITE_VANE_ROUTER_ID || "",
-  assetId: import.meta.env.VITE_VANE_ASSET_ID || "",
+  routerId:
+    import.meta.env.VITE_VANE_ROUTER_ID ||
+    "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
+  assetId:
+    import.meta.env.VITE_VANE_ASSET_ID ||
+    "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   adapters: {
-    blend: import.meta.env.VITE_ADAPTER_BLEND_ID || "",
-    defindex: import.meta.env.VITE_ADAPTER_DEFINDEX_ID || "",
-    soroswap: import.meta.env.VITE_ADAPTER_SOROSWAP_ID || "",
-    soroswap_b: import.meta.env.VITE_ADAPTER_SOROSWAP_B_ID || "",
-    aquarius: import.meta.env.VITE_ADAPTER_AQUARIUS_ID || "",
+    blend:
+      import.meta.env.VITE_ADAPTER_BLEND_ID ||
+      "CDESEGG6YUUCJEBKDRL65FKGVDUKUD4XQLJRPBSCOLTFCVIEHQM2DRHK",
+    defindex:
+      import.meta.env.VITE_ADAPTER_DEFINDEX_ID ||
+      "CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO",
+    soroswap:
+      import.meta.env.VITE_ADAPTER_SOROSWAP_ID ||
+      "CD522NYPNL4B5UNRDXHQPMDZNFTOYPTV7UX5VIZGN2AFK52DFGKSETJX",
+    soroswap_b:
+      import.meta.env.VITE_ADAPTER_SOROSWAP_B_ID ||
+      "CBAVW372WOXLSF4MIGD6ZEFFUOJIO2BYSRLWP6YRFGHRB2LLE7SIT76U",
+    aquarius:
+      import.meta.env.VITE_ADAPTER_AQUARIUS_ID ||
+      "CDWYN6HSUUTVTS6JA3DC27QXCQQT5QSGEJZ7DUCWC55QJCMQJE7JUYBA",
   },
 };
 
@@ -60,7 +74,9 @@ export interface VaultRegistryEntry {
 export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
   usdc: {
     id: "usdc",
-    routerId: import.meta.env.VITE_VANE_USDC_ROUTER_ID || "",
+    routerId:
+      import.meta.env.VITE_VANE_USDC_ROUTER_ID ||
+      "CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD",
     assetId:
       import.meta.env.VITE_VANE_USDC_ASSET_ID ||
       "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
@@ -76,7 +92,7 @@ export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
     routerId:
       import.meta.env.VITE_VANE_XLM_ROUTER_ID ||
       import.meta.env.VITE_VANE_ROUTER_ID ||
-      "",
+      "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
     assetId:
       import.meta.env.VITE_VANE_XLM_ASSET_ID ||
       import.meta.env.VITE_VANE_ASSET_ID ||
@@ -90,7 +106,9 @@ export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
   },
   eur: {
     id: "eur",
-    routerId: import.meta.env.VITE_VANE_EUR_ROUTER_ID || "",
+    routerId:
+      import.meta.env.VITE_VANE_EUR_ROUTER_ID ||
+      "CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY",
     assetId:
       import.meta.env.VITE_VANE_EUR_ASSET_ID ||
       "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",

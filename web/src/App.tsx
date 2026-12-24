@@ -45,6 +45,7 @@ import {
   computeVaultNetApyBps,
   formatApy,
   formatUsd,
+  formatVaultAmount,
   setLivePoolTvlMap,
   type VenueRiskInput,
 } from "./lib/risk";
@@ -298,6 +299,11 @@ export default function App() {
       setActivityLoading(false);
     }
   }, [network]);
+
+  useEffect(() => {
+    setErrorMsg("");
+    setTxHash("");
+  }, [vaultId]);
 
   const loadSnapshot = useCallback(
     async (silent = false) => {
@@ -1461,7 +1467,10 @@ export default function App() {
                                 startOnView={false}
                               />
                             ) : (
-                              "$0.00"
+                              formatVaultAmount(0, {
+                                unitPrefix: activeVault.unitPrefix,
+                                assetSymbol: activeVault.assetSymbol,
+                              })
                             )}
                           </div>
                         </div>
@@ -1500,7 +1509,7 @@ export default function App() {
 
                 {/* 2. YIELD SIMULATOR & LIVE ALLOCATION */}
                 <ScrollReveal y={10} blur={3} duration={0.32} amount={0.04}>
-                <section id="routing" className="mx-auto max-w-[1200px] px-4 pt-16 sm:px-6">
+                <section id="routing" className="mx-auto max-w-[1200px] scroll-mt-24 px-4 pt-16 sm:px-6">
                   <h2 className="text-2xl font-medium leading-tight text-[var(--fg)] sm:text-3xl">
                     Where your {activeVault.assetSymbol} earns
                   </h2>
@@ -1535,7 +1544,7 @@ export default function App() {
                 <ScrollReveal y={10} blur={3} duration={0.32} amount={0.04}>
                 <section
                   id="security"
-                  className="on-dark mt-20 border-y border-[var(--band-line)] bg-[var(--band)] py-14 text-[var(--fg)]"
+                  className="on-dark mt-20 scroll-mt-24 border-y border-[var(--band-line)] bg-[var(--band)] py-14 text-[var(--fg)]"
                 >
                   <div className="mx-auto max-w-[1200px] px-4 sm:px-6">
                     <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12">

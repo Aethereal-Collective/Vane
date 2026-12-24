@@ -14,12 +14,13 @@ import {
   TableHeader,
   TableRow,
 } from "./ui/table";
+import { VAULTS, type VaultRegistryEntry } from "../lib/config";
 import {
   computeDynamicCapBps,
   evaluateVenueRisk,
   formatApy,
   formatCompactUsd,
-  formatUsd,
+  formatVaultAmount,
   getPoolTvlUsd,
   getVenueYieldSplit,
   type VenueRiskInput,
@@ -28,6 +29,7 @@ import type { LiveVaultState } from "../lib/stellar";
 import { ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 
 interface VenueRiskTableProps {
+  activeVault?: VaultRegistryEntry;
   vault: LiveVaultState | null;
   venues: VenueRiskInput[];
   explorerContractBase: string;
@@ -35,6 +37,7 @@ interface VenueRiskTableProps {
 }
 
 export function VenueRiskTable({
+  activeVault = VAULTS.usdc,
   vault,
   venues,
   explorerContractBase,
@@ -116,7 +119,12 @@ export function VenueRiskTable({
                 </div>
                 <div>
                   <div className="text-[10px] text-[var(--muted)]">Alloc / Cap</div>
-                  <div className="font-medium text-[var(--fg)]">{formatUsd(venue.realAssets)}</div>
+                  <div className="font-medium text-[var(--fg)]">
+                    {formatVaultAmount(venue.realAssets, {
+                      unitPrefix: activeVault.unitPrefix,
+                      assetSymbol: activeVault.assetSymbol,
+                    })}
+                  </div>
                   <div className="text-[10px] text-[var(--muted)]">
                     {sharePct.toFixed(1)}% / {capPct.toFixed(0)}%{isTapered ? " dyn" : ""}
                   </div>
@@ -263,7 +271,10 @@ export function VenueRiskTable({
 
                     <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums">
                       <div className="font-medium text-[var(--fg)] whitespace-nowrap">
-                        {formatUsd(venue.realAssets)}
+                        {formatVaultAmount(venue.realAssets, {
+                          unitPrefix: activeVault.unitPrefix,
+                          assetSymbol: activeVault.assetSymbol,
+                        })}
                       </div>
                       <div className="mt-1 flex items-center gap-1.5">
                         <div className="h-1.5 w-12 overflow-hidden rounded-xs bg-[var(--surface-subtle)]">

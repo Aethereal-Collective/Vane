@@ -335,7 +335,8 @@ export function VaultsDashboard({
                 <NumberTicker
                   value={sharePrice}
                   decimals={4}
-                  prefix="$"
+                  prefix={activeVault.unitPrefix}
+                  suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
                   startOnView={false}
                 />
               )}
@@ -558,12 +559,16 @@ export function VaultsDashboard({
                               ) / totalTvlAll
                             )
                           : blendedApyBps;
+                      const totalActiveAll =
+                        allVaultSummaries.length > 0
+                          ? allVaultSummaries.reduce((acc, s) => acc + s.activeVenues, 0)
+                          : venues.filter((v) => v.status === "Active").length;
                       return (
                         <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] font-mono tabular-nums sm:grid-cols-4 sm:divide-y-0">
                           <div className="p-4">
-                            <div className="text-[11px] text-[var(--muted)]">Total TVL (All Vaults)</div>
+                            <div className="text-[11px] text-[var(--muted)]">Active Venues (All Vaults)</div>
                             <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                              {fmtUsd(totalTvlAll)}
+                              {totalActiveAll} Active
                             </div>
                           </div>
                           <div className="p-4">
@@ -665,6 +670,7 @@ export function VaultsDashboard({
               </div>
             ) : leftTab === "breakdown" ? (
               <VaultBreakdownPanel
+                activeVault={activeVault}
                 vault={vault}
                 venues={venues}
                 blendedApyBps={blendedApyBps}

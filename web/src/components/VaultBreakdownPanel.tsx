@@ -3,10 +3,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { SPRING_SWAP } from "@/lib/ease";
+import { VAULTS, type VaultRegistryEntry } from "../lib/config";
 import {
   formatApy,
-  formatCompactUsd,
-  formatUsd,
+  formatVaultAmount,
   getVenueYieldSplit,
   shortVenueName,
   type VenueRiskInput,
@@ -16,6 +16,7 @@ import { VenueRiskTable } from "./VenueRiskTable";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 
 interface VaultBreakdownPanelProps {
+  activeVault?: VaultRegistryEntry;
   vault: LiveVaultState | null;
   venues: VenueRiskInput[];
   blendedApyBps: number;
@@ -35,6 +36,7 @@ const SLICE_COLORS = [
 ];
 
 export function VaultBreakdownPanel({
+  activeVault = VAULTS.usdc,
   vault,
   venues,
   blendedApyBps,
@@ -117,7 +119,11 @@ export function VaultBreakdownPanel({
   }, [groupBy, venues, vault]);
 
   const fmtAmt = (raw: number) =>
-    compactNumbers ? formatCompactUsd(raw / 10_000_000) : formatUsd(raw);
+    formatVaultAmount(raw, {
+      unitPrefix: activeVault.unitPrefix,
+      assetSymbol: activeVault.assetSymbol,
+      compact: compactNumbers,
+    });
 
   const yieldSplitSummary = useMemo(() => {
     if (totalAssets <= 0) return { baseApyBps: 0, rewardApyBps: 0 };
@@ -321,6 +327,7 @@ export function VaultBreakdownPanel({
       </Card>
 
       <VenueRiskTable
+        activeVault={activeVault}
         vault={vault}
         venues={venues}
         explorerContractBase={explorerContractBase}

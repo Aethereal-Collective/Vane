@@ -10,7 +10,7 @@ import {
   computeWaterFillingAllocation,
   formatApy,
   formatCompactUsd,
-  formatUsd,
+  formatVaultAmount,
   shortAddr,
   shortVenueName,
   type VenueRiskInput,
@@ -334,7 +334,10 @@ export function VaultActionPanel({
             title={
               walletAddr
                 ? tab === "deposit"
-                  ? formatUsd(userAssetBal)
+                  ? formatVaultAmount(userAssetBal, {
+                      unitPrefix: activeVault.unitPrefix,
+                      assetSymbol: activeVault.assetSymbol,
+                    })
                   : `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`
                 : undefined
             }
@@ -345,9 +348,15 @@ export function VaultActionPanel({
               : hideBalances
                 ? "Balance: ••••••"
                 : tab === "deposit"
-                  ? `Balance: ${formatUsd(userAssetBal)}`
+                  ? `Balance: ${formatVaultAmount(userAssetBal, {
+                      unitPrefix: activeVault.unitPrefix,
+                      assetSymbol: activeVault.assetSymbol,
+                    })}`
                   : tab === "withdraw" && withdrawUnit === "assets"
-                    ? `Avail: ${formatUsd(userShares * sharePriceRatio)}`
+                    ? `Avail: ${formatVaultAmount(userShares * sharePriceRatio, {
+                        unitPrefix: activeVault.unitPrefix,
+                        assetSymbol: activeVault.assetSymbol,
+                      })}`
                     : `Balance: ${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`}
           </span>
         </div>
@@ -488,7 +497,13 @@ export function VaultActionPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Projected (1D / 30D)</span>
                 <span className="font-mono text-[var(--fg-body)] tabular-nums">
-                  +${(estAnnualYieldUsd / 365).toFixed(2)} / +${(estAnnualYieldUsd / 12).toFixed(2)}
+                  +{formatVaultAmount(Math.round((estAnnualYieldUsd / 365) * 10_000_000), {
+                    unitPrefix: activeVault.unitPrefix,
+                    assetSymbol: activeVault.assetSymbol,
+                  })} / +{formatVaultAmount(Math.round((estAnnualYieldUsd / 12) * 10_000_000), {
+                    unitPrefix: activeVault.unitPrefix,
+                    assetSymbol: activeVault.assetSymbol,
+                  })}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -517,7 +532,10 @@ export function VaultActionPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Instant Free Liquidity</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
-                  {formatUsd(freeLiquidityUsd * 10_000_000)}
+                  {formatVaultAmount(freeLiquidityUsd * 10_000_000, {
+                    unitPrefix: activeVault.unitPrefix,
+                    assetSymbol: activeVault.assetSymbol,
+                  })}
                 </span>
               </div>
               <div className="space-y-1">
@@ -559,7 +577,10 @@ export function VaultActionPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Vault Idle Buffer</span>
                 <span className="font-mono font-medium text-[var(--fg-body)] tabular-nums">
-                  {formatUsd(vault?.idleAssets ?? 0)}
+                  {formatVaultAmount(vault?.idleAssets ?? 0, {
+                    unitPrefix: activeVault.unitPrefix,
+                    assetSymbol: activeVault.assetSymbol,
+                  })}
                 </span>
               </div>
               {withdrawQueueSteps.steps.length > 0 && (
