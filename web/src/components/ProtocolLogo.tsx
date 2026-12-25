@@ -6,7 +6,6 @@ export const PROTOCOL_LOGOS = {
   blend: "/logos/blend.svg",
   defindex: "/logos/defindex.svg",
   spectra: "/logos/spectra.svg",
-  curve: "/logos/curve.png",
   templar: "/logos/templar.jpg",
   xoxno: "/logos/xoxno.jpg",
   aquarius: "/logos/aquarius.png",
@@ -21,7 +20,6 @@ export function getVenueLogoPath(idOrName: string): string {
   if (key.includes("blend")) return PROTOCOL_LOGOS.blend;
   if (key.includes("defindex")) return PROTOCOL_LOGOS.defindex;
   if (key.includes("spectra")) return PROTOCOL_LOGOS.spectra;
-  if (key.includes("curve")) return PROTOCOL_LOGOS.curve;
   if (key.includes("templar")) return PROTOCOL_LOGOS.templar;
   if (key.includes("xoxno")) return PROTOCOL_LOGOS.xoxno;
   if (key.includes("aquarius") || key.includes("aqua")) return PROTOCOL_LOGOS.aquarius;

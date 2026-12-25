@@ -433,9 +433,10 @@ export async function fetchAllVaultSummaries(
 }
 
 export async function fetchUserBalances(
-  userAddress: string
+  userAddress: string,
+  vaultIdOverride?: VaultId
 ): Promise<{ vaultShares: number; assetBalance: number; pendingRedeem: number }> {
-  const active = getActiveVault();
+  const active = vaultIdOverride ? VAULTS[vaultIdOverride] : getActiveVault();
   if (!active.routerId || !userAddress) {
     return { vaultShares: 0, assetBalance: 0, pendingRedeem: 0 };
   }
@@ -843,8 +844,11 @@ export interface UserPositionData {
   unrealizedPnlAssets: number;
 }
 
-export async function fetchUserPosition(walletAddr: string): Promise<UserPositionData | null> {
-  const active = getActiveVault();
+export async function fetchUserPosition(
+  walletAddr: string,
+  vaultIdOverride?: VaultId
+): Promise<UserPositionData | null> {
+  const active = vaultIdOverride ? VAULTS[vaultIdOverride] : getActiveVault();
   if (!walletAddr || !active.routerId) return null;
   try {
     const raw = await simulateRead<Record<string, unknown>>(
@@ -952,8 +956,12 @@ function saveStoredActivity(events: VaultActivityEvent[]) {
   }
 }
 
-export async function fetchVaultActivity(network: NetworkMode): Promise<VaultActivityEvent[]> {
-  if (network !== "testnet" || !getActiveVault().routerId) {
+export async function fetchVaultActivity(
+  network: NetworkMode,
+  vaultIdOverride?: VaultId
+): Promise<VaultActivityEvent[]> {
+  const activeVault = vaultIdOverride ? VAULTS[vaultIdOverride] : getActiveVault();
+  if (network !== "testnet" || !activeVault.routerId) {
     return [];
   }
   const rpcUrl = NETWORK_CONFIG[network].rpcUrl;
@@ -992,7 +1000,7 @@ export async function fetchVaultActivity(network: NetworkMode): Promise<VaultAct
             method: "getEvents",
             params: {
               startLedger,
-              filters: [{ type: "contract", contractIds: [getActiveVault().routerId] }],
+              filters: [{ type: "contract", contractIds: [activeVault.routerId] }],
               pagination: { limit: 60 },
             },
           }),
@@ -1948,7 +1956,7 @@ export async function runLiveOnChainAttackLab(
       const passed = !r.ok;
       return {
         id: "max-rate-ceiling",
-        title: "Morpho V2 maxRate > 200% APR Ceiling",
+        title: "Max Rate > 200% APR Ceiling",
         target: "vUSDC Router",
         contractId: usdcRouter,
         expectedGuard: "Reject unauthorized / out-of-bounds rate",

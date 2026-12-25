@@ -5,7 +5,7 @@ import {
   rankSmartRoutes,
 } from "../smartRouter";
 
-describe("Smart Route Aggregator (Jumper / LI.FI style)", () => {
+describe("Vane Smart Route Aggregator", () => {
   it("resolves 2-hop topology for all 6 cross-asset vault pairs and rejects same-asset", () => {
     expect(getRouteTopology("usdc", "usdc")).toBeNull();
     const pairs: Array<["usdc" | "xlm" | "eur", "usdc" | "xlm" | "eur", "usdc" | "xlm" | "eur"]> = [
@@ -26,7 +26,7 @@ describe("Smart Route Aggregator (Jumper / LI.FI style)", () => {
     }
   });
 
-  it("classifies price impact severity across LI.FI safety thresholds", () => {
+  it("classifies price impact severity across price impact safety thresholds", () => {
     expect(classifyImpactSeverity(30)).toBe("low");
     expect(classifyImpactSeverity(150)).toBe("moderate");
     expect(classifyImpactSeverity(500)).toBe("high");

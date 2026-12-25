@@ -211,6 +211,10 @@ export default function App() {
     return () => window.removeEventListener("keydown", onGlobalKeyDown);
   }, [isEmbedMode]);
   const activeAddrRef = useRef<string>("");
+  const activeVaultIdRef = useRef<VaultId>(vaultId);
+  activeVaultIdRef.current = vaultId;
+  const snapshotReqIdRef = useRef<number>(0);
+  const activityReqIdRef = useRef<number>(0);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -295,14 +299,19 @@ export default function App() {
   }, [theme, isEmbedMode]);
 
   const loadActivity = useCallback(async () => {
+    const reqId = ++activityReqIdRef.current;
+    const targetVaultId = vaultId;
     setActivityLoading(true);
     try {
-      const evs = await fetchVaultActivity(network);
+      const evs = await fetchVaultActivity(network, targetVaultId);
+      if (reqId !== activityReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
       setActivityEvents(evs);
     } finally {
-      setActivityLoading(false);
+      if (reqId === activityReqIdRef.current && activeVaultIdRef.current === targetVaultId) {
+        setActivityLoading(false);
+      }
     }
-  }, [network]);
+  }, [network, vaultId]);
 
   useEffect(() => {
     setErrorMsg("");
@@ -311,6 +320,8 @@ export default function App() {
 
   const loadSnapshot = useCallback(
     async (silent = false) => {
+      const reqId = ++snapshotReqIdRef.current;
+      const targetVaultId = vaultId;
       if (!silent) {
         setLoading(true);
         setErrorMsg("");
@@ -322,26 +333,29 @@ export default function App() {
         return;
       }
       try {
-        setActiveVaultId(vaultId);
-        const snap = await fetchVaultSnapshot(network, vaultId);
+        setActiveVaultId(targetVaultId);
+        const snap = await fetchVaultSnapshot(network, targetVaultId);
+        if (reqId !== snapshotReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
         setVault(snap.vault);
         setVenues(snap.venues);
         if (walletAddr) {
           const [bals, pos] = await Promise.all([
-            fetchUserBalances(walletAddr),
-            fetchUserPosition(walletAddr),
+            fetchUserBalances(walletAddr, targetVaultId),
+            fetchUserPosition(walletAddr, targetVaultId),
           ]);
+          if (reqId !== snapshotReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
           setUserShares(bals.vaultShares);
           setUserAssetBal(bals.assetBalance);
           setUserPendingRedeem(bals.pendingRedeem);
           setUserCostBasisUsd(pos ? pos.costBasisAssets / 10_000_000 : null);
         }
       } catch (e) {
+        if (reqId !== snapshotReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
         if (!silent) {
           setErrorMsg(e instanceof Error ? e.message : "Failed to read Stellar RPC");
         }
       } finally {
-        if (!silent) {
+        if (reqId === snapshotReqIdRef.current && activeVaultIdRef.current === targetVaultId && !silent) {
           setLoading(false);
         }
       }
@@ -356,13 +370,16 @@ export default function App() {
       void fetchAllVaultSummaries(network).then((items) => {
         if (!active || items.length === 0) return;
         setAllVaultSummaries(items);
-        const warmed = readCachedSnapshot(vaultId);
+        const warmed = readCachedSnapshot(activeVaultIdRef.current);
         if (warmed) {
           setVault((prev) => prev ?? warmed.vault);
           setVenues((prev) => (prev.length > 0 ? prev : warmed.venues));
           setLoading(false);
         }
       });
+      void Promise.allSettled(
+        VAULT_LIST.map((v) => fetchVaultSnapshot(network, v.id))
+      );
       void fetchLivePoolTvl().then((tvlMap) => {
         if (active && tvlMap) setLivePoolTvlMap(tvlMap);
       });
@@ -1492,8 +1509,15 @@ export default function App() {
                               key={v.id}
                               type="button"
                               onClick={() => {
+                                activeVaultIdRef.current = v.id;
                                 setActiveVaultId(v.id);
                                 setVaultId(v.id);
+                                const cached = readCachedSnapshot(v.id);
+                                if (cached) {
+                                  setVault(cached.vault);
+                                  setVenues(cached.venues);
+                                  setLoading(false);
+                                }
                               }}
                               className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-xs transition-colors ${
                                 isSelected

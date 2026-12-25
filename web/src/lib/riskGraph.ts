@@ -122,7 +122,7 @@ const VENUE_TOPOLOGY: Record<string, VenueTopology> = {
     assetDetail: "Native Stellar liquidity",
     protocolEntity: "Aquarius AMM",
     protocolDetail: "Live Soroban CPI stableswap",
-    collateralEntity: "Stableswap Curve LP",
+    collateralEntity: "Aquarius Stableswap LP",
     oracleEntity: "Pool Invariant",
     oracleDetail: "Stableswap invariant pricing",
     exitEntity: "Instant Single-Coin Exit",

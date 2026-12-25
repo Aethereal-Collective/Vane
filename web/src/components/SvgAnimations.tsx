@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { VAULTS, type VaultRegistryEntry } from "../lib/config";
 import { shortVenueName, type VenueRiskInput } from "../lib/risk";
 import { PROTOCOL_LOGOS, ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
@@ -50,6 +50,13 @@ export function HeroCircuitSvg({
   const [hoveredTier, setHoveredTier] = useState<1 | 2 | 3 | null>(null);
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   const [hoveredVenueId, setHoveredVenueId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedTier(null);
+    setHoveredTier(null);
+    setSelectedVenueId(null);
+    setHoveredVenueId(null);
+  }, [activeVault.id]);
 
   const dropId = `${uid}-drop`;
   const bevelId = `${uid}-bevel`;
@@ -118,16 +125,17 @@ export function HeroCircuitSvg({
   );
   const isolatedCount = venues.length - activeCount;
 
-  // Dynamic SVG dimensions based on live mode
+  // Locked SVG height across all vaults & skeleton so switching vaults causes 0px layout shift
+  const FIXED_SVG_HEIGHT = 310;
   const rowCount = isDirectMode
     ? sortedVenues.length
     : nonEmptyTiers.length > 0
       ? nonEmptyTiers.length
       : 3;
   const rowStep = isDirectMode ? 52 : 76;
-  const padY = isDirectMode ? 24 : 36;
-  const svgHeight = Math.max(250, padY * 2 + rowCount * rowStep);
-  const centerY = Math.round(svgHeight / 2);
+  const startY = Math.max(14, Math.round((FIXED_SVG_HEIGHT - rowCount * rowStep) / 2));
+  const svgHeight = FIXED_SVG_HEIGHT;
+  const centerY = Math.round(FIXED_SVG_HEIGHT / 2);
 
   const ingressStartX = 106;
   const routerCenterX = 242;
@@ -138,13 +146,13 @@ export function HeroCircuitSvg({
 
   // Sleek pulsing shimmer state while initial snapshot hydrates
   if (venues.length === 0) {
-    const skelYs = [58, 130, 202];
+    const skelYs = [80, 155, 230];
     return (
       <div
         style={{ contain: "layout paint" }}
         className="w-full overflow-hidden rounded-2xl border border-[#2B2925] bg-[#11100E]"
       >
-        <svg viewBox="0 0 680 260" className="h-auto w-full select-none" fill="none" aria-hidden="true">
+        <svg viewBox="0 0 680 310" className="h-auto w-full select-none" fill="none" aria-hidden="true">
           <defs>
             <linearGradient id={discId} x1="0%" y1="0%" x2="0%" y2="100%">
               <stop offset="0%" stopColor="#22201D" />
@@ -154,11 +162,11 @@ export function HeroCircuitSvg({
               <circle cx="0" cy="0" r="22" />
             </clipPath>
           </defs>
-          <path d="M 106 130 L 196 130" stroke="#2B2925" strokeWidth="2.5" strokeDasharray="4 4" />
+          <path d="M 106 155 L 196 155" stroke="#2B2925" strokeWidth="2.5" strokeDasharray="4 4" />
           {skelYs.map((y) => (
             <g key={y}>
               <path
-                d={buildBranchCurvePath(288, 130, 412, y)}
+                d={buildBranchCurvePath(288, 155, 412, y)}
                 stroke="#2B2925"
                 strokeWidth="2"
                 strokeDasharray="4 4"
@@ -177,7 +185,7 @@ export function HeroCircuitSvg({
               <rect x="598" y={y - 6} width="46" height="12" rx="4" fill="#262908" className="animate-pulse" />
             </g>
           ))}
-          <g transform="translate(70, 130)">
+          <g transform="translate(70, 155)">
             <circle r="32" fill={`url(#${discId})`} stroke="#2B2925" strokeWidth="1.5" />
             <image
               href={PROTOCOL_LOGOS[activeVault.logoKey]}
@@ -200,7 +208,7 @@ export function HeroCircuitSvg({
               {activeVault.assetSymbol}
             </text>
           </g>
-          <g transform="translate(242, 130)">
+          <g transform="translate(242, 155)">
             <circle r="34" fill={`url(#${discId})`} stroke="#2B2925" strokeWidth="1.5" />
             <g transform="translate(-16, -16) scale(0.125)">
               <path d="M36 42L90 42L132 199L102 222Z" fill="#F4F2F0" />
@@ -208,7 +216,7 @@ export function HeroCircuitSvg({
             </g>
           </g>
         </svg>
-        <div className="flex items-center justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3 font-mono text-[11px] text-[#8F8A83]">
+        <div className="flex min-h-[84px] items-center justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3 font-mono text-[11px] text-[#8F8A83]">
           <span>{activeVault.shareSymbol} · 0 Active Venues (Idle Buffer)</span>
           <span>Stellar</span>
         </div>
@@ -347,7 +355,7 @@ export function HeroCircuitSvg({
         {/* Dynamic Branch Conduits */}
         {isDirectMode
           ? sortedVenues.map((v, idx) => {
-              const targetY = Math.round(padY + rowStep / 2 + idx * rowStep);
+              const targetY = Math.round(startY + rowStep / 2 + idx * rowStep);
               const d = buildBranchCurvePath(branchStartX, centerY, nodeX, targetY);
               const col = getVenueAccentColor(v);
               const isActiveVenue = v.status === "Active";
@@ -408,7 +416,7 @@ export function HeroCircuitSvg({
               );
             })
           : nonEmptyTiers.map((rail, idx) => {
-              const targetY = Math.round(padY + rowStep / 2 + idx * rowStep);
+              const targetY = Math.round(startY + rowStep / 2 + idx * rowStep);
               const d = buildBranchCurvePath(branchStartX, centerY, nodeX, targetY);
               const isFocused = activeTier === null || activeTier === rail.tier;
               const isHighlighted = activeTier === rail.tier;
@@ -546,7 +554,7 @@ export function HeroCircuitSvg({
         {/* Right-Side Dynamic Nodes */}
         {isDirectMode
           ? sortedVenues.map((v, idx) => {
-              const targetY = Math.round(padY + rowStep / 2 + idx * rowStep);
+              const targetY = Math.round(startY + rowStep / 2 + idx * rowStep);
               const col = getVenueAccentColor(v);
               const pct = (v.realAssets / denom) * 100;
               const isActiveVenue = v.status === "Active";
@@ -628,7 +636,7 @@ export function HeroCircuitSvg({
               );
             })
           : nonEmptyTiers.map((rail, idx) => {
-              const targetY = Math.round(padY + rowStep / 2 + idx * rowStep);
+              const targetY = Math.round(startY + rowStep / 2 + idx * rowStep);
               const isFocused = activeTier === null || activeTier === rail.tier;
               const isHighlighted = activeTier === rail.tier;
               return (
@@ -703,7 +711,7 @@ export function HeroCircuitSvg({
       </svg>
 
       {/* Dynamic Protocol Roster Strip */}
-      <div className="border-t border-[#26231F] bg-[#141210] px-4 py-3">
+      <div className="min-h-[84px] flex flex-col justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3">
         {isDirectMode ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">

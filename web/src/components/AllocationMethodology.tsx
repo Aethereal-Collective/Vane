@@ -244,7 +244,7 @@ export function AllocationMethodology({
               ))}
         </div>
 
-        <ScrollArea className="w-full">
+        <ScrollArea className="w-full min-h-[260px]">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">

@@ -28,9 +28,9 @@ const SAMPLE_VENUES: VenueRiskInput[] = [
     hasClawbackFlag: false,
   },
   {
-    id: "C_CURVE",
-    name: "Curve Stable Pool",
-    protocolTag: "curve",
+    id: "C_AQUARIUS",
+    name: "Aquarius Stable Pool",
+    protocolTag: "aquarius",
     status: "Active",
     apyBps: 640,
     utilizationBps: 4800,
