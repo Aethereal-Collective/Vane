@@ -78,6 +78,16 @@ export function RiskGraphPanel({
       usdcInPeg: boolean;
       eurcInRange: boolean;
     } | null;
+    issuerFlags?: Array<{
+      assetSymbol: "USDC" | "XLM" | "EURC";
+      issuer: string | null;
+      isNative: boolean;
+      authRequired: boolean;
+      authRevocable: boolean;
+      authImmutable: boolean;
+      authClawbackEnabled: boolean;
+      clawbackSafe: boolean;
+    }>;
     ttlHealth?: {
       minRemainingLedgers: number;
       minRemainingDays: number;
@@ -642,7 +652,7 @@ export function RiskGraphPanel({
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
                   <div className="text-[var(--muted)]">Reflector SEP-40 Oracle</div>
                   <div
@@ -663,6 +673,37 @@ export function RiskGraphPanel({
                       {alertReport.oracleFeeds.xlmUsd !== null ? `XLM $${alertReport.oracleFeeds.xlmUsd.toFixed(4)}` : ""}
                       {alertReport.oracleFeeds.xlmUsd !== null && alertReport.oracleFeeds.eurcUsd !== null ? " · " : ""}
                       {alertReport.oracleFeeds.eurcUsd !== null ? `EURC $${alertReport.oracleFeeds.eurcUsd.toFixed(4)}` : ""}
+                    </div>
+                  )}
+                </div>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
+                  <div className="text-[var(--muted)]">Stellar Issuer Flags (Clawback)</div>
+                  {alertReport.issuerFlags && alertReport.issuerFlags.length > 0 ? (() => {
+                    const clawbackCount = alertReport.issuerFlags.filter((f) => f.authClawbackEnabled).length;
+                    return (
+                      <>
+                        <div
+                          className={`mt-1 font-mono font-semibold ${
+                            clawbackCount > 0 ? "text-[var(--danger)]" : "text-[var(--positive)]"
+                          }`}
+                        >
+                          {clawbackCount}/{alertReport.issuerFlags.length} Clawback Enabled ({clawbackCount === 0 ? "Safe" : "Risk"})
+                        </div>
+                        <div className="mt-1 font-mono text-[11px] text-[var(--muted)]">
+                          {alertReport.issuerFlags
+                            .map((f) => {
+                              if (f.isNative) return `${f.assetSymbol} Native`;
+                              if (f.authClawbackEnabled) return `${f.assetSymbol} Clawback`;
+                              if (f.authRevocable) return `${f.assetSymbol} Revocable`;
+                              return `${f.assetSymbol} Clear`;
+                            })
+                            .join(" · ")}
+                        </div>
+                      </>
+                    );
+                  })() : (
+                    <div className="mt-1 font-mono font-semibold text-[var(--fg)]">
+                      Checking Horizon
                     </div>
                   )}
                 </div>

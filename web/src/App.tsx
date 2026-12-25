@@ -60,6 +60,7 @@ import {
   executeFulfillRedeem,
   executeHarvest,
   executeRequestRedeem,
+  executeSdexSwapAndDeposit,
   executeTransferShares,
   executeWithdrawAssets,
   executeWithdrawMin,
@@ -550,12 +551,31 @@ export default function App() {
     const toastId = pushToast({
       status: "syncing",
       title: `Routing ${amtLabel} ${payVault.assetSymbol} -> ${activeVault.shareSymbol}`,
-      detail: `Approve atomic ${params.route.label} + Vault Zap in Freighter...`,
+      detail:
+        params.route.kind === "sdex"
+          ? `Step 1/2: Approve Stellar SDEX swap in your wallet...`
+          : `Approve atomic ${params.route.label} + Vault Zap in your wallet...`,
     });
     try {
       const midAssetId = VAULTS[topology.midVaultId].assetId;
       let hash: string;
-      if (params.route.kind === "multi_hop") {
+      if (params.route.kind === "sdex") {
+        hash = await executeSdexSwapAndDeposit({
+          userAddress: walletAddr,
+          fromVaultId: params.payVaultId,
+          toVaultId: activeVault.id,
+          amountStroops: params.amountStroops,
+          minSwappedOut: params.minSwappedOut,
+          pathAssets: params.route.sdexPathAssets ?? [],
+          onProgress: (stepMsg) => {
+            updateToast(toastId, {
+              status: "syncing",
+              title: `Routing ${amtLabel} ${payVault.assetSymbol} -> ${activeVault.shareSymbol}`,
+              detail: stepMsg,
+            });
+          },
+        });
+      } else if (params.route.kind === "multi_hop") {
         hash = await executeZapDepositMultiHop(
           walletAddr,
           payVault.assetId,

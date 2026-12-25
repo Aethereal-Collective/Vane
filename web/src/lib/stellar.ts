@@ -1,6 +1,8 @@
 import {
   Address,
+  Asset,
   Contract,
+  Operation,
   StrKey,
   TransactionBuilder,
   nativeToScVal,
@@ -30,6 +32,7 @@ import {
   getRouteTopology,
   rankSmartRoutes,
   type SdexBenchmarkQuote,
+  type SdexPathHop,
   type SmartRouteBundle,
 } from "./smartRouter";
 import { signTransactionXdr } from "./wallet";
@@ -633,7 +636,7 @@ async function fetchSdexBenchmark(
       _embedded?: {
         records?: Array<{
           destination_amount?: string;
-          path?: Array<{ asset_type: string; asset_code?: string }>;
+          path?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>;
         }>;
       };
     };
@@ -650,12 +653,17 @@ async function fetchSdexBenchmark(
     }
     const stroops = Math.round(bestAmt * 10_000_000);
     if (!Number.isFinite(stroops) || stroops <= 0) return null;
+    const pathAssets: SdexPathHop[] = (bestRec.path ?? []).map((p) => ({
+      assetType: p.asset_type,
+      ...(p.asset_code ? { assetCode: p.asset_code } : {}),
+      ...(p.asset_issuer ? { assetIssuer: p.asset_issuer } : {}),
+    }));
     const pathLabels = [
       VAULTS[fromVaultId].assetSymbol,
       ...(bestRec.path ?? []).map((p) => (p.asset_type === "native" ? "XLM" : p.asset_code || "Asset")),
       VAULTS[toVaultId].assetSymbol,
     ];
-    return { amountOutStroops: stroops, pathLabels };
+    return { amountOutStroops: stroops, pathLabels, pathAssets };
   } catch {
     return null;
   } finally {
@@ -717,6 +725,80 @@ export async function fetchSmartZapRoutes(
   } catch {
     return null;
   }
+}
+
+function buildClassicAsset(vaultId: VaultId): Asset {
+  const cfg = CLASSIC_ASSETS_TESTNET[vaultId];
+  if (cfg.type === "native" || !cfg.code || !cfg.issuer) return Asset.native();
+  return new Asset(cfg.code, cfg.issuer);
+}
+
+function buildPathHopAsset(hop: SdexPathHop): Asset {
+  if (hop.assetType === "native" || !hop.assetCode || !hop.assetIssuer) return Asset.native();
+  return new Asset(hop.assetCode, hop.assetIssuer);
+}
+
+export async function executeSdexSwapAndDeposit(params: {
+  userAddress: string;
+  fromVaultId: VaultId;
+  toVaultId: VaultId;
+  amountStroops: number;
+  minSwappedOut: number;
+  pathAssets: SdexPathHop[];
+  onProgress?: (stepMsg: string) => void;
+}): Promise<string> {
+  const { userAddress, fromVaultId, toVaultId, amountStroops, minSwappedOut, pathAssets, onProgress } = params;
+  const horizonUrl = NETWORK_CONFIG.testnet.horizonUrl;
+  const passphrase = NETWORK_CONFIG.testnet.networkPassphrase;
+  const toVault = VAULTS[toVaultId];
+
+  const beforeBal = await fetchSacBalance(userAddress, toVault.assetId).catch(() => 0);
+  onProgress?.("Step 1/2: Approve Stellar SDEX swap in your wallet...");
+
+  const acctRes = await fetch(`${horizonUrl}/accounts/${encodeURIComponent(userAddress)}`);
+  if (!acctRes.ok) {
+    throw new Error(`Horizon account lookup failed (${acctRes.status}). Fund account on Testnet first.`);
+  }
+  const acctJson = (await acctRes.json()) as { sequence: string };
+  const sourceAccount = new Account(userAddress, acctJson.sequence);
+
+  const tx = new TransactionBuilder(sourceAccount, {
+    fee: "100000",
+    networkPassphrase: passphrase,
+  })
+    .addOperation(
+      Operation.pathPaymentStrictSend({
+        sendAsset: buildClassicAsset(fromVaultId),
+        sendAmount: (amountStroops / 10_000_000).toFixed(7),
+        destination: userAddress,
+        destAsset: buildClassicAsset(toVaultId),
+        destMin: (Math.max(1, Math.floor(minSwappedOut)) / 10_000_000).toFixed(7),
+        path: pathAssets.map(buildPathHopAsset),
+      })
+    )
+    .setTimeout(60)
+    .build();
+
+  const signedSwapXdr = await signTransactionXdr(tx.toXDR(), userAddress, passphrase);
+  const submitRes = await fetch(`${horizonUrl}/transactions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `tx=${encodeURIComponent(signedSwapXdr)}`,
+  });
+  if (!submitRes.ok) {
+    const errText = await submitRes.text().catch(() => "");
+    throw new Error(`SDEX swap failed (${submitRes.status}): ${errText.slice(0, 180)}`);
+  }
+
+  const afterBal = await fetchSacBalance(userAddress, toVault.assetId).catch(() => 0);
+  const swappedDelta = afterBal > beforeBal ? afterBal - beforeBal : 0;
+  const depositStroops = swappedDelta > 0 ? swappedDelta : Math.max(1, Math.floor(minSwappedOut));
+
+  onProgress?.("Step 2/2: Approve vault deposit in your wallet...");
+  return submitContractCall(userAddress, toVault.routerId, "deposit", [
+    new Address(userAddress).toScVal(),
+    nativeToScVal(BigInt(depositStroops), { type: "i128" }),
+  ]);
 }
 
 export async function executeZapDeposit(

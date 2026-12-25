@@ -930,6 +930,17 @@ export interface OracleFeedsStatus {
   eurcInRange: boolean;
 }
 
+export interface IssuerAssetFlags {
+  assetSymbol: "USDC" | "XLM" | "EURC";
+  issuer: string | null;
+  isNative: boolean;
+  authRequired: boolean;
+  authRevocable: boolean;
+  authImmutable: boolean;
+  authClawbackEnabled: boolean;
+  clawbackSafe: boolean;
+}
+
 export interface TtlHealthStatus {
   minRemainingLedgers: number;
   minRemainingDays: number;
@@ -948,6 +959,7 @@ export interface LiveSafetyAlertReport {
   pendingTimelocks: Array<{ type: "upgrade" | "cap"; label: string; executableAt: number }>;
   pegGuard: PegGuardStatus | null;
   oracleFeeds?: OracleFeedsStatus | null;
+  issuerFlags?: IssuerAssetFlags[];
   ttlHealth: TtlHealthStatus | null;
   roleSeparation: {
     distinctRoleCount: number;
@@ -974,6 +986,7 @@ export function buildSafetyAlertsReport(input: {
   pendingTimelocks: Array<{ type: "upgrade" | "cap"; label: string; executableAt: number }>;
   pegGuard?: PegGuardStatus | null;
   oracleFeeds?: OracleFeedsStatus | null;
+  issuerFlags?: IssuerAssetFlags[];
   ttlHealth?: TtlHealthStatus | null;
   roles: { owner: string; curator: string; allocator: string; guardian: string };
 }): LiveSafetyAlertReport {
@@ -1000,6 +1013,15 @@ export function buildSafetyAlertsReport(input: {
       title: "EURC oracle range alert",
       detail: `EURC oracle price $${input.oracleFeeds.eurcUsd.toFixed(4)} outside expected $0.80-$1.40 band.`,
     });
+  }
+  for (const f of input.issuerFlags ?? []) {
+    if (f.authClawbackEnabled) {
+      alerts.push({
+        severity: "critical",
+        title: "Stellar issuer clawback enabled",
+        detail: `${f.assetSymbol} issuer has AUTH_CLAWBACK_ENABLED active on Stellar.`,
+      });
+    }
   }
   if (input.ttlHealth && input.ttlHealth.minRemainingLedgers < 120_960) {
     alerts.push({
@@ -1051,6 +1073,7 @@ export function buildSafetyAlertsReport(input: {
     pendingTimelocks: input.pendingTimelocks,
     pegGuard: input.pegGuard ?? null,
     oracleFeeds: input.oracleFeeds ?? null,
+    issuerFlags: input.issuerFlags ?? [],
     ttlHealth: input.ttlHealth ?? null,
     roleSeparation: {
       distinctRoleCount,
@@ -1264,6 +1287,60 @@ export async function fetchLiveSafetyAlerts(
       ttlHealth = null;
     }
 
+    let issuerFlags: IssuerAssetFlags[] = [];
+    try {
+      const horizonUrl = env.STELLAR_HORIZON_URL || DEFAULT_HORIZON_URL;
+      const issuers: Array<{ assetSymbol: "USDC" | "EURC"; issuer: string }> = [
+        { assetSymbol: "USDC", issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5" },
+        { assetSymbol: "EURC", issuer: "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO" },
+      ];
+      const fetched = await Promise.all(
+        issuers.map(async (item): Promise<IssuerAssetFlags | null> => {
+          try {
+            const res = await fetch(`${horizonUrl}/accounts/${item.issuer}`);
+            if (!res.ok) return null;
+            const acct = (await res.json()) as {
+              flags?: {
+                auth_required?: boolean;
+                auth_revocable?: boolean;
+                auth_immutable?: boolean;
+                auth_clawback_enabled?: boolean;
+              };
+            };
+            const f = acct.flags ?? {};
+            const authClawbackEnabled = Boolean(f.auth_clawback_enabled);
+            return {
+              assetSymbol: item.assetSymbol,
+              issuer: item.issuer,
+              isNative: false,
+              authRequired: Boolean(f.auth_required),
+              authRevocable: Boolean(f.auth_revocable),
+              authImmutable: Boolean(f.auth_immutable),
+              authClawbackEnabled,
+              clawbackSafe: !authClawbackEnabled,
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+      issuerFlags = [
+        {
+          assetSymbol: "XLM",
+          issuer: null,
+          isNative: true,
+          authRequired: false,
+          authRevocable: false,
+          authImmutable: true,
+          authClawbackEnabled: false,
+          clawbackSafe: true,
+        },
+        ...fetched.filter((x): x is IssuerAssetFlags => x !== null),
+      ];
+    } catch {
+      issuerFlags = [];
+    }
+
     const report = buildSafetyAlertsReport({
       routerId,
       latestLedger: latest.sequence,
@@ -1273,6 +1350,7 @@ export async function fetchLiveSafetyAlerts(
       pendingTimelocks,
       pegGuard,
       oracleFeeds,
+      issuerFlags,
       ttlHealth,
       roles: {
         owner: String(rawRoles.owner || ""),

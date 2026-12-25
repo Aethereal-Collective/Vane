@@ -687,7 +687,9 @@ export function VaultActionPanel({
                                         ? "bg-[var(--accent)] text-[var(--btn-ink)]"
                                         : tag === "Lowest Impact"
                                           ? "bg-[var(--positive-soft)] text-[var(--positive)]"
-                                          : "bg-[var(--surface-subtle)] text-[var(--muted)]"
+                                          : tag === "Native SDEX"
+                                            ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                                            : "bg-[var(--surface-subtle)] text-[var(--muted)]"
                                     }`}
                                   >
                                     {tag}
@@ -714,19 +716,16 @@ export function VaultActionPanel({
                           </button>
                         );
                       })}
-                      {routeBundle.sdexBenchmark && (
-                        <div className="flex items-center justify-between border-t border-[var(--border)] pt-1.5 px-1 font-mono text-[10px] text-[var(--muted)] tabular-nums">
-                          <span>Orderbook ({routeBundle.sdexBenchmark.pathLabels.join(" -> ")})</span>
-                          <span>
-                            {formatVaultAmount(routeBundle.sdexBenchmark.amountOutStroops, {
-                              unitPrefix: activeVault.unitPrefix,
-                              assetSymbol: activeVault.assetSymbol,
-                              preserveNative: true,
-                            })}{" "}
-                            (Ref)
-                          </span>
-                        </div>
-                      )}
+                    </div>
+                  )}
+                  {activeRoute && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
+                      <span>Execution</span>
+                      <span className="font-mono">
+                        {activeRoute.kind === "sdex"
+                          ? "2-TX: SDEX swap + vault deposit"
+                          : "1-TX atomic"}
+                      </span>
                     </div>
                   )}
 

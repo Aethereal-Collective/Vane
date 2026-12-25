@@ -59,7 +59,7 @@ describe("Vane Smart Route Aggregator", () => {
     );
 
     expect(bundle).not.toBeNull();
-    expect(bundle!.routes).toHaveLength(3);
+    expect(bundle!.routes).toHaveLength(4);
     expect(bundle!.bestRoute.kind).toBe("multi_hop");
     expect(bundle!.bestRoute.isBestReturn).toBe(true);
     expect(bundle!.bestRoute.tags).toContain("Best Return");
@@ -73,5 +73,44 @@ describe("Vane Smart Route Aggregator", () => {
     expect(bundle!.bestRoute.minSwappedOut).toBe(Math.floor(272_399 * 0.995));
     expect(bundle!.bestRoute.minSharesOut).toBe(Math.floor(352_110 * 0.995));
     expect(bundle!.sdexBenchmark?.amountOutStroops).toBe(100);
+  });
+
+  it("promotes Native SDEX Orderbook to #1 Best Return when Horizon orderbook beats AMM pools", () => {
+    const topo = getRouteTopology("usdc", "xlm")!;
+    const bundle = rankSmartRoutes(
+      {
+        bestKind: 1,
+        bestDirectBps: 0,
+        bestAmountOut: 760_000_000,
+        bestEstimatedShares: 680_000_000,
+        bestPriceImpactBps: 180,
+        directAmountOut: 220_000_000,
+        directEstimatedShares: 200_000_000,
+        directPriceImpactBps: 350,
+        multiHopAmountOut: 760_000_000,
+        multiHopEstimatedShares: 680_000_000,
+        multiHopPriceImpactBps: 180,
+        splitAmountOut: 670_000_000,
+        splitEstimatedShares: 600_000_000,
+        splitDirectBps: 2_000,
+        splitPriceImpactBps: 160,
+      },
+      topo,
+      50,
+      {
+        amountOutStroops: 845_000_000,
+        pathLabels: ["USDC", "XLM"],
+        pathAssets: [{ assetType: "native" }],
+      }
+    );
+
+    expect(bundle).not.toBeNull();
+    expect(bundle!.bestRoute.kind).toBe("sdex");
+    expect(bundle!.bestRoute.label).toBe("Stellar SDEX Orderbook");
+    expect(bundle!.bestRoute.tags).toContain("Best Return");
+    expect(bundle!.bestRoute.tags).toContain("Native SDEX");
+    expect(bundle!.bestRoute.tags).toContain("2-TX");
+    expect(bundle!.bestRoute.sdexPathAssets).toEqual([{ assetType: "native" }]);
+    expect(bundle!.bestRoute.minSwappedOut).toBe(Math.floor(845_000_000 * 0.995));
   });
 });

@@ -303,5 +303,83 @@ describe("Vane Live x402 & Horizon Verification Handlers", () => {
     });
     expect(ttlReport.alerts[0].severity).toBe("critical");
     expect(ttlReport.alerts[0].title).toContain("TTL");
+
+    const clawbackRiskReport = buildSafetyAlertsReport({
+      routerId: "CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R",
+      latestLedger: 6371000,
+      paused: false,
+      lastRebalanceTs: 1797880000,
+      isolatedVenues: [],
+      pendingTimelocks: [],
+      issuerFlags: [
+        {
+          assetSymbol: "XLM",
+          issuer: null,
+          isNative: true,
+          authRequired: false,
+          authRevocable: false,
+          authImmutable: true,
+          authClawbackEnabled: false,
+          clawbackSafe: true,
+        },
+        {
+          assetSymbol: "USDC",
+          issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          isNative: false,
+          authRequired: false,
+          authRevocable: true,
+          authImmutable: false,
+          authClawbackEnabled: true,
+          clawbackSafe: false,
+        },
+      ],
+      roles: {
+        owner: "G1",
+        curator: "G2",
+        allocator: "G3",
+        guardian: "G4",
+      },
+    });
+    expect(clawbackRiskReport.alerts[0].severity).toBe("critical");
+    expect(clawbackRiskReport.alerts[0].title).toContain("clawback");
+
+    const clawbackSafeReport = buildSafetyAlertsReport({
+      routerId: "CDRPZKBMZJLTUBT7HAPZPFET5BPCZCDBDUWWSUGHMAFESJOFIWGPGI5R",
+      latestLedger: 6371000,
+      paused: false,
+      lastRebalanceTs: 1797880000,
+      isolatedVenues: [],
+      pendingTimelocks: [],
+      issuerFlags: [
+        {
+          assetSymbol: "XLM",
+          issuer: null,
+          isNative: true,
+          authRequired: false,
+          authRevocable: false,
+          authImmutable: true,
+          authClawbackEnabled: false,
+          clawbackSafe: true,
+        },
+        {
+          assetSymbol: "USDC",
+          issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          isNative: false,
+          authRequired: false,
+          authRevocable: true,
+          authImmutable: false,
+          authClawbackEnabled: false,
+          clawbackSafe: true,
+        },
+      ],
+      roles: {
+        owner: "G1",
+        curator: "G2",
+        allocator: "G3",
+        guardian: "G4",
+      },
+    });
+    expect(clawbackSafeReport.alerts[0].severity).toBe("info");
+    expect(clawbackSafeReport.issuerFlags).toHaveLength(2);
   });
 });

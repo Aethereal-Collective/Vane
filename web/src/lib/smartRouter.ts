@@ -1,7 +1,13 @@
 import { SOROSWAP_ZAP_PAIRS, VAULTS, type VaultId } from "./config";
 
-export type ZapRouteKind = "direct" | "multi_hop" | "split";
+export type ZapRouteKind = "direct" | "multi_hop" | "split" | "sdex";
 export type ImpactSeverity = "low" | "moderate" | "high" | "critical";
+
+export interface SdexPathHop {
+  assetType: string;
+  assetCode?: string;
+  assetIssuer?: string;
+}
 
 export interface RouteTopology {
   fromVaultId: VaultId;
@@ -33,6 +39,9 @@ export interface OnChainBestRouteComparison {
 export interface SdexBenchmarkQuote {
   amountOutStroops: number;
   pathLabels: string[];
+  pathAssets?: SdexPathHop[];
+  estimatedShares?: number;
+  priceImpactBps?: number;
 }
 
 export interface SmartRouteCandidate {
@@ -49,9 +58,10 @@ export interface SmartRouteCandidate {
   impactSeverity: ImpactSeverity;
   minSwappedOut: number;
   minSharesOut: number;
-  tags: Array<"Best Return" | "Lowest Impact" | "1-Hop" | "2-Hop" | "Split">;
+  tags: Array<"Best Return" | "Lowest Impact" | "1-Hop" | "2-Hop" | "Split" | "Native SDEX" | "2-TX">;
   isBestReturn: boolean;
   isLowestImpact: boolean;
+  sdexPathAssets?: SdexPathHop[];
 }
 
 export interface SmartRouteBundle {
@@ -163,6 +173,46 @@ export function rankSmartRoutes(
       tags: ["Split"],
       isBestReturn: false,
       isLowestImpact: false,
+    });
+  }
+
+  if (sdexBenchmark && sdexBenchmark.amountOutStroops > 0) {
+    const sdexShares =
+      sdexBenchmark.estimatedShares && sdexBenchmark.estimatedShares > 0
+        ? sdexBenchmark.estimatedShares
+        : cmp.bestAmountOut > 0 && cmp.bestEstimatedShares > 0
+          ? Math.floor((sdexBenchmark.amountOutStroops * cmp.bestEstimatedShares) / cmp.bestAmountOut)
+          : sdexBenchmark.amountOutStroops;
+    const sdexImpactBps =
+      sdexBenchmark.priceImpactBps != null
+        ? sdexBenchmark.priceImpactBps
+        : cmp.bestAmountOut > 0
+          ? sdexBenchmark.amountOutStroops >= cmp.bestAmountOut
+            ? Math.max(10, Math.min(cmp.bestPriceImpactBps, 50))
+            : Math.min(
+                9999,
+                Math.round(((cmp.bestAmountOut - sdexBenchmark.amountOutStroops) / cmp.bestAmountOut) * 10_000) +
+                  cmp.bestPriceImpactBps
+              )
+          : 50;
+    candidates.push({
+      id: "sdex",
+      kind: "sdex",
+      label: "Stellar SDEX Orderbook",
+      pathLabel: sdexBenchmark.pathLabels.join(" -> "),
+      hops: Math.max(1, sdexBenchmark.pathLabels.length - 1),
+      directBps: 0,
+      amountOut: sdexBenchmark.amountOutStroops,
+      estimatedShares: sdexShares,
+      priceImpactBps: sdexImpactBps,
+      priceImpactPct: sdexImpactBps / 100,
+      impactSeverity: classifyImpactSeverity(sdexImpactBps),
+      minSwappedOut: Math.max(1, Math.floor(sdexBenchmark.amountOutStroops * slipFactor)),
+      minSharesOut: Math.max(1, Math.floor(sdexShares * slipFactor)),
+      tags: ["Native SDEX", "2-TX"],
+      isBestReturn: false,
+      isLowestImpact: false,
+      sdexPathAssets: sdexBenchmark.pathAssets ?? [],
     });
   }
 
