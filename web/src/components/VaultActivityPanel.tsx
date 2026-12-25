@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Download } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { Skeleton } from "skullet/react";
 import { RefreshButton } from "@/components/motion/refresh-button";
 import { SPRING_SWAP } from "@/lib/ease";
 import { shortAddr } from "../lib/risk";
@@ -181,13 +182,32 @@ export function VaultActivityPanel({
 
       <CardContent className="p-0">
         {filteredEvents.length === 0 ? (
-          <div className="px-5 py-10 text-center text-xs text-[var(--muted)]">
-            {loading
-              ? "Querying Stellar Soroban RPC events..."
-              : walletAddr && scope === "mine"
+          loading ? (
+            <Skeleton loading={true} label="Loading vault activity">
+              <div className="divide-y divide-[var(--border)]">
+                {["Deposit", "Rebalance", "Harvest", "Withdraw"].map((sampleType, idx) => (
+                  <div key={idx} className="flex items-center justify-between gap-3 px-5 py-3.5 text-xs">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="font-mono text-[11px]">{sampleType}</Badge>
+                        <span className="font-medium">100.00 XLM settled on Stellar</span>
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--muted)]">
+                        Ledger #1,234,567 · Dec 25, 02:30 PM
+                      </div>
+                    </div>
+                    <span className="font-mono text-[11px] text-[var(--muted)]">GAUQM7...OROVEJ</span>
+                  </div>
+                ))}
+              </div>
+            </Skeleton>
+          ) : (
+            <div className="px-5 py-10 text-center text-xs text-[var(--muted)]">
+              {walletAddr && scope === "mine"
                 ? `No events found for ${shortAddr(walletAddr)} in the current ledger window.`
                 : "No matching contract events found in the current ledger window."}
-          </div>
+            </div>
+          )
         ) : (
           <div className="divide-y divide-[var(--border)]">
             <AnimatePresence mode="popLayout" initial={false}>

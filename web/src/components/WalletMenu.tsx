@@ -6,6 +6,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { Skeleton } from "skullet/react";
 import { CopyButton } from "@/components/motion/copy-button";
 import { VAULTS, type NetworkMode, type VaultRegistryEntry } from "../lib/config";
 import { formatVaultAmount, shortAddr } from "../lib/risk";
@@ -17,6 +18,7 @@ interface WalletMenuProps {
   activeVault?: VaultRegistryEntry;
   userAssetBal: number;
   userShares: number;
+  userLoading?: boolean;
   sharePrice: number;
   copiedId: string;
   onCopy: (text: string) => void;
@@ -31,6 +33,7 @@ export function WalletMenu({
   activeVault = VAULTS.xlm,
   userAssetBal,
   userShares,
+  userLoading = false,
   sharePrice,
   copiedId,
   onCopy,
@@ -132,29 +135,31 @@ export function WalletMenu({
             </div>
           </div>
 
-          <div className="space-y-2 border-b border-[var(--border)] py-3 font-mono text-xs tabular-nums">
-            <div className="flex items-center justify-between" title={hideBalances ? formatVaultAmount(userAssetBal, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol }) : undefined}>
-              <span className="text-[var(--muted)]">{activeVault.assetSymbol} Balance</span>
-              <span className="font-medium text-[var(--fg)]">
-                {hideBalances ? "••••••" : formatVaultAmount(userAssetBal, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol })}
-              </span>
+          <Skeleton loading={Boolean(userLoading)}>
+            <div className="space-y-2 border-b border-[var(--border)] py-3 font-mono text-xs tabular-nums">
+              <div className="flex items-center justify-between" title={hideBalances ? formatVaultAmount(userAssetBal, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol }) : undefined}>
+                <span className="text-[var(--muted)]">{activeVault.assetSymbol} Balance</span>
+                <span className="font-medium text-[var(--fg)]">
+                  {hideBalances ? "••••••" : formatVaultAmount(userAssetBal, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol })}
+                </span>
+              </div>
+              <div
+                className="flex items-center justify-between"
+                title={hideBalances ? `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}` : undefined}
+              >
+                <span className="text-[var(--muted)]">{activeVault.shareSymbol} Shares</span>
+                <span className="font-medium text-[var(--fg)]">
+                  {hideBalances ? "••••••" : `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`}
+                </span>
+              </div>
+              <div className="flex items-center justify-between" title={hideBalances ? formatVaultAmount(positionValueRaw, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol }) : undefined}>
+                <span className="text-[var(--muted)]">Position Value</span>
+                <span className="font-semibold text-[var(--accent)]">
+                  {hideBalances ? "••••••" : formatVaultAmount(positionValueRaw, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol })}
+                </span>
+              </div>
             </div>
-            <div
-              className="flex items-center justify-between"
-              title={hideBalances ? `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}` : undefined}
-            >
-              <span className="text-[var(--muted)]">{activeVault.shareSymbol} Shares</span>
-              <span className="font-medium text-[var(--fg)]">
-                {hideBalances ? "••••••" : `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`}
-              </span>
-            </div>
-            <div className="flex items-center justify-between" title={hideBalances ? formatVaultAmount(positionValueRaw, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol }) : undefined}>
-              <span className="text-[var(--muted)]">Position Value</span>
-              <span className="font-semibold text-[var(--accent)]">
-                {hideBalances ? "••••••" : formatVaultAmount(positionValueRaw, { unitPrefix: activeVault.unitPrefix, assetSymbol: activeVault.assetSymbol })}
-              </span>
-            </div>
-          </div>
+          </Skeleton>
 
           <div className="mt-3 space-y-1.5">
             <button

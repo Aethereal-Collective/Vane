@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Clock } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { Skeleton } from "skullet/react";
 import { CopyButton } from "@/components/motion/copy-button";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import {
@@ -63,6 +64,9 @@ interface VaultsDashboardProps {
   setTransferTo: (v: string) => void;
   submitting: boolean;
   loading: boolean;
+  userLoading?: boolean;
+  summariesLoading?: boolean;
+  historyLoading?: boolean;
   errorMsg: string;
   explorerContractBase: string;
   explorerTxBase: string;
@@ -125,6 +129,9 @@ export function VaultsDashboard({
   setTransferTo,
   submitting,
   loading,
+  userLoading = false,
+  summariesLoading = false,
+  historyLoading = false,
   errorMsg,
   explorerContractBase,
   explorerTxBase,
@@ -254,9 +261,11 @@ export function VaultsDashboard({
             >
               <ProtocolLogo src={PROTOCOL_LOGOS[v.logoKey]} alt={v.assetSymbol} size={20} />
               <span className="font-semibold">{v.shareSymbol}</span>
-              <span className="font-mono text-[11px] text-[var(--muted)]">
-                {summary ? formatApy(summary.blendedApyBps) : v.assetSymbol}
-              </span>
+              <Skeleton loading={Boolean(summariesLoading && !summary)}>
+                <span className="font-mono text-[11px] text-[var(--muted)]">
+                  {summary ? formatApy(summary.blendedApyBps) : "6.50%"}
+                </span>
+              </Skeleton>
             </button>
           );
         })}
@@ -286,66 +295,83 @@ export function VaultsDashboard({
           <div>
             <div className="text-[11px] text-[var(--muted)]">Net APY</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--accent)]">
-              {loading && !vault ? (
-                <span className="inline-block h-6 w-16 animate-pulse rounded bg-[var(--surface-subtle)]" />
-              ) : (
-                <NumberTicker
-                  value={blendedApyBps / 100}
-                  decimals={2}
-                  suffix="%"
-                  startOnView={false}
-                />
-              )}
+              <Skeleton loading={Boolean(loading && !vault)}>
+                {loading && !vault ? (
+                  <span>6.53%</span>
+                ) : (
+                  <NumberTicker
+                    value={blendedApyBps / 100}
+                    decimals={2}
+                    suffix="%"
+                    startOnView={false}
+                  />
+                )}
+              </Skeleton>
             </div>
           </div>
           <div>
             <div className="text-[11px] text-[var(--muted)]">TVL</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
-              {loading && !vault ? (
-                <span className="inline-block h-6 w-24 animate-pulse rounded bg-[var(--surface-subtle)]" />
-              ) : vault &&
-                getDisplayCurrency() === "USD" &&
-                !compactNumbers &&
-                vault.totalAssets / 10_000_000 < 1_000_000 ? (
-                <NumberTicker
-                  value={vault.totalAssets / 10_000_000}
-                  decimals={2}
-                  prefix={activeVault.unitPrefix}
-                  suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
-                  locale="en-US"
-                  startOnView={false}
-                />
-              ) : vault ? (
-                fmtUsd(vault.totalAssets)
-              ) : (
-                formatVaultAmount(0, {
-                  unitPrefix: activeVault.unitPrefix,
-                  assetSymbol: activeVault.assetSymbol,
-                })
-              )}
+              <Skeleton loading={Boolean(loading && !vault)}>
+                {loading && !vault ? (
+                  <span>$2,500.00</span>
+                ) : vault &&
+                  getDisplayCurrency() === "USD" &&
+                  !compactNumbers &&
+                  vault.totalAssets / 10_000_000 < 1_000_000 ? (
+                  <NumberTicker
+                    value={vault.totalAssets / 10_000_000}
+                    decimals={2}
+                    prefix={activeVault.unitPrefix}
+                    suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
+                    locale="en-US"
+                    startOnView={false}
+                  />
+                ) : vault ? (
+                  fmtUsd(vault.totalAssets)
+                ) : (
+                  formatVaultAmount(0, {
+                    unitPrefix: activeVault.unitPrefix,
+                    assetSymbol: activeVault.assetSymbol,
+                  })
+                )}
+              </Skeleton>
             </div>
           </div>
           <div>
             <div className="text-[11px] text-[var(--muted)]">Share Price</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
-              {loading && !vault ? (
-                <span className="inline-block h-6 w-20 animate-pulse rounded bg-[var(--surface-subtle)]" />
-              ) : (
-                <NumberTicker
-                  value={sharePrice}
-                  decimals={4}
-                  prefix={activeVault.unitPrefix}
-                  suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
-                  startOnView={false}
-                />
-              )}
+              <Skeleton loading={Boolean(loading && !vault)}>
+                {loading && !vault ? (
+                  <span>$1.0000</span>
+                ) : (
+                  <NumberTicker
+                    value={sharePrice}
+                    decimals={4}
+                    prefix={activeVault.unitPrefix}
+                    suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
+                    startOnView={false}
+                  />
+                )}
+              </Skeleton>
             </div>
           </div>
           {walletAddr && (
             <div title={hideBalances ? fmtUsd((userShares + pendingRedeem) * sharePrice) : undefined}>
               <div className="text-[11px] text-[var(--muted)]">Your Position</div>
               <div className="mt-0.5 text-xl font-semibold text-[var(--accent)]">
-                {hideBalances ? "••••••" : fmtUsd((userShares + pendingRedeem) * sharePrice)}
+                <Skeleton loading={Boolean(userLoading)}>
+                  <span>
+                    {userLoading
+                      ? formatVaultAmount(1_000_000_000, {
+                          unitPrefix: activeVault.unitPrefix,
+                          assetSymbol: activeVault.assetSymbol,
+                        })
+                      : hideBalances
+                        ? "••••••"
+                        : fmtUsd((userShares + pendingRedeem) * sharePrice)}
+                  </span>
+                </Skeleton>
               </div>
             </div>
           )}
@@ -384,43 +410,43 @@ export function VaultsDashboard({
                       <div className="p-4">
                         <div className="text-[11px] text-[var(--muted)]">Active Venues</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                          {loading && !vault ? (
-                            <span className="inline-block h-5 w-10 animate-pulse rounded bg-[var(--surface-subtle)]" />
-                          ) : (
-                            venues.filter((v) => v.status === "Active").length
-                          )}
+                          <Skeleton loading={Boolean(loading && !vault)}>
+                            <span>{loading && !vault ? "4" : venues.filter((v) => v.status === "Active").length}</span>
+                          </Skeleton>
                         </div>
                       </div>
                       <div className="p-4">
                         <div className="text-[11px] text-[var(--muted)]">Instant Exit Buffer</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--positive)]">
-                          {loading && !vault ? (
-                            <span className="inline-block h-5 w-20 animate-pulse rounded bg-[var(--surface-subtle)]" />
-                          ) : vault ? (
-                            fmtUsd(vault.idleAssets)
-                          ) : (
-                            "$0.00"
-                          )}
+                          <Skeleton loading={Boolean(loading && !vault)}>
+                            <span>{loading && !vault ? "$500.00" : vault ? fmtUsd(vault.idleAssets) : "$0.00"}</span>
+                          </Skeleton>
                         </div>
                       </div>
                       <div className="p-4">
                         <div className="text-[11px] text-[var(--muted)]">Performance Fee</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                          {loading && !vault ? (
-                            <span className="inline-block h-5 w-16 animate-pulse rounded bg-[var(--surface-subtle)]" />
-                          ) : vault ? (
-                            `${(vault.performanceFeeBps / 100).toFixed(0)}% HWM`
-                          ) : (
-                            "..."
-                          )}
+                          <Skeleton loading={Boolean(loading && !vault)}>
+                            <span>
+                              {loading && !vault
+                                ? "10% HWM"
+                                : vault
+                                  ? `${(vault.performanceFeeBps / 100).toFixed(0)}% HWM`
+                                  : "10% HWM"}
+                            </span>
+                          </Skeleton>
                         </div>
                       </div>
                       <div className="p-4">
                         <div className="text-[11px] text-[var(--muted)]">{activeVault.shareSymbol} Rate</div>
                         <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                          {activeVault.unitPrefix
-                            ? `${activeVault.unitPrefix}${sharePrice.toFixed(4)}`
-                            : `${sharePrice.toFixed(4)} ${activeVault.assetSymbol}`}
+                          <Skeleton loading={Boolean(loading && !vault)}>
+                            <span>
+                              {activeVault.unitPrefix
+                                ? `${activeVault.unitPrefix}${sharePrice.toFixed(4)}`
+                                : `${sharePrice.toFixed(4)} ${activeVault.assetSymbol}`}
+                            </span>
+                          </Skeleton>
                         </div>
                       </div>
                     </div>
@@ -695,6 +721,8 @@ export function VaultsDashboard({
                 historyDays={historyDays}
                 onSelectHistoryDays={onSelectHistoryDays}
                 onConnect={onConnect}
+                userLoading={userLoading}
+                historyLoading={historyLoading}
                 hideBalances={hideBalances}
               />
             ) : leftTab === "rebalancing" ? (
@@ -737,6 +765,7 @@ export function VaultsDashboard({
               setTransferTo={setTransferTo}
               submitting={submitting}
               loading={loading}
+              userLoading={userLoading}
               errorMsg={errorMsg}
               onSync={onSync}
               onSubmit={onSubmit}

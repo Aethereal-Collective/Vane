@@ -9,6 +9,7 @@ import {
   YAxis,
 } from "recharts";
 import { motion } from "motion/react";
+import { Skeleton } from "skullet/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { SPRING_SWAP } from "@/lib/ease";
 import { VAULTS, type VaultRegistryEntry } from "../lib/config";
@@ -30,6 +31,8 @@ interface WalletPnlPanelProps {
   historyDays?: number;
   onSelectHistoryDays?: (days: number) => void;
   onConnect?: () => void;
+  userLoading?: boolean;
+  historyLoading?: boolean;
   hideBalances?: boolean;
 }
 
@@ -47,6 +50,8 @@ export function WalletPnlPanel({
   historyDays = 30,
   onSelectHistoryDays,
   onConnect,
+  userLoading = false,
+  historyLoading = false,
   hideBalances = false,
 }: WalletPnlPanelProps) {
   const totalUserSharesRaw = userShares + pendingRedeem;
@@ -128,9 +133,15 @@ export function WalletPnlPanel({
               </button>
             )}
             {walletAddr && (
-              <Badge variant={hasLivePosition ? "positive" : "outline"} className="font-mono text-xs">
-                {hasLivePosition ? "Live Position" : "Connected · No Deposit"}
-              </Badge>
+              <Skeleton loading={Boolean(userLoading)}>
+                <Badge variant={hasLivePosition ? "positive" : "outline"} className="font-mono text-xs">
+                  {userLoading
+                    ? "Live Position"
+                    : hasLivePosition
+                      ? "Live Position"
+                      : "Connected · No Deposit"}
+                </Badge>
+              </Skeleton>
             )}
           </div>
         </CardHeader>
@@ -143,47 +154,49 @@ export function WalletPnlPanel({
                 assetSymbol: activeVault.assetSymbol,
               });
             return (
-              <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] font-mono tabular-nums sm:grid-cols-4 sm:divide-y-0">
-                <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(principalRaw) : undefined}>
-                  <div className="text-[11px] text-[var(--muted)]">Deposited Principal</div>
-                  <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                    {walletAddr && hideBalances ? "••••••" : fmtAsset(principalRaw)}
+              <Skeleton loading={Boolean(walletAddr && userLoading)}>
+                <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] font-mono tabular-nums sm:grid-cols-4 sm:divide-y-0">
+                  <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(principalRaw) : undefined}>
+                    <div className="text-[11px] text-[var(--muted)]">Deposited Principal</div>
+                    <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                      {walletAddr && hideBalances ? "••••••" : fmtAsset(principalRaw)}
+                    </div>
+                  </div>
+                  <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(currentValueRaw) : undefined}>
+                    <div className="text-[11px] text-[var(--muted)]">Current Value</div>
+                    <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                      {walletAddr && hideBalances ? "••••••" : fmtAsset(currentValueRaw)}
+                    </div>
+                  </div>
+                  <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(netProfitRaw) : undefined}>
+                    <div className="text-[11px] text-[var(--muted)]">Net Profit</div>
+                    <div
+                      className={`mt-1 text-lg font-semibold ${
+                        netProfitRaw >= 0 ? "text-[var(--positive)]" : "text-[var(--danger)]"
+                      }`}
+                    >
+                      {walletAddr && hideBalances
+                        ? "••••••"
+                        : `${netProfitRaw >= 0 ? "+" : ""}${fmtAsset(netProfitRaw)}`}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--muted)]">
+                      {pnlPct >= 0 ? "+" : ""}
+                      {pnlPct.toFixed(2)}%
+                    </div>
+                  </div>
+                  <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(projected30dRaw) : undefined}>
+                    <div className="text-[11px] text-[var(--muted)]">Est. 30d / 1y Yield</div>
+                    <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
+                      {walletAddr && hideBalances ? "••••••" : `+${fmtAsset(projected30dRaw)}`}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--muted)]">
+                      {walletAddr && hideBalances
+                        ? formatApy(blendedApyBps)
+                        : `+${fmtAsset(projected1yRaw)} / yr (${formatApy(blendedApyBps)})`}
+                    </div>
                   </div>
                 </div>
-                <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(currentValueRaw) : undefined}>
-                  <div className="text-[11px] text-[var(--muted)]">Current Value</div>
-                  <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                    {walletAddr && hideBalances ? "••••••" : fmtAsset(currentValueRaw)}
-                  </div>
-                </div>
-                <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(netProfitRaw) : undefined}>
-                  <div className="text-[11px] text-[var(--muted)]">Net Profit</div>
-                  <div
-                    className={`mt-1 text-lg font-semibold ${
-                      netProfitRaw >= 0 ? "text-[var(--positive)]" : "text-[var(--danger)]"
-                    }`}
-                  >
-                    {walletAddr && hideBalances
-                      ? "••••••"
-                      : `${netProfitRaw >= 0 ? "+" : ""}${fmtAsset(netProfitRaw)}`}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-                    {pnlPct >= 0 ? "+" : ""}
-                    {pnlPct.toFixed(2)}%
-                  </div>
-                </div>
-                <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(projected30dRaw) : undefined}>
-                  <div className="text-[11px] text-[var(--muted)]">Est. 30d / 1y Yield</div>
-                  <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
-                    {walletAddr && hideBalances ? "••••••" : `+${fmtAsset(projected30dRaw)}`}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-                    {walletAddr && hideBalances
-                      ? formatApy(blendedApyBps)
-                      : `+${fmtAsset(projected1yRaw)} / yr (${formatApy(blendedApyBps)})`}
-                  </div>
-                </div>
-              </div>
+              </Skeleton>
             );
           })()}
         </CardContent>
@@ -241,7 +254,14 @@ export function WalletPnlPanel({
           </div>
         </CardHeader>
         <CardContent className="pt-4">
-          {hasRealHistory && historyPoints ? (
+          {historyLoading && !hasRealHistory ? (
+            <Skeleton loading={true}>
+              <div className="space-y-3">
+                <div className="h-6 w-64 rounded" />
+                <div className="h-[220px] w-full rounded-xl" />
+              </div>
+            </Skeleton>
+          ) : hasRealHistory && historyPoints ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">

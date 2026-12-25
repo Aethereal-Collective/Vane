@@ -11,6 +11,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { Skeleton } from "skullet/react";
 import { SPRING_SWAP } from "@/lib/ease";
 import { NETWORK_CONFIG, VANE_CONTRACTS, VANE_ZAPPER_ID, VAULTS, type NetworkMode } from "../lib/config";
 import {
@@ -196,6 +197,7 @@ export function DocsPortal({
   const [embedAmountInput, setEmbedAmountInput] = useState<string>("500");
   const [integrationTab, setIntegrationTab] = useState<"iframe" | "sdk" | "muxed">("iframe");
   const [partnerVol, setPartnerVol] = useState<{ directUsd: number; muxedUsd: number } | null>(null);
+  const [partnerVolLoading, setPartnerVolLoading] = useState<boolean>(false);
   const cleanPartnerId = partnerIdInput.replace(/[^0-9]/g, "") || "1042";
   const cleanAmountNum = Number(embedAmountInput);
   const cleanAmount = Number.isFinite(cleanAmountNum) && cleanAmountNum > 0 ? String(cleanAmountNum) : "500";
@@ -208,11 +210,19 @@ export function DocsPortal({
 
   useEffect(() => {
     if (activeChapter !== "sdk-widget") return;
+    setPartnerVolLoading(true);
     let active = true;
     const timer = window.setTimeout(() => {
-      void fetchPartnerVolumeUsd(network, Number(cleanPartnerId)).then((vol) => {
-        if (active) setPartnerVol(vol);
-      });
+      void fetchPartnerVolumeUsd(network, Number(cleanPartnerId))
+        .then((vol) => {
+          if (active) {
+            setPartnerVol(vol);
+            setPartnerVolLoading(false);
+          }
+        })
+        .catch(() => {
+          if (active) setPartnerVolLoading(false);
+        });
     }, 250);
     return () => {
       active = false;
@@ -1188,9 +1198,11 @@ const riskGraph = await paid.json();`;
                     </Button>
                   </div>
 
-                  <pre className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
-                    {apiBody || "Loading live endpoint response..."}
-                  </pre>
+                  <Skeleton loading={apiLoading}>
+                    <pre className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
+                      {apiBody || '{\n  "vault": "Vane USDC Vault",\n  "blendedApyBps": 581,\n  "totalAssets": 25747100000\n}'}
+                    </pre>
+                  </Skeleton>
                 </CardContent>
               </Card>
 
@@ -1259,11 +1271,11 @@ const riskGraph = await paid.json();`;
                     </Button>
                   </div>
 
-                  <pre className="max-h-72 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
-                    {mcpLoading
-                      ? "Calling POST /api/mcp..."
-                      : mcpBody || "Click any MCP tool above to send a live JSON-RPC 2.0 request to /api/mcp."}
-                  </pre>
+                  <Skeleton loading={mcpLoading}>
+                    <pre className="max-h-72 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
+                      {mcpBody || "Click any MCP tool above to send a live JSON-RPC 2.0 request to /api/mcp."}
+                    </pre>
+                  </Skeleton>
                 </CardContent>
               </Card>
 
@@ -1709,10 +1721,14 @@ const riskGraph = await paid.json();`;
                 <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
                   <div>
                     <CardTitle className="text-base">Partner Widget &amp; Integration Playground</CardTitle>
-                    {partnerVol && (
-                      <div className="mt-1 font-mono text-xs text-[var(--muted)]">
-                        On-chain Partner #{cleanPartnerId} Volume: Direct ${partnerVol.directUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · CAP-84 Muxed ${partnerVol.muxedUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </div>
+                    {(partnerVolLoading || partnerVol) && (
+                      <Skeleton loading={partnerVolLoading && !partnerVol}>
+                        <div className="mt-1 font-mono text-xs text-[var(--muted)]">
+                          {partnerVol
+                            ? `On-chain Partner #${cleanPartnerId} Volume: Direct $${partnerVol.directUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · CAP-84 Muxed $${partnerVol.muxedUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                            : `On-chain Partner #${cleanPartnerId} Volume: Direct $0.00 · CAP-84 Muxed $0.00`}
+                        </div>
+                      </Skeleton>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { motion } from "motion/react";
+import { Skeleton } from "skullet/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -183,35 +184,39 @@ export function AllocationMethodology({
               <div>
                 <div className="text-[11px] text-[var(--muted)]">Projected Annual Yield</div>
                 <div className="mt-0.5 font-mono text-lg font-semibold text-[var(--accent)] tabular-nums">
-                  {venues.length === 0 ? (
-                    <span className="inline-block h-6 w-24 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
-                  ) : (
-                    <NumberTicker
-                      value={projectedAnnualUsd ?? 0}
-                      decimals={2}
-                      prefix={activeVault.unitPrefix ? `+${activeVault.unitPrefix}` : "+"}
-                      suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
-                      locale="en-US"
-                      startOnView={false}
-                    />
-                  )}
+                  <Skeleton loading={venues.length === 0}>
+                    {venues.length === 0 ? (
+                      <span>+$653.00</span>
+                    ) : (
+                      <NumberTicker
+                        value={projectedAnnualUsd ?? 0}
+                        decimals={2}
+                        prefix={activeVault.unitPrefix ? `+${activeVault.unitPrefix}` : "+"}
+                        suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
+                        locale="en-US"
+                        startOnView={false}
+                      />
+                    )}
+                  </Skeleton>
                 </div>
               </div>
               <div className="border-l border-[var(--border)] pl-4">
                 <div className="text-[11px] text-[var(--muted)]">Estimated Monthly</div>
                 <div className="mt-0.5 font-mono text-lg font-semibold text-[var(--fg)] tabular-nums">
-                  {venues.length === 0 ? (
-                    <span className="inline-block h-6 w-20 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
-                  ) : (
-                    <NumberTicker
-                      value={projectedMonthlyUsd ?? 0}
-                      decimals={2}
-                      prefix={activeVault.unitPrefix ? `+${activeVault.unitPrefix}` : "+"}
-                      suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
-                      locale="en-US"
-                      startOnView={false}
-                    />
-                  )}
+                  <Skeleton loading={venues.length === 0}>
+                    {venues.length === 0 ? (
+                      <span>+$54.42</span>
+                    ) : (
+                      <NumberTicker
+                        value={projectedMonthlyUsd ?? 0}
+                        decimals={2}
+                        prefix={activeVault.unitPrefix ? `+${activeVault.unitPrefix}` : "+"}
+                        suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
+                        locale="en-US"
+                        startOnView={false}
+                      />
+                    )}
+                  </Skeleton>
                 </div>
               </div>
             </div>
@@ -227,8 +232,15 @@ export function AllocationMethodology({
           {venues.length === 0
             ? [0, 1, 2].map((i) => (
                 <div key={i} className="px-4 py-3">
-                  <div className="h-3 w-20 animate-pulse rounded bg-[var(--surface-subtle)]" />
-                  <div className="mt-2 h-4 w-28 animate-pulse rounded bg-[var(--surface-subtle)]" />
+                  <Skeleton loading={true}>
+                    <div>
+                      <div className="text-[11px] text-[var(--muted)]">Tier A Core Venues</div>
+                      <div className="mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+                        <span className="text-sm font-semibold">45.0%</span>
+                        <span className="text-xs">$1,200.00</span>
+                      </div>
+                    </div>
+                  </Skeleton>
                 </div>
               ))
             : tierBuckets.map((b) => (
@@ -274,7 +286,16 @@ export function AllocationMethodology({
                 [0, 1, 2, 3].map((idx) => (
                   <TableRow key={idx}>
                     <TableCell colSpan={6} className="px-4 py-3">
-                      <div className="h-4 w-full animate-pulse rounded bg-[var(--surface-subtle)]" />
+                      <Skeleton loading={true}>
+                        <div className="flex items-center justify-between gap-4 font-mono text-xs">
+                          <span>#0{idx + 1}</span>
+                          <span>Soroswap Liquidity Pool</span>
+                          <span>$125,000</span>
+                          <span>6.85% APY</span>
+                          <span>35% / 45%</span>
+                          <span>$3,500.00</span>
+                        </div>
+                      </Skeleton>
                     </TableCell>
                   </TableRow>
                 ))

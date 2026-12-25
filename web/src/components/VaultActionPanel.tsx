@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { Skeleton } from "skullet/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { TextMorph } from "@/components/motion/text-morph";
 import { SPRING_SWAP } from "@/lib/ease";
@@ -55,6 +56,7 @@ interface VaultActionPanelProps {
   setTransferTo?: (v: string) => void;
   submitting: boolean;
   loading: boolean;
+  userLoading?: boolean;
   errorMsg: string;
   onSync: () => void;
   onSubmit: () => void;
@@ -101,6 +103,7 @@ export function VaultActionPanel({
   setTransferTo,
   submitting,
   loading,
+  userLoading = false,
   errorMsg,
   onSync,
   onSubmit,
@@ -127,9 +130,12 @@ export function VaultActionPanel({
   const { currency } = useDisplayCurrency();
   const [internalWithdrawUnit, setInternalWithdrawUnit] = useState<"assets" | "shares">("assets");
   const [liveQuoteOut, setLiveQuoteOut] = useState<number | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState<boolean>(false);
   const [payVaultId, setPayVaultId] = useState<VaultId>(activeVault.id);
   const [payAssetBalance, setPayAssetBalance] = useState<number>(0);
+  const [payBalLoading, setPayBalLoading] = useState<boolean>(false);
   const [routeBundle, setRouteBundle] = useState<SmartRouteBundle | null>(null);
+  const [routesLoading, setRoutesLoading] = useState<boolean>(false);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [showRoutes, setShowRoutes] = useState(false);
   const [highImpactConfirmed, setHighImpactConfirmed] = useState(false);
@@ -170,6 +176,7 @@ export function VaultActionPanel({
   useEffect(() => {
     setLiveQuoteOut(null);
     if (tab === "transfer" || network !== "testnet" || amountNum <= 0) {
+      setQuoteLoading(false);
       return;
     }
     const mode =
@@ -180,18 +187,24 @@ export function VaultActionPanel({
           : "redeem_shares";
     const stroops = Math.round(amountNum * 10_000_000);
     if (!Number.isFinite(stroops) || stroops <= 0) {
+      setQuoteLoading(false);
       return;
     }
+    setQuoteLoading(true);
     let cancelled = false;
     const timer = window.setTimeout(() => {
       fetchLiveQuote(network, mode, stroops, activeVault.id)
         .then((out) => {
-          if (!cancelled && out > 0) {
-            setLiveQuoteOut(out / 10_000_000);
+          if (!cancelled) {
+            if (out > 0) setLiveQuoteOut(out / 10_000_000);
+            setQuoteLoading(false);
           }
         })
         .catch(() => {
-          if (!cancelled) setLiveQuoteOut(null);
+          if (!cancelled) {
+            setLiveQuoteOut(null);
+            setQuoteLoading(false);
+          }
         });
     }, 250);
     return () => {
@@ -226,12 +239,21 @@ export function VaultActionPanel({
   useEffect(() => {
     setPayAssetBalance(0);
     if (!walletAddr || !isZapMode) {
+      setPayBalLoading(false);
       return;
     }
+    setPayBalLoading(true);
     let cancelled = false;
-    fetchSacBalance(walletAddr, payVault.assetId).then((bal) => {
-      if (!cancelled) setPayAssetBalance(bal);
-    });
+    fetchSacBalance(walletAddr, payVault.assetId)
+      .then((bal) => {
+        if (!cancelled) {
+          setPayAssetBalance(bal);
+          setPayBalLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPayBalLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -240,20 +262,28 @@ export function VaultActionPanel({
   useEffect(() => {
     if (!isZapMode || network !== "testnet" || amountNum <= 0) {
       setRouteBundle(null);
+      setRoutesLoading(false);
       return;
     }
     const stroops = Math.round(amountNum * 10_000_000);
     if (!Number.isFinite(stroops) || stroops <= 0) {
       setRouteBundle(null);
+      setRoutesLoading(false);
       return;
     }
+    setRoutesLoading(true);
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      fetchSmartZapRoutes(network, payVault.id, activeVault.id, stroops, slippageBps).then(
-        (bundle) => {
-          if (!cancelled) setRouteBundle(bundle);
-        }
-      );
+      fetchSmartZapRoutes(network, payVault.id, activeVault.id, stroops, slippageBps)
+        .then((bundle) => {
+          if (!cancelled) {
+            setRouteBundle(bundle);
+            setRoutesLoading(false);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setRoutesLoading(false);
+        });
     }, 250);
     return () => {
       cancelled = true;
@@ -363,7 +393,8 @@ export function VaultActionPanel({
       : tab === "withdraw" && withdrawUnit === "assets"
         ? (userShares / 10_000_000) * sharePriceRatio
         : userShares / 10_000_000;
-  const exceedsBalance = Boolean(walletAddr && amountNum > maxAvailable + 0.0001);
+  const balanceLoading = Boolean(walletAddr && (isZapMode ? payBalLoading : userLoading));
+  const exceedsBalance = Boolean(walletAddr && !balanceLoading && amountNum > maxAvailable + 0.0001);
   const depositPaused = Boolean(vault?.paused && tab === "deposit");
 
   function handleWithdrawClick() {
@@ -452,23 +483,31 @@ export function VaultActionPanel({
             }
             className="font-mono tabular-nums whitespace-nowrap"
           >
-            {!walletAddr
-              ? "Wallet not connected"
-              : hideBalances
-                ? "Balance: ••••••"
-                : tab === "deposit"
-                  ? `Balance: ${formatVaultAmount(isZapMode ? payAssetBalance : userAssetBal, {
-                      unitPrefix: (isZapMode ? payVault : activeVault).unitPrefix,
-                      assetSymbol: (isZapMode ? payVault : activeVault).assetSymbol,
-                      preserveNative: true,
-                    })}`
-                  : tab === "withdraw" && withdrawUnit === "assets"
-                    ? `Avail: ${formatVaultAmount(userShares * sharePriceRatio, {
-                        unitPrefix: activeVault.unitPrefix,
-                        assetSymbol: activeVault.assetSymbol,
-                        preserveNative: true,
-                      })}`
-                    : `Balance: ${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`}
+            {!walletAddr ? (
+              "Wallet not connected"
+            ) : (
+              <Skeleton loading={balanceLoading}>
+                <span>
+                  {balanceLoading
+                    ? "Balance: 1,000.00 XLM"
+                    : hideBalances
+                      ? "Balance: ••••••"
+                      : tab === "deposit"
+                        ? `Balance: ${formatVaultAmount(isZapMode ? payAssetBalance : userAssetBal, {
+                            unitPrefix: (isZapMode ? payVault : activeVault).unitPrefix,
+                            assetSymbol: (isZapMode ? payVault : activeVault).assetSymbol,
+                            preserveNative: true,
+                          })}`
+                        : tab === "withdraw" && withdrawUnit === "assets"
+                          ? `Avail: ${formatVaultAmount(userShares * sharePriceRatio, {
+                              unitPrefix: activeVault.unitPrefix,
+                              assetSymbol: activeVault.assetSymbol,
+                              preserveNative: true,
+                            })}`
+                          : `Balance: ${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`}
+                </span>
+              </Skeleton>
+            )}
           </span>
         </div>
 
@@ -609,39 +648,47 @@ export function VaultActionPanel({
                 <>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[var(--muted)]">Best Route</span>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono font-medium text-[var(--fg)]">
-                        {activeRoute ? activeRoute.pathLabel : `${payVault.assetSymbol} -> ${activeVault.assetSymbol}`}
-                      </span>
-                      {activeRoute?.isBestReturn && (
-                        <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
-                          Best Return
+                    <Skeleton loading={Boolean(routesLoading && !activeRoute)}>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-medium text-[var(--fg)]">
+                          {activeRoute ? activeRoute.pathLabel : `${payVault.assetSymbol} -> ${activeVault.assetSymbol}`}
                         </span>
-                      )}
-                      {routeBundle && routeBundle.savingsVsRunnerUpPct >= 0.1 && activeRoute?.isBestReturn && (
-                        <span className="rounded bg-[var(--positive-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--positive)]">
-                          +{routeBundle.savingsVsRunnerUpPct.toFixed(1)}%
-                        </span>
-                      )}
-                    </div>
+                        {activeRoute?.isBestReturn && (
+                          <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+                            Best Return
+                          </span>
+                        )}
+                        {routeBundle && routeBundle.savingsVsRunnerUpPct >= 0.1 && activeRoute?.isBestReturn && (
+                          <span className="rounded bg-[var(--positive-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--positive)]">
+                            +{routeBundle.savingsVsRunnerUpPct.toFixed(1)}%
+                          </span>
+                        )}
+                      </div>
+                    </Skeleton>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[var(--muted)]">Est. Output</span>
-                    <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
-                      {activeRoute
-                        ? formatVaultAmount(activeRoute.amountOut, {
-                            unitPrefix: activeVault.unitPrefix,
-                            assetSymbol: activeVault.assetSymbol,
-                            preserveNative: true,
-                          })
-                        : amountNum > 0
-                          ? "Comparing routes..."
-                          : formatVaultAmount(0, {
+                    <Skeleton loading={Boolean(routesLoading && !activeRoute)}>
+                      <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                        {activeRoute
+                          ? formatVaultAmount(activeRoute.amountOut, {
                               unitPrefix: activeVault.unitPrefix,
                               assetSymbol: activeVault.assetSymbol,
                               preserveNative: true,
-                            })}
-                    </span>
+                            })
+                          : amountNum > 0
+                            ? formatVaultAmount(1_000_000_000, {
+                                unitPrefix: activeVault.unitPrefix,
+                                assetSymbol: activeVault.assetSymbol,
+                                preserveNative: true,
+                              })
+                            : formatVaultAmount(0, {
+                                unitPrefix: activeVault.unitPrefix,
+                                assetSymbol: activeVault.assetSymbol,
+                                preserveNative: true,
+                              })}
+                      </span>
+                    </Skeleton>
                   </div>
                   {activeRoute && (
                     <div className="flex items-center justify-between gap-2">
@@ -768,18 +815,22 @@ export function VaultActionPanel({
               )}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Shares</span>
-                <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
-                  {estSharesOut >= 1_000_000 ? (
-                    `${formatCompactUsd(estSharesOut).replace("$", "")} ${activeVault.shareSymbol}`
-                  ) : (
-                    <NumberTicker
-                      value={estSharesOut}
-                      decimals={4}
-                      suffix={` ${activeVault.shareSymbol}`}
-                      startOnView={false}
-                    />
-                  )}
-                </span>
+                <Skeleton loading={Boolean(quoteLoading || (isZapMode && routesLoading))}>
+                  <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
+                    {quoteLoading || (isZapMode && routesLoading) ? (
+                      `100.0000 ${activeVault.shareSymbol}`
+                    ) : estSharesOut >= 1_000_000 ? (
+                      `${formatCompactUsd(estSharesOut).replace("$", "")} ${activeVault.shareSymbol}`
+                    ) : (
+                      <NumberTicker
+                        value={estSharesOut}
+                        decimals={4}
+                        suffix={` ${activeVault.shareSymbol}`}
+                        startOnView={false}
+                      />
+                    )}
+                  </span>
+                </Skeleton>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Annual Yield ({formatApy(blendedApyBps)})</span>
@@ -1152,7 +1203,7 @@ export function VaultActionPanel({
           </p>
         )}
 
-        {walletAddr && network === "testnet" && tab === "deposit" && (isZapMode ? payAssetBalance === 0 : userAssetBal === 0) && onFundTestnet && (
+        {walletAddr && network === "testnet" && tab === "deposit" && !balanceLoading && (isZapMode ? payAssetBalance === 0 : userAssetBal === 0) && onFundTestnet && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-2.5 text-xs">
             <span className="text-[var(--fg)]">
               Need funds to try Vane? Claim 10,000 XLM for vXLM or Zap-In to vUSDC / vEUR.

@@ -10,6 +10,7 @@
 }
 
 :root {
+  color-scheme: light;
   --bg: #F4F2F0;
   --bg-2: #EAE7E3;
   --surface: #FFFFFF;
@@ -66,6 +67,7 @@
 
 .dark,
 .on-dark {
+  color-scheme: dark;
   --bg: #0C0A08;
   --bg-2: #141210;
   --surface: #181613;

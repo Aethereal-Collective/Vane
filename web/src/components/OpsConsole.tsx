@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ShieldAlert, ShieldCheck, RefreshCw, Pause, Play, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { Skeleton } from "skullet/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { StatusIcon } from "@/components/motion/status-icon";
 import type { NetworkMode } from "../lib/config";
@@ -286,7 +287,7 @@ export function OpsConsole({
               </Button>
             </div>
             <p className="text-xs text-[var(--muted)]">
-              Guardian: {roles ? <span className="font-mono">{shortAddr(roles.guardian)}</span> : <span className="inline-block h-3 w-20 align-middle animate-pulse rounded bg-[var(--surface-subtle)]" />}.
+              Guardian: <Skeleton loading={!roles}><span className="font-mono">{roles ? shortAddr(roles.guardian) : "GBVIE7...OY2H3U6"}</span></Skeleton>.
               Reset Price Anchor is enabled only while the vault is paused.
             </p>
           </CardContent>
@@ -328,7 +329,7 @@ export function OpsConsole({
               </Button>
             </div>
             <p className="text-xs text-[var(--muted)]">
-              Allocator: {roles ? <span className="font-mono">{shortAddr(roles.allocator)}</span> : <span className="inline-block h-3 w-20 align-middle animate-pulse rounded bg-[var(--surface-subtle)]" />}
+              Allocator: <Skeleton loading={!roles}><span className="font-mono">{roles ? shortAddr(roles.allocator) : "GAUQYE...CMCWOK"}</span></Skeleton>
             </p>
           </CardContent>
         </Card>
@@ -340,7 +341,7 @@ export function OpsConsole({
           <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
             <CardTitle className="text-base">Curator Risk Governance</CardTitle>
             <span className="font-mono text-[11px] text-[var(--muted)]">
-              Curator: {roles ? shortAddr(roles.curator) : <span className="inline-block h-3 w-20 align-middle animate-pulse rounded bg-[var(--surface-subtle)]" />}
+              Curator: <Skeleton loading={!roles}><span>{roles ? shortAddr(roles.curator) : "GA7ZQP...NUODWI2"}</span></Skeleton>
             </span>
           </CardHeader>
           <CardContent className="space-y-4 pt-4">
@@ -735,7 +736,7 @@ export function OpsConsole({
             </div>
 
             <p className="text-xs text-[var(--muted)]">
-              Owner: {roles ? <span className="font-mono">{shortAddr(roles.owner)}</span> : <span className="inline-block h-3 w-20 align-middle animate-pulse rounded bg-[var(--surface-subtle)]" />}
+              Owner: <Skeleton loading={!roles}><span className="font-mono">{roles ? shortAddr(roles.owner) : "GDKGQ6...HEGFXBCL"}</span></Skeleton>
             </p>
           </CardContent>
         </Card>
@@ -748,14 +749,16 @@ export function OpsConsole({
         <CardContent className="p-0">
           <div className="divide-y divide-[var(--border)]">
             {venues.length === 0 ? (
-              <div className="space-y-3 p-5">
-                {[0, 1, 2].map((i) => (
-                  <div
-                    key={i}
-                    className="h-9 w-full animate-pulse rounded-lg bg-[var(--surface-subtle)]"
-                  />
-                ))}
-              </div>
+              <Skeleton loading={true}>
+                <div className="space-y-3 p-5">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-medium">Soroswap Liquidity Pool</span>
+                      <span className="font-mono">Tier 1 · Cap 40%</span>
+                    </div>
+                  ))}
+                </div>
+              </Skeleton>
             ) : (
               venues.map((v) => (
               <div

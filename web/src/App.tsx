@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StrKey } from "@stellar/stellar-sdk";
+import { forgetShapes } from "skullet";
+import { Skeleton, SkulletProvider } from "skullet/react";
 import { AlertTriangle, ArrowRight, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useScroll, useSpring } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
@@ -103,6 +105,14 @@ import {
   syncWalletModalTheme,
 } from "./lib/wallet";
 
+const VANE_SKULLET_THEME = {
+  light: { base: "rgb(12 10 8 / 0.07)", highlight: "rgb(255 255 255 / 0.65)" },
+  dark: { base: "rgb(255 255 255 / 0.08)", highlight: "rgb(255 255 255 / 0.14)" },
+  animation: "shimmer" as const,
+  speed: "fast" as const,
+  radius: "6px",
+};
+
 export default function App() {
   const [initialRoute] = useState<ParsedRoute>(() => {
     const parsed =
@@ -191,6 +201,7 @@ export default function App() {
           assetBalance: number;
           pendingRedeem: number;
           costBasisUsd: number | null;
+          loaded: boolean;
         }
       >
     >
@@ -200,16 +211,21 @@ export default function App() {
     assetBalance: 0,
     pendingRedeem: 0,
     costBasisUsd: null,
+    loaded: false,
   };
   const userShares = activeUserVault.vaultShares;
   const userAssetBal = activeUserVault.assetBalance;
   const userPendingRedeem = activeUserVault.pendingRedeem;
   const userCostBasisUsd = activeUserVault.costBasisUsd;
+  const userVaultLoading = Boolean(walletAddr && !userVaultMap[vaultId]?.loaded);
+  const summariesLoading = allVaultSummaries.length === 0;
   const [historyByVault, setHistoryByVault] = useState<
     Partial<Record<string, IndexedHistoryPoint[] | null>>
   >({});
   const [historyDays, setHistoryDays] = useState<number>(30);
-  const historyPoints = historyByVault[`${vaultId}:${historyDays}`] ?? null;
+  const historyKey = `${vaultId}:${historyDays}`;
+  const historyPoints = historyByVault[historyKey] ?? null;
+  const historyLoading = !(historyKey in historyByVault);
   const [activityEvents, setActivityEvents] = useState<VaultActivityEvent[]>([]);
   const [activityLoading, setActivityLoading] = useState<boolean>(false);
   const [slippageBps, setSlippageBps] = useState<number>(50);
@@ -321,6 +337,7 @@ export default function App() {
                 assetBalance: bals.assetBalance,
                 pendingRedeem: bals.pendingRedeem,
                 costBasisUsd: pos ? pos.costBasisAssets / 10_000_000 : null,
+                loaded: true,
               },
             }));
           })
@@ -332,6 +349,7 @@ export default function App() {
 
   const handleDisconnectWallet = useCallback(() => {
     disconnectStellarWallet();
+    forgetShapes();
     activeAddrRef.current = "";
     lastNetworkMismatchRef.current = false;
     setWalletAddr("");
@@ -407,6 +425,7 @@ export default function App() {
               assetBalance: bals.assetBalance,
               pendingRedeem: bals.pendingRedeem,
               costBasisUsd: pos ? pos.costBasisAssets / 10_000_000 : null,
+              loaded: true,
             },
           }));
         }
@@ -1327,6 +1346,7 @@ export default function App() {
 
   if (isEmbedMode) {
     return (
+      <SkulletProvider mode={theme} theme={VANE_SKULLET_THEME} reveal="smart">
       <MotionConfig reducedMotion="user">
         <TooltipProvider>
           <div className="min-h-screen bg-[var(--bg)] p-3 text-[var(--fg)] sm:p-4">
@@ -1370,6 +1390,7 @@ export default function App() {
                 setTransferTo={setTransferTo}
                 submitting={submitting}
                 loading={loading}
+                userLoading={userVaultLoading}
                 errorMsg={errorMsg}
                 onSync={() => {
                   void loadSnapshot();
@@ -1412,10 +1433,12 @@ export default function App() {
           </div>
         </TooltipProvider>
       </MotionConfig>
+      </SkulletProvider>
     );
   }
 
   return (
+    <SkulletProvider mode={theme} theme={VANE_SKULLET_THEME} reveal="smart">
     <MotionConfig reducedMotion="user">
     <TooltipProvider>
       <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
@@ -1554,6 +1577,7 @@ export default function App() {
                   activeVault={activeVault}
                   userAssetBal={userAssetBal}
                   userShares={userShares}
+                  userLoading={userVaultLoading}
                   sharePrice={vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1}
                   copiedId={copiedId}
                   onCopy={handleCopy}
@@ -1751,59 +1775,65 @@ export default function App() {
                         <div className="min-w-0 px-2.5 py-3 sm:p-4">
                           <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">Net APY</div>
                           <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--accent)]">
-                            {loading && !vault ? (
-                              <span className="inline-block h-6 w-16 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
-                            ) : (
-                              <NumberTicker
-                                value={weightedApyBps / 100}
-                                decimals={2}
-                                suffix="%"
-                                startOnView={false}
-                              />
-                            )}
+                            <Skeleton loading={loading && !vault}>
+                              {loading && !vault ? (
+                                <span>6.53%</span>
+                              ) : (
+                                <NumberTicker
+                                  value={weightedApyBps / 100}
+                                  decimals={2}
+                                  suffix="%"
+                                  startOnView={false}
+                                />
+                              )}
+                            </Skeleton>
                           </div>
                         </div>
                         <div className="min-w-0 px-2.5 py-3 sm:p-4">
                           <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">TVL</div>
                           <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--fg)]">
-                            {loading && !vault ? (
-                              <span className="inline-block h-6 w-20 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
-                            ) : vault && currency === "USD" ? (
-                              <NumberTicker
-                                value={vault.totalAssets / 10_000_000}
-                                decimals={2}
-                                prefix={activeVault.unitPrefix}
-                                suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
-                                locale="en-US"
-                                startOnView={false}
-                              />
-                            ) : vault ? (
-                              formatVaultAmount(vault.totalAssets, {
-                                unitPrefix: activeVault.unitPrefix,
-                                assetSymbol: activeVault.assetSymbol,
-                                compact: compactNumbers,
-                              })
-                            ) : (
-                              formatVaultAmount(0, {
-                                unitPrefix: activeVault.unitPrefix,
-                                assetSymbol: activeVault.assetSymbol,
-                              })
-                            )}
+                            <Skeleton loading={loading && !vault}>
+                              {loading && !vault ? (
+                                <span>$2,500.00</span>
+                              ) : vault && currency === "USD" ? (
+                                <NumberTicker
+                                  value={vault.totalAssets / 10_000_000}
+                                  decimals={2}
+                                  prefix={activeVault.unitPrefix}
+                                  suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
+                                  locale="en-US"
+                                  startOnView={false}
+                                />
+                              ) : vault ? (
+                                formatVaultAmount(vault.totalAssets, {
+                                  unitPrefix: activeVault.unitPrefix,
+                                  assetSymbol: activeVault.assetSymbol,
+                                  compact: compactNumbers,
+                                })
+                              ) : (
+                                formatVaultAmount(0, {
+                                  unitPrefix: activeVault.unitPrefix,
+                                  assetSymbol: activeVault.assetSymbol,
+                                })
+                              )}
+                            </Skeleton>
                           </div>
                         </div>
                         <div className="min-w-0 px-2.5 py-3 sm:p-4">
                           <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">Active Venues</div>
                           <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--fg)]">
-                            {loading && venues.length === 0 ? (
-                              <span className="inline-block h-6 w-10 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
-                            ) : (
-                              (() => {
-                                const activeCount = venues.filter((v) => v.status === "Active").length;
-                                return activeCount < venues.length
-                                  ? `${activeCount}/${venues.length}`
-                                  : String(venues.length);
-                              })()
-                            )}
+                            <Skeleton loading={loading && venues.length === 0}>
+                              {loading && venues.length === 0 ? (
+                                <span>4</span>
+                              ) : (
+                                (() => {
+                                  const activeCount = venues.filter((v) => v.status === "Active").length;
+                                  return activeCount < venues.length
+                                    ? `${activeCount}/${venues.length}`
+                                    : String(venues.length);
+                                })()
+                              )}
+                            </Skeleton>
                           </div>
                         </div>
                       </div>
@@ -2044,6 +2074,9 @@ export default function App() {
                 setTransferTo={setTransferTo}
                 submitting={submitting}
                 loading={loading}
+                userLoading={userVaultLoading}
+                summariesLoading={summariesLoading}
+                historyLoading={historyLoading}
                 errorMsg={errorMsg}
                 explorerContractBase={explorerContractBase}
                 explorerTxBase={explorerTxBase}
@@ -2120,5 +2153,6 @@ export default function App() {
         </div>
       </TooltipProvider>
     </MotionConfig>
+    </SkulletProvider>
   );
 }

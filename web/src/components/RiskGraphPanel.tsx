@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bell, Lock, ShieldCheck, Terminal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { Skeleton } from "skullet/react";
 import { StatusIcon } from "@/components/motion/status-icon";
 import { TextMorph } from "@/components/motion/text-morph";
 import { SPRING_SWAP } from "@/lib/ease";
@@ -192,10 +193,15 @@ export function RiskGraphPanel({
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
         {venues.length === 0
           ? [0, 1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="h-[88px] animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]"
-              />
+              <Skeleton key={i} loading={true}>
+                <div className="flex h-[88px] items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold">Soroswap LP</div>
+                    <div className="text-[11px] text-[var(--muted)]">Grade A · 92/100</div>
+                  </div>
+                  <span className="font-mono text-sm font-semibold">8.10%</span>
+                </div>
+              </Skeleton>
             ))
           : venues.map((v) => {
           const p = getRiskProfile(v.protocolTag, {
@@ -513,18 +519,20 @@ export function RiskGraphPanel({
               </Button>
             </div>
 
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.pre
-                key={`${activeEndpoint}-${apiStatus}-${apiBody.length}`}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className="max-h-56 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]"
-              >
-                {apiBody || "Loading live vault exposure..."}
-              </motion.pre>
-            </AnimatePresence>
+            <Skeleton loading={apiLoading && !apiBody}>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.pre
+                  key={`${activeEndpoint}-${apiStatus}-${apiBody.length}`}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="max-h-56 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]"
+                >
+                  {apiBody || '{\n  "vault": "Vane USDC Vault",\n  "blendedApyBps": 633,\n  "totalAssets": 25747100000\n}'}
+                </motion.pre>
+              </AnimatePresence>
+            </Skeleton>
           </CardContent>
         </Card>
       </div>
@@ -751,10 +759,16 @@ export function RiskGraphPanel({
               </div>
             </>
           ) : (
-            <div className="space-y-2.5">
-              <div className="h-12 animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
-              <div className="h-12 animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
-            </div>
+            <Skeleton loading={true}>
+              <div className="space-y-2.5">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs">
+                  Guardian alert status check in progress across all active venues
+                </div>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs">
+                  Mainnet readiness checklist loading verification telemetry
+                </div>
+              </div>
+            </Skeleton>
           )}
         </CardContent>
       </Card>
