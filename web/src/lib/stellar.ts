@@ -496,10 +496,12 @@ const ROUTER_ERROR_MESSAGES: Record<number, string> = {
   3: "Vault deposits are currently paused by the Guardian safety circuit breaker.",
   4: "Enter an amount greater than zero.",
   8: "Insufficient vault shares for this withdrawal.",
+  9: "Pool slippage limit exceeded for this trade size. Try a smaller amount or higher slippage.",
   11: "Amount exceeds available instant liquidity. Request an async withdrawal instead.",
   16: "Vault Price Anchor safety guard triggered due to rapid underlying pool movement. Try again shortly.",
   23: "Output fell below your slippage limit. Increase slippage tolerance or lower the trade size.",
   31: "Vault deposit limit reached.",
+  114: "Pool liquidity shifted during swap calculation. Retry or try a slightly different amount.",
 };
 
 function formatContractError(err: unknown): Error {

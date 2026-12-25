@@ -35,7 +35,7 @@ const VAULT_ROUTERS: Record<
   },
   eur: {
     id: "eur",
-    routerId: "CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY",
+    routerId: "CCG5YFBVMQSB2LZWLF5VVIJWC5KQ2PZB7UB6BBN3ITNYMCPYT6VWFJWN",
     vaultName: "Vane EUR Vault",
     assetSymbol: "EUR",
     shareSymbol: "vEUR",

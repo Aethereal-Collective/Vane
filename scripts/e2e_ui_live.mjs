@@ -381,6 +381,56 @@ async function main() {
     );
 
     // ------------------------------------------------------------------
+    // 5b. Real UI Cross-Asset Zap-In (100 XLM -> vEUR 1-TX multi-hop)
+    // ------------------------------------------------------------------
+    await page.waitForFunction(
+      () => !document.body.innerText.includes("Confirming..."),
+      undefined,
+      { timeout: 25000 }
+    );
+    await page.click('button:has-text("vEUR")');
+    await page.waitForFunction(
+      () => window.location.pathname.includes("/vaults/eur"),
+      undefined,
+      { timeout: 15000 }
+    );
+    await page.click('[role="tab"]:has-text("Deposit")');
+    await page.waitForTimeout(800);
+
+    await page.click('[aria-label="Pay with asset"]');
+    await page.waitForSelector('[role="listbox"]', { timeout: 5000 });
+    await page.click('[role="option"]:has-text("XLM")');
+
+    await page.locator('input[aria-label="Amount in XLM"]').fill("100");
+    await page.waitForSelector('button:has-text("Swap & Deposit"):not([disabled])', {
+      timeout: 20000,
+    });
+    await page.click('button:has-text("Swap & Deposit")');
+
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes("Swap & Deposit confirmed") ||
+        document.body.innerText.includes("Swap & Deposit failed"),
+      undefined,
+      { timeout: 60000 }
+    );
+    const eurZapResult = await page.evaluate(() => {
+      const txt = document.body.innerText;
+      const confirmed = txt.includes("Swap & Deposit confirmed");
+      const errMatch = txt.match(/Swap & Deposit failed[\s\S]{0,200}/);
+      const txLink =
+        Array.from(document.querySelectorAll('a[href*="/tx/"]'))
+          .pop()
+          ?.getAttribute("href") || "";
+      return { confirmed, err: errMatch?.[0] || "", txLink };
+    });
+    record(
+      "Real UI Cross-Asset Zap-In (100 XLM -> vEUR 1-TX) confirmed on-chain",
+      eurZapResult.confirmed,
+      eurZapResult.confirmed ? `tx=${eurZapResult.txLink}` : eurZapResult.err
+    );
+
+    // ------------------------------------------------------------------
     // 6. Auto-detect Wallet Address Change (without clicking Switch)
     // ------------------------------------------------------------------
     await page.waitForFunction(

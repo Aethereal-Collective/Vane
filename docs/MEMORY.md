@@ -44,7 +44,7 @@
   - Morpho V2 / Timelock Config: `max_rate_bps = 5000`, `profit_unlock_period = 21600`, `timelock_seconds = 86400`
 - **vXLM Router (`vXLM` / Native XLM SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`):** `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT`
   - 24h Timelocked Morpho V2 Upgrade `submit_upgrade` TX: `0cbf31e6782a89798b83f2a4fda20ca733f79db53cb25cc66fc7e95ecc2554c3` (`executable_at: 1798165919`)
-- **vEUR Router (`vEUR` / Circle EURC SAC `CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ`):** `CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY`
+- **vEUR Router (`vEUR` / Circle EURC SAC `CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ`):** `CCG5YFBVMQSB2LZWLF5VVIJWC5KQ2PZB7UB6BBN3ITNYMCPYT6VWFJWN`
   - `CAP-87` `ML-DSA-65` PQ Key TX: `ede87e9137862d0468951b20fbc761b7f2070326d20e1e45221e0f5c5a1ccf0d`
   - Morpho V2 / Timelock Config: `max_rate_bps = 5000`, `profit_unlock_period = 21600`, `timelock_seconds = 86400`
 - **Verification Matrix:** `103/103` Rust `cargo test`, `10/10` Mutation Testing KILLED (`scripts/mutation_test.mjs`), `28/28` Live Testnet UAT (`npm run uat:live`), `24/24` Web Vitest, `4/4` `@vane/sdk`, `2/2` `@vane/cli`.
