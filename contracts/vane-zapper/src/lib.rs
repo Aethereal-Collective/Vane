@@ -5,9 +5,6 @@ use soroban_sdk::{
     Address, Env, IntoVal, Symbol,
 };
 
-const FEE_NUM: i128 = 997;
-const FEE_DENOM: i128 = 1_000;
-
 #[contractclient(name = "SoroswapPairClient")]
 pub trait SoroswapPairInterface {
     fn token_0(env: Env) -> Address;
@@ -120,16 +117,21 @@ impl VaneZapper {
         if reserve_in <= 0 || reserve_out <= 0 {
             return Err(ZapperError::InsufficientLiquidity);
         }
-        let amount_in_with_fee = amount_in
-            .checked_mul(FEE_NUM)
-            .ok_or(ZapperError::Overflow)?;
-        let numerator = amount_in_with_fee
+        let fee = amount_in
+            .checked_mul(3)
+            .ok_or(ZapperError::Overflow)?
+            .checked_add(999)
+            .ok_or(ZapperError::Overflow)?
+            / 1_000;
+        let net_in = amount_in.checked_sub(fee).ok_or(ZapperError::Overflow)?;
+        if net_in <= 0 {
+            return Err(ZapperError::InsufficientLiquidity);
+        }
+        let numerator = net_in
             .checked_mul(reserve_out)
             .ok_or(ZapperError::Overflow)?;
         let denominator = reserve_in
-            .checked_mul(FEE_DENOM)
-            .ok_or(ZapperError::Overflow)?
-            .checked_add(amount_in_with_fee)
+            .checked_add(net_in)
             .ok_or(ZapperError::Overflow)?;
         if denominator <= 0 {
             return Err(ZapperError::InsufficientLiquidity);
@@ -1322,5 +1324,17 @@ mod test {
             ),
             Err(Ok(ZapperError::SlippageExceeded))
         );
+    }
+
+    #[test]
+    fn test_compute_amount_out_satisfies_soroswap_ceil_fee_k_invariant() {
+        let amount_in = 61_282i128;
+        let reserve_in = 5_199_179i128;
+        let reserve_out = 73_426_728_212i128;
+        let out = VaneZapper::compute_amount_out(amount_in, reserve_in, reserve_out).unwrap();
+        let ceil_fee = (amount_in * 3 + 999) / 1_000;
+        let lhs = (reserve_in + amount_in - ceil_fee) * (reserve_out - out);
+        let rhs = reserve_in * reserve_out;
+        assert!(lhs >= rhs, "K invariant violated: lhs={} < rhs={}", lhs, rhs);
     }
 }
