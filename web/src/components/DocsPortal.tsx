@@ -312,14 +312,14 @@ const vane = new VaneClient({
                 method: "tools/call",
                 params: {
                   name: "quote_smart_route",
-                  arguments: { from_vault: "usdc", to_vault: "xlm", amount: "100" },
+                  arguments: { fromAsset: "usdc", toVault: "xlm", amount: 100 },
                 },
               }
             : {
                 jsonrpc: "2.0",
                 id: 4,
                 method: "tools/call",
-                params: { name: "get_fx_rates", arguments: { currency: "IDR" } },
+                params: { name: "get_fx_rates", arguments: { toCurrency: "IDR", amountUsd: 100 } },
               };
     try {
       const res = await fetch("/api/mcp", {
