@@ -291,21 +291,28 @@ impl VaneSoroswapAdapter {
         if amount_in <= 0 || reserve_in <= 0 || reserve_out <= 0 {
             return Ok(0);
         }
-        let amount_in_with_fee = amount_in
-            .checked_mul(997)
+        let fee = amount_in
+            .checked_mul(3)
+            .ok_or(SoroswapAdapterError::Overflow)?
+            .checked_add(999)
+            .ok_or(SoroswapAdapterError::Overflow)?
+            / 1_000;
+        let net_in = amount_in
+            .checked_sub(fee)
             .ok_or(SoroswapAdapterError::Overflow)?;
-        let num = amount_in_with_fee
+        if net_in <= 0 {
+            return Ok(0);
+        }
+        let num = net_in
             .checked_mul(reserve_out)
             .ok_or(SoroswapAdapterError::Overflow)?;
         let den = reserve_in
-            .checked_mul(1000)
-            .and_then(|v| v.checked_add(amount_in_with_fee))
+            .checked_add(net_in)
             .ok_or(SoroswapAdapterError::Overflow)?;
         if den <= 0 {
             return Ok(0);
         }
-        let out = num / den;
-        Ok(out.saturating_sub(1))
+        Ok(num / den)
     }
 
     fn pair_tokens_and_reserves(

@@ -337,3 +337,18 @@ fn test_soroswap_stale_oracle_and_admin_transfer() {
     adapter.propose_admin(&new_admin);
     adapter.accept_admin();
 }
+
+#[test]
+fn test_soroswap_adapter_ceil_fee_k_invariant_odd_stroops() {
+    let amount_in = 3_974_156i128;
+    let reserve_in = 8_558_710_075_215i128;
+    let reserve_out = 19_324_206_278_569i128;
+    let out = VaneSoroswapAdapter::get_amount_out(amount_in, reserve_in, reserve_out).unwrap();
+    let ceil_fee = (amount_in * 3 + 999) / 1_000;
+    let lhs = (reserve_in + amount_in - ceil_fee) * (reserve_out - out);
+    let rhs = reserve_in * reserve_out;
+    assert!(
+        lhs >= rhs,
+        "Soroswap ceiling-fee K invariant violated: lhs={lhs}, rhs={rhs}, out={out}"
+    );
+}

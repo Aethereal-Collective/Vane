@@ -310,6 +310,15 @@ async function main() {
     await page.click('button:has-text("Direct Pool")');
     await page.waitForTimeout(300);
 
+    // Select 1.0% slippage via Show more and wait for re-quote debounce
+    await page.click('button:has-text("Show more")');
+    await page.waitForSelector('button:has-text("1.0%")', { timeout: 5000 });
+    await page.click('button:has-text("1.0%")');
+    await page.waitForTimeout(1500);
+    await page.waitForSelector('button:has-text("Direct Pool")', { timeout: 10000 });
+    await page.click('button:has-text("Direct Pool")');
+    await page.waitForTimeout(300);
+
     await page.click('button:has-text("Swap & Deposit")');
     await page.waitForFunction(
       () =>
