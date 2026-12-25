@@ -148,12 +148,17 @@ export function AllocationMethodology({
                     </span>
                   )}
                   <Input
-                    type="number"
-                    min="0"
-                    step="any"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    spellCheck={false}
                     aria-label={`Simulated deposit amount in ${activeVault.assetSymbol}`}
                     value={simAmountStr ?? String(simAmount)}
-                    onChange={(e) => onSimAmountChange(e.target.value)}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, "");
+                      const [head, ...rest] = cleaned.split(".");
+                      onSimAmountChange(rest.length > 0 ? `${head}.${rest.join("")}` : head);
+                    }}
                     className={`h-9 ${activeVault.unitPrefix ? "pl-6" : "pl-3"} pr-14 font-mono text-base`}
                   />
                   <span className="pointer-events-none absolute right-3 font-mono text-[11px] font-medium text-[var(--muted)]">

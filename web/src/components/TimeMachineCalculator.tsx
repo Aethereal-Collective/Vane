@@ -94,10 +94,16 @@ export function TimeMachineCalculator({
               )}
               <input
                 id="time-machine-amount"
-                type="number"
-                min={0}
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                spellCheck={false}
                 value={amountText}
-                onChange={(e) => setAmountText(e.target.value.replace(/-/g, ""))}
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, "");
+                  const [head, ...rest] = cleaned.split(".");
+                  setAmountText(rest.length > 0 ? `${head}.${rest.join("")}` : head);
+                }}
                 className={`h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] ${
                   activeVault.unitPrefix ? "pl-7" : "pl-3"
                 } pr-3 font-mono text-sm font-semibold text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none`}

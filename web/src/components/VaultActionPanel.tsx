@@ -484,16 +484,21 @@ export function VaultActionPanel({
             </span>
           )}
           <Input
-            type="number"
-            min="0"
-            step="any"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            spellCheck={false}
             aria-label={
               isAssetInput
                 ? `Amount in ${(isZapMode ? payVault : activeVault).assetSymbol}`
                 : `Shares amount in ${activeVault.shareSymbol}`
             }
             value={amountInput}
-            onChange={(e) => setAmountInput(e.target.value.replace(/-/g, ""))}
+            onChange={(e) => {
+              const cleaned = e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, "");
+              const [head, ...rest] = cleaned.split(".");
+              setAmountInput(rest.length > 0 ? `${head}.${rest.join("")}` : head);
+            }}
             className={`${
               isAssetInput && (isZapMode ? payVault.unitPrefix : activeVault.unitPrefix)
                 ? "pl-7"
