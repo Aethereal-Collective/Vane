@@ -383,6 +383,11 @@ async function main() {
     // ------------------------------------------------------------------
     // 6. Auto-detect Wallet Address Change (without clicking Switch)
     // ------------------------------------------------------------------
+    await page.waitForFunction(
+      () => !document.body.innerText.includes("Confirming..."),
+      undefined,
+      { timeout: 25000 }
+    );
     const short2 = `${publicKey2.slice(0, 6)}...${publicKey2.slice(-6)}`;
     await page.evaluate((nextAddr) => {
       window.__e2eWallet.publicKey = nextAddr;
@@ -391,10 +396,9 @@ async function main() {
 
     await page.waitForFunction(
       (expectedShort) =>
-        document.body.innerText.includes(expectedShort) ||
-        document.body.innerText.includes("Wallet account updated"),
+        (document.querySelector("header")?.innerText || "").includes(expectedShort),
       short2,
-      { timeout: 10000 }
+      { timeout: 12000 }
     );
     const addrDetected = await page.evaluate((expectedShort) => {
       const headerTxt = document.querySelector("header")?.innerText || "";

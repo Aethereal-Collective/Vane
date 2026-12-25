@@ -133,6 +133,7 @@ export function subscribeWalletChanges(
 
   let disposed = false;
   let inFlight = false;
+  let rerunRequested = false;
   let lastAddr: string | null = null;
   let lastPassphrase: string | null = null;
 
@@ -148,8 +149,12 @@ export function subscribeWalletChanges(
   };
 
   const pollNow = async () => {
-    if (disposed || inFlight) return;
+    if (disposed) return;
     if (typeof document !== "undefined" && document.hidden) return;
+    if (inFlight) {
+      rerunRequested = true;
+      return;
+    }
     inFlight = true;
     try {
       const live = await fetchLiveWalletState();
@@ -158,18 +163,12 @@ export function subscribeWalletChanges(
       // ignore transient extension messaging errors
     } finally {
       inFlight = false;
+      if (rerunRequested && !disposed) {
+        rerunRequested = false;
+        void pollNow();
+      }
     }
   };
-
-  const unsubState = StellarWalletsKit.on(KitEventType.STATE_UPDATED, (ev) => {
-    const addr = ev.payload.address && ev.payload.address.startsWith("G") ? ev.payload.address : null;
-    const passphrase = ev.payload.networkPassphrase || null;
-    emitIfChanged({
-      address: addr,
-      network: null,
-      networkPassphrase: passphrase,
-    });
-  });
 
   const unsubDisconnect = StellarWalletsKit.on(KitEventType.DISCONNECT, () => {
     if (!disposed) {
@@ -212,7 +211,6 @@ export function subscribeWalletChanges(
 
   return () => {
     disposed = true;
-    unsubState();
     unsubDisconnect();
     window.removeEventListener("focus", onFocus);
     document.removeEventListener("visibilitychange", onVisibility);

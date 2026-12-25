@@ -529,8 +529,12 @@ export default function App() {
     }
   }
 
+  const isWalletConnected = Boolean(walletAddr);
+  const loadSnapshotRef = useRef(loadSnapshot);
+  loadSnapshotRef.current = loadSnapshot;
+
   useEffect(() => {
-    if (!walletAddr) return;
+    if (!isWalletConnected) return;
     return subscribeWalletChanges(
       (live) => {
         if (live.address && live.address !== activeAddrRef.current) {
@@ -572,7 +576,7 @@ export default function App() {
               },
               3500
             );
-            void loadSnapshot(true);
+            void loadSnapshotRef.current(true);
           }
         }
       },
@@ -588,7 +592,7 @@ export default function App() {
       },
       2000
     );
-  }, [walletAddr, network, applyConnectedAddress, pushToast, loadSnapshot, resetUserState]);
+  }, [isWalletConnected, network, applyConnectedAddress, pushToast, resetUserState]);
 
   async function handleZapDeposit(params: {
     payVaultId: VaultId;
