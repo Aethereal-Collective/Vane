@@ -41,6 +41,10 @@ import {
   type NetworkMode,
   type VaultId,
 } from "./lib/config";
+import {
+  fetchLiveFxRates,
+  useDisplayCurrency,
+} from "./lib/currency";
 import { getRouteTopology, type SmartRouteCandidate } from "./lib/smartRouter";
 import {
   computeVaultNetApyBps,
@@ -157,6 +161,12 @@ export default function App() {
       JSON.stringify({ hideBalances, compactNumbers })
     );
   }, [hideBalances, compactNumbers]);
+
+  const { currency, setCurrency, rates: fxRates, allCodes: allCurrencies } = useDisplayCurrency();
+
+  useEffect(() => {
+    void fetchLiveFxRates();
+  }, []);
   const initialSnap = useMemo(() => readCachedSnapshot(initialRoute.vaultId), [initialRoute.vaultId]);
   const network: NetworkMode = "testnet";
   const [vault, setVault] = useState<LiveVaultState | null>(() => initialSnap?.vault ?? null);
@@ -982,6 +992,14 @@ export default function App() {
         keywords: "dark light mode",
         onSelect: () => toggleThemeWithTransition(),
       },
+      ...(["USD", "IDR", "EUR", "GBP", "JPY", "SGD"] as const).map((code) => ({
+        id: `cur-${code}`,
+        group: "Actions" as const,
+        label: `Display Currency: ${code}`,
+        hint: currency === code ? "Active" : "FX",
+        keywords: `currency fiat ${code}`,
+        onSelect: () => setCurrency(code),
+      })),
       {
         id: "tab-overview",
         group: "Vault Tabs",
@@ -1350,6 +1368,10 @@ export default function App() {
                   onToggleHideBalances={() => setHideBalances((v) => !v)}
                   compactNumbers={compactNumbers}
                   onToggleCompactNumbers={() => setCompactNumbers((v) => !v)}
+                  currency={currency}
+                  onChangeCurrency={setCurrency}
+                  allCurrencies={allCurrencies}
+                  fxRates={fxRates}
                 />
 
                 <WalletMenu
@@ -1574,7 +1596,7 @@ export default function App() {
                           <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--fg)]">
                             {loading && !vault ? (
                               <span className="inline-block h-6 w-20 animate-pulse rounded-md bg-[var(--surface-subtle)]" />
-                            ) : vault ? (
+                            ) : vault && currency === "USD" ? (
                               <NumberTicker
                                 value={vault.totalAssets / 10_000_000}
                                 decimals={2}
@@ -1583,6 +1605,12 @@ export default function App() {
                                 locale="en-US"
                                 startOnView={false}
                               />
+                            ) : vault ? (
+                              formatVaultAmount(vault.totalAssets, {
+                                unitPrefix: activeVault.unitPrefix,
+                                assetSymbol: activeVault.assetSymbol,
+                                compact: compactNumbers,
+                              })
                             ) : (
                               formatVaultAmount(0, {
                                 unitPrefix: activeVault.unitPrefix,

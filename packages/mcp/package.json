@@ -1,0 +1,31 @@
+{
+  "name": "@vane/mcp",
+  "version": "1.0.0",
+  "description": "Stdio-to-Streamable-HTTP MCP connector for Vane Protocol (14 Stellar vault, Smart Route, risk, FX, and unsigned XDR services)",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "vane-mcp": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "keywords": [
+    "mcp",
+    "stellar",
+    "soroban",
+    "defi",
+    "vane"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}

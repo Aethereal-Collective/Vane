@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "vane-protocol": {
+      "command": "npx",
+      "args": ["-y", "@vane/mcp"],
+      "env": {
+        "VANE_MCP_URL": "https://vane.aethereal.top/api/mcp"
+      }
+    }
+  }
+}

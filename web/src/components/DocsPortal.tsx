@@ -230,9 +230,12 @@ const vane = new VaneClient({
   partnerId: ${cleanPartnerId},
 });
 
-// 1. Fetch live APY & venue exposure: GET https://vane.aethereal.top/api/v1/vault/exposure
-// 2. Build unsigned Soroban XDR via MCP (POST https://vane.aethereal.top/api/mcp -> build_deposit_xdr)
-//    or call deposit_with_partner(user, amount, minSharesOut, ${cleanPartnerId}) directly.`;
+// 1. Streamable HTTP MCP (14 tools + 3 resources): https://vane.aethereal.top/api/mcp
+//    Tools: list_vaults, get_vault_exposure, get_user_position, get_safety_alerts, get_risk_graph,
+//           get_vault_history, preview_deposit, preview_withdraw, quote_smart_route, get_fx_rates,
+//           get_protocol30_status, build_deposit_xdr, build_withdraw_xdr, build_zap_deposit_xdr
+// 2. Stdio MCP Connector (Claude Desktop / Cursor / Antigravity):
+//    { "mcpServers": { "vane-protocol": { "command": "npx", "args": ["-y", "@vane/mcp"] } } }`;
 
   const muxedSnippet = `// Send XLM/USDC directly to this deterministic CAP-84 W... address from any Stellar wallet:
 // ${muxedPartnerAddress}

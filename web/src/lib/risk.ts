@@ -1,3 +1,9 @@
+import {
+  formatInDisplayCurrency,
+  getAssetUsdPrice,
+  getDisplayCurrency,
+} from "./currency";
+
 export type RiskTierLabel = "TIER A" | "TIER B" | "TIER C";
 
 export interface VenueRiskInput {
@@ -357,19 +363,11 @@ export function computeWaterFillingAllocation(
 }
 
 export function formatCompactUsd(usd: number): string {
-  if (usd >= 1_000_000) return `$${(usd / 1_000_000).toFixed(1)}M`;
-  if (usd >= 1_000) return `$${(usd / 1_000).toFixed(1)}K`;
-  return `$${usd.toFixed(0)}`;
+  return formatInDisplayCurrency(usd, { compact: true });
 }
 
 export function formatUsd(raw7: number): string {
-  const val = raw7 / 10_000_000;
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(val);
+  return formatInDisplayCurrency(raw7 / 10_000_000);
 }
 
 export function formatAsset(raw7: number, _symbol?: string): string {
@@ -383,11 +381,21 @@ export function formatVaultAmount(
     assetSymbol?: string;
     compact?: boolean;
     decimals?: number;
+    preserveNative?: boolean;
   }
 ): string {
   const val = raw7 / 10_000_000;
-  const prefix = opts?.unitPrefix ?? "$";
   const symbol = opts?.assetSymbol ?? "USDC";
+
+  if (!opts?.preserveNative && getDisplayCurrency() !== "USD") {
+    const usdVal = val * getAssetUsdPrice(symbol);
+    return formatInDisplayCurrency(usdVal, {
+      compact: opts?.compact,
+      decimals: opts?.decimals,
+    });
+  }
+
+  const prefix = opts?.unitPrefix ?? "$";
   const decimals = opts?.decimals ?? 2;
 
   if (opts?.compact && Math.abs(val) >= 1_000) {

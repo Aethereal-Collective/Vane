@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "vane-protocol": {
+      "serverUrl": "https://vane.aethereal.top/api/mcp"
+    }
+  }
+}

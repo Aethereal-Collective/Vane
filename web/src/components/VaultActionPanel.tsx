@@ -437,6 +437,7 @@ export function VaultActionPanel({
                   ? formatVaultAmount(isZapMode ? payAssetBalance : userAssetBal, {
                       unitPrefix: (isZapMode ? payVault : activeVault).unitPrefix,
                       assetSymbol: (isZapMode ? payVault : activeVault).assetSymbol,
+                      preserveNative: true,
                     })
                   : `${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`
                 : undefined
@@ -451,11 +452,13 @@ export function VaultActionPanel({
                   ? `Balance: ${formatVaultAmount(isZapMode ? payAssetBalance : userAssetBal, {
                       unitPrefix: (isZapMode ? payVault : activeVault).unitPrefix,
                       assetSymbol: (isZapMode ? payVault : activeVault).assetSymbol,
+                      preserveNative: true,
                     })}`
                   : tab === "withdraw" && withdrawUnit === "assets"
                     ? `Avail: ${formatVaultAmount(userShares * sharePriceRatio, {
                         unitPrefix: activeVault.unitPrefix,
                         assetSymbol: activeVault.assetSymbol,
+                        preserveNative: true,
                       })}`
                     : `Balance: ${(userShares / 10_000_000).toFixed(2)} ${activeVault.shareSymbol}`}
           </span>
@@ -613,12 +616,14 @@ export function VaultActionPanel({
                         ? formatVaultAmount(activeRoute.amountOut, {
                             unitPrefix: activeVault.unitPrefix,
                             assetSymbol: activeVault.assetSymbol,
+                            preserveNative: true,
                           })
                         : amountNum > 0
                           ? "Comparing routes..."
                           : formatVaultAmount(0, {
                               unitPrefix: activeVault.unitPrefix,
                               assetSymbol: activeVault.assetSymbol,
+                              preserveNative: true,
                             })}
                     </span>
                   </div>
@@ -694,6 +699,7 @@ export function VaultActionPanel({
                                 {formatVaultAmount(route.amountOut, {
                                   unitPrefix: activeVault.unitPrefix,
                                   assetSymbol: activeVault.assetSymbol,
+                                  preserveNative: true,
                                 })}
                               </span>
                             </div>
@@ -713,6 +719,7 @@ export function VaultActionPanel({
                             {formatVaultAmount(routeBundle.sdexBenchmark.amountOutStroops, {
                               unitPrefix: activeVault.unitPrefix,
                               assetSymbol: activeVault.assetSymbol,
+                              preserveNative: true,
                             })}{" "}
                             (Ref)
                           </span>

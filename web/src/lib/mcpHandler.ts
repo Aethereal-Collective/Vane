@@ -16,24 +16,101 @@ import {
   fetchLiveVaultHistory,
   resolveVaultParam,
 } from "./apiHandlers.js";
+import { buildLiveRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID = "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT";
-const DEFAULT_ASSET_ID =
-  process.env.VITE_VANE_ASSET_ID ||
-  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-const SHARE_SYMBOL =
-  DEFAULT_ASSET_ID === "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
-    ? "vXLM"
-    : "vUSDC";
-const ASSET_SYMBOL = SHARE_SYMBOL === "vXLM" ? "XLM" : "USDC";
+const VANE_ZAPPER_ID = "CBNNCQSF47VCBXU672TW6TZOBQQWM5I55JU33IY7NDMOZSAJDPXQBO2U";
 const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
 const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const STROOPS = 10_000_000;
 
+type VaultKey = "usdc" | "xlm" | "eur";
+
+const VAULT_ASSETS: Record<VaultKey, { assetId: string; assetSymbol: string; shareSymbol: string }> = {
+  usdc: {
+    assetId: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    assetSymbol: "USDC",
+    shareSymbol: "vUSDC",
+  },
+  xlm: {
+    assetId: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    assetSymbol: "XLM",
+    shareSymbol: "vXLM",
+  },
+  eur: {
+    assetId: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
+    assetSymbol: "EUR",
+    shareSymbol: "vEUR",
+  },
+};
+
+const SOROSWAP_ZAP_PAIRS: Record<string, string> = {
+  "usdc-xlm": "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
+  "xlm-usdc": "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
+  "usdc-eur": "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
+  "eur-usdc": "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
+  "eur-xlm": "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
+  "xlm-eur": "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
+};
+
+function normalizeVaultKey(raw?: string): VaultKey {
+  const k = (raw || "").toLowerCase();
+  if (k === "usdc" || k === "vusdc") return "usdc";
+  if (k === "eur" || k === "eurc" || k === "veur") return "eur";
+  return "xlm";
+}
+
+function getZapTopology(fromVault: VaultKey, toVault: VaultKey) {
+  if (fromVault === toVault) return null;
+  const midVault = (["usdc", "xlm", "eur"] as const).find(
+    (v) => v !== fromVault && v !== toVault
+  );
+  if (!midVault) return null;
+  return {
+    fromVault,
+    toVault,
+    midVault,
+    directPair: SOROSWAP_ZAP_PAIRS[`${fromVault}-${toVault}`],
+    pairA: SOROSWAP_ZAP_PAIRS[`${fromVault}-${midVault}`],
+    pairB: SOROSWAP_ZAP_PAIRS[`${midVault}-${toVault}`],
+  };
+}
+
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 
+export const MCP_RESOURCES = [
+  {
+    uri: "vane://vaults",
+    name: "Vane Multi-Vault Registry & Live State",
+    description: "Live TVL, share price, net APY, and active venues for vUSDC, vXLM, and vEUR.",
+    mimeType: "application/json",
+  },
+  {
+    uri: "vane://contracts",
+    name: "Vane Stellar Contract Registry",
+    description: "Live Stellar Testnet router, SAC asset, VaneZapper v2, and pool contract IDs.",
+    mimeType: "application/json",
+  },
+  {
+    uri: "vane://fx/rates",
+    name: "Live Global FX Rates",
+    description: "Live USD-base exchange rates across 166 ISO-4217 currencies.",
+    mimeType: "application/json",
+  },
+];
+
 export const MCP_TOOLS = [
+  {
+    name: "list_vaults",
+    description:
+      "List all Vane isolated vaults (vUSDC, vXLM, vEUR) with live on-chain TVL, share price, net APY, and active venue counts.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
   {
     name: "get_vault_exposure",
     description:
@@ -51,9 +128,46 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: "get_user_position",
+    description:
+      "Read a user's live vault shares, pending async redemptions, cost basis, unrealized PnL, and underlying wallet SAC balance for a Vane vault.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        userAddress: {
+          type: "string",
+          description: "Stellar G... public key.",
+        },
+        vault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault ID (defaults to xlm).",
+        },
+      },
+      required: ["userAddress"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "get_safety_alerts",
     description:
       "Inspect live on-chain safety alerts across Vane adapters (utilization WindDown, paused state, impaired venues).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        vault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault ID (defaults to xlm).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_risk_graph",
+    description:
+      "Compute the live risk dependency graph, counterparty scores, and safety breakdown for all venues in a Vane vault.",
     inputSchema: {
       type: "object",
       properties: {
@@ -90,7 +204,7 @@ export const MCP_TOOLS = [
   {
     name: "preview_deposit",
     description:
-      `Simulate preview_deposit(amount) on the live Stellar Testnet VaneRouter contract and compute expected vault shares.`,
+      "Simulate preview_deposit(amount) on the live Stellar Testnet VaneRouter contract and compute expected vault shares.",
     inputSchema: {
       type: "object",
       properties: {
@@ -101,10 +215,80 @@ export const MCP_TOOLS = [
         },
         amountUsdc: {
           type: "number",
-          description: `Positive deposit amount in the vault's asset (for example 100 or 250.5).`,
+          description: "Positive deposit amount in the vault's asset (for example 100 or 250.5).",
         },
       },
       required: ["amountUsdc"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "preview_withdraw",
+    description:
+      "Simulate preview_redeem(shares) on a live Vane vault and check instant idle liquidity buffer availability.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        vault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault ID (defaults to xlm).",
+        },
+        shares: {
+          type: "number",
+          description: "Positive vault share amount to redeem.",
+        },
+      },
+      required: ["shares"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "quote_smart_route",
+    description:
+      "Evaluate Direct, 2-Hop, and Split cross-asset Zap-In routes on live Stellar pools via VaneZapper v2 and rank by best return and price impact.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fromAsset: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Input asset paid by user.",
+        },
+        toVault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault to deposit into.",
+        },
+        amount: {
+          type: "number",
+          description: "Positive input amount in fromAsset units.",
+        },
+        slippageBps: {
+          type: "number",
+          description: "Slippage tolerance in basis points (default 50 = 0.50%).",
+        },
+      },
+      required: ["fromAsset", "toVault", "amount"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_fx_rates",
+    description:
+      "Fetch live global FX rates across 166 ISO-4217 currencies (USD base) and optionally convert an amount.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        toCurrency: {
+          type: "string",
+          description: "Optional 3-letter ISO-4217 currency code (for example IDR, JPY, EUR, GBP).",
+        },
+        amountUsd: {
+          type: "number",
+          description: "Optional USD amount to convert into toCurrency.",
+        },
+      },
       additionalProperties: false,
     },
   },
@@ -121,21 +305,26 @@ export const MCP_TOOLS = [
   {
     name: "build_deposit_xdr",
     description:
-      `Build and simulate an unsigned Soroban transaction XDR for depositing ${ASSET_SYMBOL} into the Vane vault (supports optional CAP-84 muxedId).`,
+      "Build and simulate an unsigned Soroban transaction XDR for depositing into any Vane vault (usdc, xlm, eur; supports optional CAP-84 muxedId).",
     inputSchema: {
       type: "object",
       properties: {
+        vault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault ID (defaults to xlm).",
+        },
         userAddress: {
           type: "string",
           description: "Depositor Stellar G... public key.",
         },
         amountUsdc: {
           type: "number",
-          description: `Positive ${ASSET_SYMBOL} amount to deposit.`,
+          description: "Positive asset amount to deposit.",
         },
         minSharesOut: {
           type: "number",
-          description: `Optional minimum ${SHARE_SYMBOL} shares out (slippage protection).`,
+          description: "Optional minimum vault shares out (slippage protection).",
         },
         muxedId: {
           type: "number",
@@ -149,24 +338,68 @@ export const MCP_TOOLS = [
   {
     name: "build_withdraw_xdr",
     description:
-      `Build and simulate an unsigned Soroban transaction XDR for withdrawing ${ASSET_SYMBOL} from the Vane vault by burning ${SHARE_SYMBOL} shares.`,
+      "Build and simulate an unsigned Soroban transaction XDR for withdrawing from any Vane vault (usdc, xlm, eur) by burning shares.",
     inputSchema: {
       type: "object",
       properties: {
+        vault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault ID (defaults to xlm).",
+        },
         userAddress: {
           type: "string",
           description: "Withdrawer Stellar G... public key.",
         },
         shares: {
           type: "number",
-          description: `Positive ${SHARE_SYMBOL} share amount to burn.`,
+          description: "Positive vault share amount to burn.",
         },
         minAssetsOut: {
           type: "number",
-          description: `Optional minimum ${ASSET_SYMBOL} assets out (slippage protection).`,
+          description: "Optional minimum underlying asset amount out (slippage protection).",
         },
       },
       required: ["userAddress", "shares"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "build_zap_deposit_xdr",
+    description:
+      "Build and simulate an unsigned Soroban transaction XDR for atomic Smart Route cross-asset Zap-In via VaneZapper v2 (auto-selects Direct, 2-Hop, or Split unless routeKind is specified).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        userAddress: {
+          type: "string",
+          description: "Depositor Stellar G... public key.",
+        },
+        fromAsset: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Input asset paid by user.",
+        },
+        toVault: {
+          type: "string",
+          enum: ["usdc", "xlm", "eur"],
+          description: "Target vault to receive shares from.",
+        },
+        amount: {
+          type: "number",
+          description: "Positive input amount in fromAsset units.",
+        },
+        slippageBps: {
+          type: "number",
+          description: "Slippage tolerance in basis points (default 50).",
+        },
+        routeKind: {
+          type: "string",
+          enum: ["best", "direct", "multi_hop", "split"],
+          description: "Optional route override (defaults to best).",
+        },
+      },
+      required: ["userAddress", "fromAsset", "toVault", "amount"],
       additionalProperties: false,
     },
   },
@@ -211,6 +444,104 @@ async function simSorobanRead<T>(
   return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
 }
 
+async function fetchLiveFxSummary(): Promise<{
+  base: string;
+  count: number;
+  rates: Record<string, number>;
+}> {
+  const res = await fetch("https://open.er-api.com/v6/latest/USD");
+  if (!res.ok) throw new Error(`FX API HTTP ${res.status}`);
+  const json = (await res.json()) as { result?: string; rates?: Record<string, number> };
+  const rates = json.rates ?? { USD: 1 };
+  return {
+    base: "USD",
+    count: Object.keys(rates).length,
+    rates,
+  };
+}
+
+async function quoteSmartRouteOnChain(
+  rpcUrl: string,
+  env: Record<string, string | undefined>,
+  fromVault: VaultKey,
+  toVault: VaultKey,
+  amount: number,
+  slippageBps: number
+) {
+  const topo = getZapTopology(fromVault, toVault);
+  if (!topo) {
+    throw new Error("fromAsset and toVault must be different assets.");
+  }
+  const toResolved = resolveVaultParam(toVault, env);
+  const stroops = BigInt(Math.round(amount * STROOPS));
+  const raw = await simSorobanRead<Record<string, unknown>>(
+    rpcUrl,
+    VANE_ZAPPER_ID,
+    "quote_best_route",
+    [
+      new Address(VAULT_ASSETS[fromVault].assetId).toScVal(),
+      nativeToScVal(stroops, { type: "i128" }),
+      new Address(toResolved.routerId).toScVal(),
+      new Address(topo.directPair).toScVal(),
+      new Address(topo.pairA).toScVal(),
+      new Address(VAULT_ASSETS[topo.midVault].assetId).toScVal(),
+      new Address(topo.pairB).toScVal(),
+    ]
+  );
+
+  const slipFactor = Math.max(0.01, 1 - slippageBps / 10_000);
+  const bestKindNum = Number(raw.best_kind ?? 0);
+  const bestKind = bestKindNum === 1 ? "multi_hop" : bestKindNum === 2 ? "split" : "direct";
+  const bestAmountOut = Number(raw.best_amount_out ?? 0);
+  const bestEstimatedShares = Number(raw.best_estimated_shares ?? 0);
+
+  return {
+    zapperId: VANE_ZAPPER_ID,
+    fromAsset: VAULT_ASSETS[fromVault].assetSymbol,
+    toVault: toResolved.shareSymbol,
+    amountIn: amount,
+    slippageBps,
+    bestRoute: {
+      kind: bestKind,
+      directBps: Number(raw.best_direct_bps ?? 10_000),
+      amountOut: bestAmountOut / STROOPS,
+      estimatedShares: bestEstimatedShares / STROOPS,
+      priceImpactPct: Number(raw.best_price_impact_bps ?? 0) / 100,
+      minSwappedOutStroops: Math.max(1, Math.floor(bestAmountOut * slipFactor)),
+      minSharesOutStroops: Math.max(1, Math.floor(bestEstimatedShares * slipFactor)),
+    },
+    candidates: {
+      direct: {
+        amountOut: Number(raw.direct_amount_out ?? 0) / STROOPS,
+        estimatedShares: Number(raw.direct_estimated_shares ?? 0) / STROOPS,
+        priceImpactPct: Number(raw.direct_price_impact_bps ?? 0) / 100,
+      },
+      multiHop: {
+        midAsset: VAULT_ASSETS[topo.midVault].assetSymbol,
+        amountOut: Number(raw.multi_hop_amount_out ?? 0) / STROOPS,
+        estimatedShares: Number(raw.multi_hop_estimated_shares ?? 0) / STROOPS,
+        priceImpactPct: Number(raw.multi_hop_price_impact_bps ?? 0) / 100,
+      },
+      split: {
+        directBps: Number(raw.split_direct_bps ?? 0),
+        amountOut: Number(raw.split_amount_out ?? 0) / STROOPS,
+        estimatedShares: Number(raw.split_estimated_shares ?? 0) / STROOPS,
+        priceImpactPct: Number(raw.split_price_impact_bps ?? 0) / 100,
+      },
+    },
+    topology: topo,
+    rawComparison: {
+      directAmountOut: Number(raw.direct_amount_out ?? 0),
+      directEstimatedShares: Number(raw.direct_estimated_shares ?? 0),
+      multiHopAmountOut: Number(raw.multi_hop_amount_out ?? 0),
+      multiHopEstimatedShares: Number(raw.multi_hop_estimated_shares ?? 0),
+      splitAmountOut: Number(raw.split_amount_out ?? 0),
+      splitEstimatedShares: Number(raw.split_estimated_shares ?? 0),
+      splitDirectBps: Number(raw.split_direct_bps ?? 0),
+    },
+  };
+}
+
 export interface JsonRpcRequest {
   jsonrpc?: string;
   id?: string | number | null;
@@ -228,11 +559,16 @@ export interface JsonRpcResponse {
 export function getMcpManifest() {
   return {
     name: "vane-protocol-mcp",
-    version: "1.0.0",
+    version: "2.0.0",
     protocolVersion: MCP_PROTOCOL_VERSION,
     transport: "streamable-http",
     endpoint: "/api/mcp",
+    connectors: {
+      streamableHttp: "https://vane.aethereal.top/api/mcp",
+      stdioCommand: "npx -y @vane/mcp",
+    },
     tools: MCP_TOOLS,
+    resources: MCP_RESOURCES,
   };
 }
 
@@ -259,8 +595,11 @@ export async function handleMcpRpcRequest(
       id,
       result: {
         protocolVersion: MCP_PROTOCOL_VERSION,
-        capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "vane-protocol-mcp", version: "1.0.0" },
+        capabilities: {
+          tools: { listChanged: false },
+          resources: { listChanged: false },
+        },
+        serverInfo: { name: "vane-protocol-mcp", version: "2.0.0" },
       },
     };
   }
@@ -271,6 +610,68 @@ export async function handleMcpRpcRequest(
 
   if (method === "tools/list") {
     return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } };
+  }
+
+  if (method === "resources/list") {
+    return { jsonrpc: "2.0", id, result: { resources: MCP_RESOURCES } };
+  }
+
+  if (method === "resources/read") {
+    const uri = String(req.params?.uri || "");
+    try {
+      let data: unknown;
+      if (uri === "vane://vaults") {
+        const list = await Promise.all(
+          (["usdc", "xlm", "eur"] as const).map(async (v) => {
+            const out = await fetchLiveOnChainExposure(env, v);
+            return out.status === 200 ? out.body : { vaultId: v, error: out.body };
+          })
+        );
+        data = { network: "testnet", vaults: list };
+      } else if (uri === "vane://contracts") {
+        data = {
+          network: "testnet",
+          zapperV2: VANE_ZAPPER_ID,
+          reflectorOracle: REFLECTOR_ORACLE_ID,
+          vaults: {
+            usdc: { ...resolveVaultParam("usdc", env), ...VAULT_ASSETS.usdc },
+            xlm: { ...resolveVaultParam("xlm", env), ...VAULT_ASSETS.xlm },
+            eur: { ...resolveVaultParam("eur", env), ...VAULT_ASSETS.eur },
+          },
+          swapPairs: SOROSWAP_ZAP_PAIRS,
+        };
+      } else if (uri === "vane://fx/rates") {
+        data = await fetchLiveFxSummary();
+      } else {
+        return {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: `Unknown resource URI: ${uri}` },
+        };
+      }
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          contents: [
+            {
+              uri,
+              mimeType: "application/json",
+              text: JSON.stringify(data, null, 2),
+            },
+          ],
+        },
+      };
+    } catch (err) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: -32603,
+          message: err instanceof Error ? err.message : "Failed to read resource",
+        },
+      };
+    }
   }
 
   if (method !== "tools/call") {
@@ -290,14 +691,75 @@ export async function handleMcpRpcRequest(
   try {
     let payload: unknown;
 
-    if (toolName === "get_vault_exposure") {
+    if (toolName === "list_vaults") {
+      const vaults = await Promise.all(
+        (["usdc", "xlm", "eur"] as const).map(async (v) => {
+          const out = await fetchLiveOnChainExposure(env, v);
+          return out.status === 200 ? out.body : { vaultId: v, error: out.body };
+        })
+      );
+      payload = { network: "testnet", vaults };
+    } else if (toolName === "get_vault_exposure") {
       const out = await fetchLiveOnChainExposure(env, vaultParam);
       if (out.status !== 200) throw new Error(JSON.stringify(out.body));
       payload = out.body;
+    } else if (toolName === "get_user_position") {
+      const userAddress = String(args.userAddress || "").trim();
+      if (!StrKey.isValidEd25519PublicKey(userAddress)) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "userAddress must be a valid Stellar G... public key." }],
+          },
+        };
+      }
+      const vKey = normalizeVaultKey(vaultParam);
+      const userSc = new Address(userAddress).toScVal();
+      const [posRaw, sacBalRaw] = await Promise.all([
+        simSorobanRead<Record<string, unknown>>(rpcUrl, activeRouterId, "get_user_position", [
+          userSc,
+        ]),
+        simSorobanRead<bigint>(rpcUrl, VAULT_ASSETS[vKey].assetId, "balance", [userSc]).catch(
+          () => 0n
+        ),
+      ]);
+      payload = {
+        vaultId: resolvedVault.id,
+        shareSymbol: resolvedVault.shareSymbol,
+        assetSymbol: resolvedVault.assetSymbol,
+        userAddress,
+        shares: Number(posRaw.shares ?? 0) / STROOPS,
+        pendingRedeemShares: Number(posRaw.pending_redeem_shares ?? 0) / STROOPS,
+        costBasisAssets: Number(posRaw.cost_basis_assets ?? 0) / STROOPS,
+        currentValueAssets: Number(posRaw.current_value_assets ?? 0) / STROOPS,
+        unrealizedPnlAssets: Number(posRaw.unrealized_pnl_assets ?? 0) / STROOPS,
+        walletAssetBalance: Number(sacBalRaw) / STROOPS,
+      };
     } else if (toolName === "get_safety_alerts") {
       const out = await fetchLiveSafetyAlerts(env, vaultParam);
       if (out.status !== 200) throw new Error(JSON.stringify(out.body));
       payload = out.body;
+    } else if (toolName === "get_risk_graph") {
+      const out = await fetchLiveOnChainExposure(env, vaultParam);
+      if (out.status !== 200) throw new Error(JSON.stringify(out.body));
+      const exposures = out.body.exposures ?? [];
+      payload = {
+        vaultId: resolvedVault.id,
+        shareSymbol: resolvedVault.shareSymbol,
+        routerId: resolvedVault.routerId,
+        profiles: exposures.map((e) =>
+          buildLiveRiskProfile({
+            protocolTag: e.tag,
+            name: e.protocol,
+            riskTier: e.tier === "TIER A" ? 1 : e.tier === "TIER B" ? 2 : 3,
+            utilizationBps: e.utilizationBps,
+            backstopBps: e.backstopBps,
+            status: e.status,
+          })
+        ),
+      };
     } else if (toolName === "get_vault_history") {
       const range = String(args.range || "30D").toUpperCase();
       const days = range === "7D" ? 7 : range === "90D" ? 90 : range === "ALL" ? 365 : 30;
@@ -318,7 +780,7 @@ export async function handleMcpRpcRequest(
       }
       const stroops = BigInt(Math.round(amountUsdc * STROOPS));
       const [rawShares, exposure] = await Promise.all([
-        simSorobanRead<bigint>(activeRouterId ? rpcUrl : DEFAULT_RPC_URL, activeRouterId, "preview_deposit", [
+        simSorobanRead<bigint>(rpcUrl, activeRouterId, "preview_deposit", [
           nativeToScVal(stroops, { type: "i128" }),
         ]),
         fetchLiveOnChainExposure(env, vaultParam),
@@ -336,6 +798,106 @@ export async function handleMcpRpcRequest(
             ? (exposure.body as { exposures?: unknown[] }).exposures?.length ?? 0
             : null,
       };
+    } else if (toolName === "preview_withdraw") {
+      const shares = Number(args.shares);
+      if (!Number.isFinite(shares) || shares <= 0 || shares > 1_000_000_000) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "shares must be a positive number." }],
+          },
+        };
+      }
+      const stroops = BigInt(Math.round(shares * STROOPS));
+      const [rawAssets, state] = await Promise.all([
+        simSorobanRead<bigint>(rpcUrl, activeRouterId, "preview_redeem", [
+          nativeToScVal(stroops, { type: "i128" }),
+        ]),
+        simSorobanRead<{ idle_assets?: bigint }>(rpcUrl, activeRouterId, "get_vault_state"),
+      ]);
+      const assetsOut = Number(rawAssets) / STROOPS;
+      const idleAssets = Number(state.idle_assets ?? 0) / STROOPS;
+      payload = {
+        vaultId: resolvedVault.id,
+        shareSymbol: resolvedVault.shareSymbol,
+        assetSymbol: resolvedVault.assetSymbol,
+        sharesIn: shares,
+        assetsOut,
+        idleBufferAssets: idleAssets,
+        instantFromIdleBuffer: assetsOut <= idleAssets,
+      };
+    } else if (toolName === "quote_smart_route") {
+      const fromVault = normalizeVaultKey(String(args.fromAsset || ""));
+      const toVault = normalizeVaultKey(String(args.toVault || ""));
+      const amount = Number(args.amount);
+      const slippageBps = args.slippageBps != null ? Number(args.slippageBps) : 50;
+      if (fromVault === toVault) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "fromAsset and toVault must be different assets." }],
+          },
+        };
+      }
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "amount must be a positive number." }],
+          },
+        };
+      }
+      const quote = await quoteSmartRouteOnChain(
+        rpcUrl,
+        env,
+        fromVault,
+        toVault,
+        amount,
+        Math.max(1, Math.min(2000, slippageBps))
+      );
+      payload = {
+        zapperId: quote.zapperId,
+        fromAsset: quote.fromAsset,
+        toVault: quote.toVault,
+        amountIn: quote.amountIn,
+        slippageBps: quote.slippageBps,
+        bestRoute: quote.bestRoute,
+        candidates: quote.candidates,
+      };
+    } else if (toolName === "get_fx_rates") {
+      const fx = await fetchLiveFxSummary();
+      const toCurrency =
+        typeof args.toCurrency === "string" && args.toCurrency.trim()
+          ? args.toCurrency.trim().toUpperCase()
+          : null;
+      const amountUsd = args.amountUsd != null ? Number(args.amountUsd) : null;
+      if (toCurrency) {
+        const rate = fx.rates[toCurrency];
+        if (!rate) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              isError: true,
+              content: [{ type: "text", text: `Unsupported currency code: ${toCurrency}` }],
+            },
+          };
+        }
+        payload = {
+          base: fx.base,
+          toCurrency,
+          rate,
+          convertedAmount: amountUsd != null && Number.isFinite(amountUsd) ? amountUsd * rate : null,
+        };
+      } else {
+        payload = fx;
+      }
     } else if (toolName === "get_protocol30_status") {
       const usdcAsset = xdr.ScVal.scvVec([
         xdr.ScVal.scvSymbol("Other"),
@@ -412,10 +974,10 @@ export async function handleMcpRpcRequest(
       const minSharesStroops = BigInt(Math.max(0, Math.round(minSharesOut * STROOPS)));
       const server = new SorobanRpc.Server(rpcUrl);
       const account = await server.getAccount(userAddress);
-      const contract = new Contract(routerId);
+      const contract = new Contract(activeRouterId);
       const userSc = new Address(userAddress).toScVal();
       const hasMuxed = args.muxedId != null && Number.isFinite(Number(args.muxedId));
-      const method = hasMuxed ? "deposit_muxed" : "deposit";
+      const methodName = hasMuxed ? "deposit_muxed" : "deposit";
       const opArgs = hasMuxed
         ? [
             userSc,
@@ -423,7 +985,7 @@ export async function handleMcpRpcRequest(
               xdr.ScAddress.scAddressTypeMuxedAccount(
                 new xdr.MuxedAccountMed25519({
                   id: xdr.Uint64.fromString(String(Math.trunc(Number(args.muxedId)))),
-                  ed25519: StrKey.decodeContract(routerId),
+                  ed25519: StrKey.decodeContract(activeRouterId),
                 })
               )
             ),
@@ -436,15 +998,17 @@ export async function handleMcpRpcRequest(
         fee: "100000",
         networkPassphrase: Networks.TESTNET,
       })
-        .addOperation(contract.call(method, ...opArgs))
+        .addOperation(contract.call(methodName, ...opArgs))
         .setTimeout(180)
         .build();
       const prepared = await server.prepareTransaction(built);
       payload = {
         networkPassphrase: Networks.TESTNET,
-        routerId,
-        method,
-        amountUsdc,
+        vaultId: resolvedVault.id,
+        shareSymbol: resolvedVault.shareSymbol,
+        routerId: activeRouterId,
+        method: methodName,
+        amount: amountUsdc,
         unsignedXdr: prepared.toXDR(),
       };
     } else if (toolName === "build_withdraw_xdr") {
@@ -475,8 +1039,8 @@ export async function handleMcpRpcRequest(
       const minAssetsStroops = BigInt(Math.max(0, Math.round(minAssetsOut * STROOPS)));
       const server = new SorobanRpc.Server(rpcUrl);
       const account = await server.getAccount(userAddress);
-      const contract = new Contract(routerId);
-      const method = minAssetsStroops > 0n ? "withdraw_min" : "withdraw";
+      const contract = new Contract(activeRouterId);
+      const methodName = minAssetsStroops > 0n ? "withdraw_min" : "withdraw";
       const opArgs =
         minAssetsStroops > 0n
           ? [
@@ -490,15 +1054,155 @@ export async function handleMcpRpcRequest(
         fee: "100000",
         networkPassphrase: Networks.TESTNET,
       })
-        .addOperation(contract.call(method, ...opArgs))
+        .addOperation(contract.call(methodName, ...opArgs))
         .setTimeout(180)
         .build();
       const prepared = await server.prepareTransaction(built);
       payload = {
         networkPassphrase: Networks.TESTNET,
-        routerId,
-        method,
+        vaultId: resolvedVault.id,
+        shareSymbol: resolvedVault.shareSymbol,
+        routerId: activeRouterId,
+        method: methodName,
         shares,
+        unsignedXdr: prepared.toXDR(),
+      };
+    } else if (toolName === "build_zap_deposit_xdr") {
+      const userAddress = String(args.userAddress || "").trim();
+      const fromVault = normalizeVaultKey(String(args.fromAsset || ""));
+      const toVault = normalizeVaultKey(String(args.toVault || ""));
+      const amount = Number(args.amount);
+      const slippageBps = args.slippageBps != null ? Number(args.slippageBps) : 50;
+      const requestedKind = String(args.routeKind || "best");
+
+      if (!StrKey.isValidEd25519PublicKey(userAddress)) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "userAddress must be a valid Stellar G... public key." }],
+          },
+        };
+      }
+      if (fromVault === toVault) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "fromAsset and toVault must be different assets." }],
+          },
+        };
+      }
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "amount must be a positive number." }],
+          },
+        };
+      }
+
+      const quote = await quoteSmartRouteOnChain(
+        rpcUrl,
+        env,
+        fromVault,
+        toVault,
+        amount,
+        Math.max(1, Math.min(2000, slippageBps))
+      );
+      const chosenKind = requestedKind === "best" ? quote.bestRoute.kind : requestedKind;
+      const slipFactor = Math.max(0.01, 1 - slippageBps / 10_000);
+      const toResolved = resolveVaultParam(toVault, env);
+      const stroops = BigInt(Math.round(amount * STROOPS));
+
+      let minOut = quote.bestRoute.minSwappedOutStroops;
+      let minShares = quote.bestRoute.minSharesOutStroops;
+      if (chosenKind === "direct") {
+        minOut = Math.max(1, Math.floor(quote.rawComparison.directAmountOut * slipFactor));
+        minShares = Math.max(1, Math.floor(quote.rawComparison.directEstimatedShares * slipFactor));
+      } else if (chosenKind === "multi_hop") {
+        minOut = Math.max(1, Math.floor(quote.rawComparison.multiHopAmountOut * slipFactor));
+        minShares = Math.max(1, Math.floor(quote.rawComparison.multiHopEstimatedShares * slipFactor));
+      } else if (chosenKind === "split") {
+        minOut = Math.max(1, Math.floor(quote.rawComparison.splitAmountOut * slipFactor));
+        minShares = Math.max(1, Math.floor(quote.rawComparison.splitEstimatedShares * slipFactor));
+      }
+
+      const userSc = new Address(userAddress).toScVal();
+      const tokenInSc = new Address(VAULT_ASSETS[fromVault].assetId).toScVal();
+      const amtSc = nativeToScVal(stroops, { type: "i128" });
+      const targetVaultSc = new Address(toResolved.routerId).toScVal();
+      const midTokenSc = new Address(VAULT_ASSETS[quote.topology.midVault].assetId).toScVal();
+      const minOutSc = nativeToScVal(BigInt(minOut), { type: "i128" });
+      const minSharesSc = nativeToScVal(BigInt(minShares), { type: "i128" });
+
+      let contractMethod = "zap_deposit";
+      let opArgs: xdr.ScVal[];
+      if (chosenKind === "multi_hop") {
+        contractMethod = "zap_deposit_multi_hop";
+        opArgs = [
+          userSc,
+          tokenInSc,
+          amtSc,
+          targetVaultSc,
+          new Address(quote.topology.pairA).toScVal(),
+          midTokenSc,
+          new Address(quote.topology.pairB).toScVal(),
+          minOutSc,
+          minSharesSc,
+        ];
+      } else if (chosenKind === "split") {
+        contractMethod = "zap_deposit_split";
+        const directBps = Math.max(1, Math.min(9999, quote.rawComparison.splitDirectBps || 5000));
+        opArgs = [
+          userSc,
+          tokenInSc,
+          amtSc,
+          nativeToScVal(directBps, { type: "u32" }),
+          targetVaultSc,
+          new Address(quote.topology.directPair).toScVal(),
+          new Address(quote.topology.pairA).toScVal(),
+          midTokenSc,
+          new Address(quote.topology.pairB).toScVal(),
+          minOutSc,
+          minSharesSc,
+        ];
+      } else {
+        opArgs = [
+          userSc,
+          tokenInSc,
+          amtSc,
+          targetVaultSc,
+          new Address(quote.topology.directPair).toScVal(),
+          minOutSc,
+          minSharesSc,
+        ];
+      }
+
+      const server = new SorobanRpc.Server(rpcUrl);
+      const account = await server.getAccount(userAddress);
+      const contract = new Contract(VANE_ZAPPER_ID);
+      const built = new TransactionBuilder(account, {
+        fee: "100000",
+        networkPassphrase: Networks.TESTNET,
+      })
+        .addOperation(contract.call(contractMethod, ...opArgs))
+        .setTimeout(180)
+        .build();
+      const prepared = await server.prepareTransaction(built);
+
+      payload = {
+        networkPassphrase: Networks.TESTNET,
+        zapperId: VANE_ZAPPER_ID,
+        method: contractMethod,
+        routeKind: chosenKind,
+        fromAsset: quote.fromAsset,
+        toVault: quote.toVault,
+        amountIn: amount,
         unsignedXdr: prepared.toXDR(),
       };
     } else {

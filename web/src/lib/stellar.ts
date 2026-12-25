@@ -1685,16 +1685,18 @@ export interface PendingGovernanceAlert {
 
 export async function fetchPendingGovernance(
   network: NetworkMode,
-  adapterIds: string[]
+  adapterIds: string[],
+  vaultIdOverride?: VaultId
 ): Promise<PendingGovernanceAlert[]> {
-  if (network !== "testnet" || !getActiveVault().routerId) return [];
+  const activeVault = vaultIdOverride ? VAULTS[vaultIdOverride] : getActiveVault();
+  if (network !== "testnet" || !activeVault.routerId) return [];
   const alerts: PendingGovernanceAlert[] = [];
   try {
     const [pendingOwner, pendingUpgrade] = await Promise.all([
-      simulateRead<string | null>(network, getActiveVault().routerId, "pending_owner"),
+      simulateRead<string | null>(network, activeVault.routerId, "pending_owner"),
       simulateRead<{ executable_at?: number | bigint } | null>(
         network,
-        getActiveVault().routerId,
+        activeVault.routerId,
         "pending_upgrade"
       ),
     ]);
