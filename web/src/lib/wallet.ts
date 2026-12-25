@@ -3,6 +3,7 @@ import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
 import { VarialModule, VARIAL_ID } from "@creit.tech/stellar-wallets-kit/modules/varial";
 import { MetaMaskModule, METAMASK_ID } from "@creit.tech/stellar-wallets-kit/modules/metamask";
 import {
+  KitEventType,
   Networks,
   SwkAppDarkTheme,
   SwkAppLightTheme,
@@ -80,6 +81,143 @@ export async function getWalletNetworkPassphrase(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+export interface LiveWalletState {
+  address: string | null;
+  network: string | null;
+  networkPassphrase: string | null;
+}
+
+export async function fetchLiveWalletState(): Promise<LiveWalletState> {
+  if (typeof window === "undefined") {
+    return { address: null, network: null, networkPassphrase: null };
+  }
+  ensureWalletKitInitialized();
+  let mod: (typeof StellarWalletsKit)["selectedModule"];
+  try {
+    mod = StellarWalletsKit.selectedModule;
+  } catch {
+    return { address: null, network: null, networkPassphrase: null };
+  }
+
+  const [addrRes, netRes] = await Promise.allSettled([
+    mod.getAddress({ skipRequestAccess: true }),
+    mod.getNetwork(),
+  ]);
+
+  const rawAddr =
+    addrRes.status === "fulfilled" && typeof addrRes.value?.address === "string"
+      ? addrRes.value.address.trim()
+      : "";
+  const address = rawAddr.startsWith("G") && rawAddr.length >= 56 ? rawAddr : null;
+  const network =
+    netRes.status === "fulfilled" && typeof netRes.value?.network === "string"
+      ? netRes.value.network
+      : null;
+  const networkPassphrase =
+    netRes.status === "fulfilled" && typeof netRes.value?.networkPassphrase === "string"
+      ? netRes.value.networkPassphrase
+      : null;
+
+  return { address, network, networkPassphrase };
+}
+
+export function subscribeWalletChanges(
+  onUpdate: (state: LiveWalletState) => void,
+  onDisconnect?: () => void,
+  pollIntervalMs = 2000,
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  ensureWalletKitInitialized();
+
+  let disposed = false;
+  let inFlight = false;
+  let lastAddr: string | null = null;
+  let lastPassphrase: string | null = null;
+
+  const emitIfChanged = (next: LiveWalletState) => {
+    if (disposed) return;
+    const addrChanged = Boolean(next.address && next.address !== lastAddr);
+    const netChanged = Boolean(next.networkPassphrase && next.networkPassphrase !== lastPassphrase);
+    if (next.address) lastAddr = next.address;
+    if (next.networkPassphrase) lastPassphrase = next.networkPassphrase;
+    if (addrChanged || netChanged) {
+      onUpdate(next);
+    }
+  };
+
+  const pollNow = async () => {
+    if (disposed || inFlight) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    inFlight = true;
+    try {
+      const live = await fetchLiveWalletState();
+      emitIfChanged(live);
+    } catch {
+      // ignore transient extension messaging errors
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  const unsubState = StellarWalletsKit.on(KitEventType.STATE_UPDATED, (ev) => {
+    const addr = ev.payload.address && ev.payload.address.startsWith("G") ? ev.payload.address : null;
+    const passphrase = ev.payload.networkPassphrase || null;
+    emitIfChanged({
+      address: addr,
+      network: null,
+      networkPassphrase: passphrase,
+    });
+  });
+
+  const unsubDisconnect = StellarWalletsKit.on(KitEventType.DISCONNECT, () => {
+    if (!disposed) {
+      onDisconnect?.();
+    }
+  });
+
+  try {
+    const mod = StellarWalletsKit.selectedModule;
+    if (typeof mod.onChange === "function") {
+      mod.onChange((ev) => {
+        const addr = ev.address && ev.address.startsWith("G") ? ev.address : null;
+        emitIfChanged({
+          address: addr,
+          network: ev.network || null,
+          networkPassphrase: ev.networkPassphrase || null,
+        });
+      });
+    }
+  } catch {
+    // no module selected yet
+  }
+
+  const onFocus = () => {
+    void pollNow();
+  };
+  const onVisibility = () => {
+    if (!document.hidden) {
+      void pollNow();
+    }
+  };
+
+  window.addEventListener("focus", onFocus);
+  document.addEventListener("visibilitychange", onVisibility);
+  const timer = window.setInterval(() => {
+    void pollNow();
+  }, pollIntervalMs);
+
+  void pollNow();
+
+  return () => {
+    disposed = true;
+    unsubState();
+    unsubDisconnect();
+    window.removeEventListener("focus", onFocus);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.clearInterval(timer);
+  };
 }
 
 export function disconnectStellarWallet(): void {

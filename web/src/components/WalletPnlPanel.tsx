@@ -30,7 +30,6 @@ interface WalletPnlPanelProps {
   historyDays?: number;
   onSelectHistoryDays?: (days: number) => void;
   onConnect?: () => void;
-  onSwitchWallet?: () => void;
   hideBalances?: boolean;
 }
 
@@ -48,7 +47,6 @@ export function WalletPnlPanel({
   historyDays = 30,
   onSelectHistoryDays,
   onConnect,
-  onSwitchWallet,
   hideBalances = false,
 }: WalletPnlPanelProps) {
   const totalUserSharesRaw = userShares + pendingRedeem;
@@ -130,20 +128,9 @@ export function WalletPnlPanel({
               </button>
             )}
             {walletAddr && (
-              <>
-                <Badge variant={hasLivePosition ? "positive" : "outline"} className="font-mono text-xs">
-                  {hasLivePosition ? "Live Position" : "Connected · No Deposit"}
-                </Badge>
-                {onSwitchWallet && (
-                  <button
-                    type="button"
-                    onClick={onSwitchWallet}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-xs text-[var(--fg-body)] transition-colors hover:border-[var(--accent)] hover:text-[var(--fg)]"
-                  >
-                    Switch
-                  </button>
-                )}
-              </>
+              <Badge variant={hasLivePosition ? "positive" : "outline"} className="font-mono text-xs">
+                {hasLivePosition ? "Live Position" : "Connected · No Deposit"}
+              </Badge>
             )}
           </div>
         </CardHeader>

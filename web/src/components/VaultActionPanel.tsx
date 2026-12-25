@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
-import { StatusIcon } from "@/components/motion/status-icon";
 import { TextMorph } from "@/components/motion/text-morph";
 import { SPRING_SWAP } from "@/lib/ease";
 import {
@@ -57,8 +56,6 @@ interface VaultActionPanelProps {
   submitting: boolean;
   loading: boolean;
   errorMsg: string;
-  txHash: string;
-  explorerTxBase: string;
   onSync: () => void;
   onSubmit: () => void;
   onRequestRedeem?: () => void;
@@ -72,7 +69,8 @@ interface VaultActionPanelProps {
   setWithdrawUnit?: (u: "assets" | "shares") => void;
   partnerId?: number;
   onConnect?: () => void;
-  onSwitchWallet?: () => void;
+  walletNetworkMismatch?: boolean;
+  walletNetworkName?: string;
   onFundTestnet?: () => void | Promise<boolean | void>;
   hideBalances?: boolean;
   instantFreeLiquidityUsd?: number;
@@ -104,8 +102,6 @@ export function VaultActionPanel({
   submitting,
   loading,
   errorMsg,
-  txHash,
-  explorerTxBase,
   onSync,
   onSubmit,
   onRequestRedeem,
@@ -119,7 +115,8 @@ export function VaultActionPanel({
   setWithdrawUnit: controlledSetWithdrawUnit,
   partnerId = 0,
   onConnect,
-  onSwitchWallet,
+  walletNetworkMismatch = false,
+  walletNetworkName = "",
   onFundTestnet,
   hideBalances = false,
   instantFreeLiquidityUsd,
@@ -398,23 +395,6 @@ export function VaultActionPanel({
       </CardHeader>
 
       <CardContent className="pt-5">
-        {walletAddr && (
-          <div className="mb-4 flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs">
-            <div className="font-mono text-[var(--fg-body)]">
-              Account: <span className="font-semibold text-[var(--fg)]">{shortAddr(walletAddr)}</span>
-            </div>
-            {onSwitchWallet && (
-              <button
-                type="button"
-                onClick={onSwitchWallet}
-                className="font-mono text-[11px] font-medium text-[var(--accent)] hover:underline"
-              >
-                Switch
-              </button>
-            )}
-          </div>
-        )}
-
         <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
           <span className="inline-flex items-center gap-1.5">
             <span>{isAssetInput ? "Amount" : "Shares"}</span>
@@ -1031,12 +1011,22 @@ export function VaultActionPanel({
         </motion.div>
         </AnimatePresence>
 
+        {walletAddr && walletNetworkMismatch && (
+          <div
+            role="alert"
+            className="mt-4 rounded-lg border border-[var(--warning)]/40 bg-[var(--bg-2)] p-3 text-xs text-[var(--warning)]"
+          >
+            Wallet is on {walletNetworkName || "a different network"}. Select Stellar Test Net in your wallet extension to sign transactions.
+          </div>
+        )}
+
         <Button
           type="button"
           size="lg"
           disabled={
             submitting ||
             network === "mainnet" ||
+            (Boolean(walletAddr) && walletNetworkMismatch) ||
             exceedsBalance ||
             depositPaused ||
             (isZapMode &&
@@ -1068,29 +1058,31 @@ export function VaultActionPanel({
           <TextMorph>
             {network === "mainnet"
               ? "Read-Only"
-              : depositPaused
-                ? "Vault Paused"
-                : submitting
-                  ? "Confirming..."
-                  : !walletAddr
-                    ? tab === "deposit"
-                      ? isZapMode
-                        ? "Connect Wallet to Swap & Deposit"
-                        : "Connect Wallet to Deposit"
-                      : tab === "withdraw"
-                        ? "Connect Wallet to Withdraw"
-                        : "Connect Wallet to Transfer"
-                    : tab === "deposit"
-                      ? isZapMode
-                        ? "Swap & Deposit"
-                        : `Deposit ${activeVault.assetSymbol}`
-                      : tab === "withdraw"
-                        ? isSyncWithdraw
-                          ? withdrawUnit === "assets"
-                            ? `Withdraw Exact ${activeVault.assetSymbol}`
-                            : `Withdraw ${activeVault.assetSymbol}`
-                          : "Request Async Redeem"
-                        : `Transfer ${activeVault.shareSymbol}`}
+              : Boolean(walletAddr) && walletNetworkMismatch
+                ? "Wrong Wallet Network"
+                : depositPaused
+                  ? "Vault Paused"
+                  : submitting
+                    ? "Confirming..."
+                    : !walletAddr
+                      ? tab === "deposit"
+                        ? isZapMode
+                          ? "Connect Wallet to Swap & Deposit"
+                          : "Connect Wallet to Deposit"
+                        : tab === "withdraw"
+                          ? "Connect Wallet to Withdraw"
+                          : "Connect Wallet to Transfer"
+                      : tab === "deposit"
+                        ? isZapMode
+                          ? "Swap & Deposit"
+                          : `Deposit ${activeVault.assetSymbol}`
+                        : tab === "withdraw"
+                          ? isSyncWithdraw
+                            ? withdrawUnit === "assets"
+                              ? `Withdraw Exact ${activeVault.assetSymbol}`
+                              : `Withdraw ${activeVault.assetSymbol}`
+                            : "Request Async Redeem"
+                          : `Transfer ${activeVault.shareSymbol}`}
           </TextMorph>
         </Button>
 
@@ -1217,32 +1209,6 @@ export function VaultActionPanel({
               className="t-input is-error is-shaking mt-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-3 text-xs text-[var(--danger)]"
             >
               {errorMsg}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <AnimatePresence>
-          {txHash && (
-            <motion.div
-              key={txHash}
-              initial={{ opacity: 0, y: 6, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="mt-3 rounded-lg border border-[var(--positive)]/30 bg-[var(--positive-soft)] p-3 text-xs"
-            >
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--positive)]">
-                <StatusIcon status="success" size={16} decorative />
-                Confirmed
-              </div>
-              <a
-                href={`${explorerTxBase}${txHash}`}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 inline-flex items-center gap-1 font-mono text-[var(--fg)] underline"
-              >
-                {shortAddr(txHash)} <ArrowUpRight className="h-3 w-3" />
-              </a>
             </motion.div>
           )}
         </AnimatePresence>

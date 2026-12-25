@@ -94,8 +94,10 @@ import {
 import {
   connectStellarWallet,
   disconnectStellarWallet,
+  fetchLiveWalletState,
   getActiveWalletAddress,
   getWalletNetworkPassphrase,
+  subscribeWalletChanges,
   syncWalletModalTheme,
 } from "./lib/wallet";
 
@@ -176,6 +178,8 @@ export default function App() {
   const [venues, setVenues] = useState<VenueRiskInput[]>(() => initialSnap?.venues ?? []);
   const [loading, setLoading] = useState(!initialSnap);
   const [walletAddr, setWalletAddr] = useState<string>("");
+  const [walletNetworkMismatch, setWalletNetworkMismatch] = useState<boolean>(false);
+  const [walletNetworkName, setWalletNetworkName] = useState<string>("");
   const [userShares, setUserShares] = useState<number>(0);
   const [userAssetBal, setUserAssetBal] = useState<number>(0);
   const [userPendingRedeem, setUserPendingRedeem] = useState<number>(0);
@@ -224,6 +228,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onGlobalKeyDown);
   }, [isEmbedMode]);
   const activeAddrRef = useRef<string>("");
+  const lastNetworkMismatchRef = useRef<boolean>(false);
   const activeVaultIdRef = useRef<VaultId>(vaultId);
   activeVaultIdRef.current = vaultId;
   const snapshotReqIdRef = useRef<number>(0);
@@ -277,9 +282,10 @@ export default function App() {
       resetUserState();
       setWalletAddr(addr);
       if (network === "testnet") {
+        const targetVaultId = activeVaultIdRef.current;
         const [bals, pos] = await Promise.all([
-          fetchUserBalances(addr),
-          fetchUserPosition(addr),
+          fetchUserBalances(addr, targetVaultId),
+          fetchUserPosition(addr, targetVaultId),
         ]);
         if (activeAddrRef.current !== addr) return;
         setUserShares(bals.vaultShares);
@@ -294,7 +300,10 @@ export default function App() {
   const handleDisconnectWallet = useCallback(() => {
     disconnectStellarWallet();
     activeAddrRef.current = "";
+    lastNetworkMismatchRef.current = false;
     setWalletAddr("");
+    setWalletNetworkMismatch(false);
+    setWalletNetworkName("");
     resetUserState();
     pushToast({ status: "warning", title: "Wallet disconnected" }, 3000);
   }, [resetUserState, pushToast]);
@@ -481,18 +490,27 @@ export default function App() {
     try {
       const addr = await connectStellarWallet();
       await applyConnectedAddress(addr);
-      const walletPassphrase = await getWalletNetworkPassphrase();
-      if (walletPassphrase && walletPassphrase !== NETWORK_CONFIG[network].networkPassphrase) {
+      const live = await fetchLiveWalletState();
+      const walletPassphrase = live.networkPassphrase || (await getWalletNetworkPassphrase());
+      const expectedPassphrase = NETWORK_CONFIG[network].networkPassphrase;
+      if (walletPassphrase && walletPassphrase !== expectedPassphrase) {
+        const displayNet =
+          live.network || (walletPassphrase.includes("Public") ? "Main Net" : "another network");
+        setWalletNetworkMismatch(true);
+        setWalletNetworkName(displayNet);
+        lastNetworkMismatchRef.current = true;
         pushToast(
           {
             status: "warning",
-            title: "Switch wallet network",
-            detail:
-              "Your wallet is on a different Stellar network. Open Varial / Freighter settings and switch network to sign transactions.",
+            title: "Wrong wallet network",
+            detail: `Your wallet is on ${displayNet}. Select Stellar Test Net in your wallet extension to sign transactions.`,
           },
           7000
         );
       } else {
+        setWalletNetworkMismatch(false);
+        setWalletNetworkName("");
+        lastNetworkMismatchRef.current = false;
         pushToast(
           {
             status: "success",
@@ -511,40 +529,66 @@ export default function App() {
     }
   }
 
-  async function handleSwitchWallet() {
-    setErrorMsg("");
-    try {
-      const addr = await connectStellarWallet();
-      await applyConnectedAddress(addr);
-    } catch (e) {
-      if (e instanceof Error && e.message !== "Wallet modal closed") {
-        setErrorMsg(e instanceof Error ? e.message : "Wallet switch error");
-      }
-    }
-  }
-
-  const handleSyncAddress = useCallback(async () => {
-    if (!walletAddr) return;
-    const liveAddr = await getActiveWalletAddress();
-    if (liveAddr && liveAddr !== walletAddr) {
-      await applyConnectedAddress(liveAddr);
-    }
-  }, [walletAddr, applyConnectedAddress]);
-
   useEffect(() => {
     if (!walletAddr) return;
-    const onFocus = () => {
-      void handleSyncAddress();
-    };
-    window.addEventListener("focus", onFocus);
-    const id = window.setInterval(() => {
-      void handleSyncAddress();
-    }, 8000);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      window.clearInterval(id);
-    };
-  }, [walletAddr, handleSyncAddress]);
+    return subscribeWalletChanges(
+      (live) => {
+        if (live.address && live.address !== activeAddrRef.current) {
+          void applyConnectedAddress(live.address);
+          pushToast(
+            {
+              status: "success",
+              title: "Wallet account updated",
+              detail: `${live.address.slice(0, 6)}...${live.address.slice(-4)}`,
+            },
+            3500
+          );
+        }
+        if (live.networkPassphrase) {
+          const expected = NETWORK_CONFIG[network].networkPassphrase;
+          const isMismatch = live.networkPassphrase !== expected;
+          const displayNet =
+            live.network ||
+            (live.networkPassphrase.includes("Public") ? "Main Net" : "another network");
+          setWalletNetworkMismatch(isMismatch);
+          setWalletNetworkName(isMismatch ? displayNet : "");
+          if (isMismatch && !lastNetworkMismatchRef.current) {
+            lastNetworkMismatchRef.current = true;
+            pushToast(
+              {
+                status: "warning",
+                title: "Wrong wallet network",
+                detail: `Wallet changed to ${displayNet}. Select Stellar Test Net in your wallet extension to sign transactions.`,
+              },
+              7000
+            );
+          } else if (!isMismatch && lastNetworkMismatchRef.current) {
+            lastNetworkMismatchRef.current = false;
+            pushToast(
+              {
+                status: "success",
+                title: "Wallet network synced",
+                detail: "Connected to Stellar Test Net.",
+              },
+              3500
+            );
+            void loadSnapshot(true);
+          }
+        }
+      },
+      () => {
+        if (activeAddrRef.current) {
+          activeAddrRef.current = "";
+          lastNetworkMismatchRef.current = false;
+          setWalletAddr("");
+          setWalletNetworkMismatch(false);
+          setWalletNetworkName("");
+          resetUserState();
+        }
+      },
+      2000
+    );
+  }, [walletAddr, network, applyConnectedAddress, pushToast, loadSnapshot, resetUserState]);
 
   async function handleZapDeposit(params: {
     payVaultId: VaultId;
@@ -1248,8 +1292,6 @@ export default function App() {
                 submitting={submitting}
                 loading={loading}
                 errorMsg={errorMsg}
-                txHash={txHash}
-                explorerTxBase={explorerTxBase}
                 onSync={() => {
                   void loadSnapshot();
                   void loadActivity();
@@ -1267,7 +1309,8 @@ export default function App() {
                 setWithdrawUnit={setWithdrawUnit}
                 partnerId={partnerId}
                 onConnect={requestConnect}
-                onSwitchWallet={() => void handleSwitchWallet()}
+                walletNetworkMismatch={walletNetworkMismatch}
+                walletNetworkName={walletNetworkName}
                 onFundTestnet={handleFundTestnet}
                 hideBalances={hideBalances}
                 instantFreeLiquidityUsd={(vault?.totalAssets ?? 0) / 10_000_000}
@@ -1436,8 +1479,6 @@ export default function App() {
                   copiedId={copiedId}
                   onCopy={handleCopy}
                   onConnect={requestConnect}
-                  onSwitchWallet={() => void handleSwitchWallet()}
-                  onSyncAddress={() => void handleSyncAddress()}
                   onDisconnect={handleDisconnectWallet}
                   hideBalances={hideBalances}
                 />
@@ -1925,7 +1966,6 @@ export default function App() {
                 submitting={submitting}
                 loading={loading}
                 errorMsg={errorMsg}
-                txHash={txHash}
                 explorerContractBase={explorerContractBase}
                 explorerTxBase={explorerTxBase}
                 onSync={() => {
@@ -1952,7 +1992,8 @@ export default function App() {
                 setWithdrawUnit={setWithdrawUnit}
                 partnerId={partnerId}
                 onConnect={requestConnect}
-                onSwitchWallet={() => void handleSwitchWallet()}
+                walletNetworkMismatch={walletNetworkMismatch}
+                walletNetworkName={walletNetworkName}
                 onFundTestnet={handleFundTestnet}
                 hideBalances={hideBalances}
                 compactNumbers={compactNumbers}

@@ -64,7 +64,6 @@ interface VaultsDashboardProps {
   submitting: boolean;
   loading: boolean;
   errorMsg: string;
-  txHash: string;
   explorerContractBase: string;
   explorerTxBase: string;
   onSync: () => void;
@@ -94,7 +93,8 @@ interface VaultsDashboardProps {
   setWithdrawUnit: (u: "assets" | "shares") => void;
   partnerId: number;
   onConnect: () => void;
-  onSwitchWallet: () => void;
+  walletNetworkMismatch?: boolean;
+  walletNetworkName?: string;
   onFundTestnet?: () => void | Promise<boolean | void>;
   hideBalances: boolean;
   compactNumbers: boolean;
@@ -126,7 +126,6 @@ export function VaultsDashboard({
   submitting,
   loading,
   errorMsg,
-  txHash,
   explorerContractBase,
   explorerTxBase,
   onSync,
@@ -150,7 +149,8 @@ export function VaultsDashboard({
   setWithdrawUnit,
   partnerId,
   onConnect,
-  onSwitchWallet,
+  walletNetworkMismatch = false,
+  walletNetworkName = "",
   onFundTestnet,
   hideBalances,
   compactNumbers,
@@ -695,7 +695,6 @@ export function VaultsDashboard({
                 historyDays={historyDays}
                 onSelectHistoryDays={onSelectHistoryDays}
                 onConnect={onConnect}
-                onSwitchWallet={onSwitchWallet}
                 hideBalances={hideBalances}
               />
             ) : leftTab === "rebalancing" ? (
@@ -739,8 +738,6 @@ export function VaultsDashboard({
               submitting={submitting}
               loading={loading}
               errorMsg={errorMsg}
-              txHash={txHash}
-              explorerTxBase={explorerTxBase}
               onSync={onSync}
               onSubmit={onSubmit}
               onZapSubmit={onZapSubmit}
@@ -755,7 +752,8 @@ export function VaultsDashboard({
               setWithdrawUnit={setWithdrawUnit}
               partnerId={partnerId}
               onConnect={onConnect}
-              onSwitchWallet={onSwitchWallet}
+              walletNetworkMismatch={walletNetworkMismatch}
+              walletNetworkName={walletNetworkName}
               onFundTestnet={onFundTestnet}
               hideBalances={hideBalances}
               instantFreeLiquidityUsd={instantFreeLiquidityUsd}

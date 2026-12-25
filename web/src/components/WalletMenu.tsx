@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeftRight,
   ArrowUpRight,
   ChevronDown,
   LogOut,
-  RefreshCw,
   Wallet,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -23,8 +21,6 @@ interface WalletMenuProps {
   copiedId: string;
   onCopy: (text: string) => void;
   onConnect: () => void;
-  onSwitchWallet: () => void;
-  onSyncAddress: () => void;
   onDisconnect: () => void;
   hideBalances?: boolean;
 }
@@ -39,8 +35,6 @@ export function WalletMenu({
   copiedId,
   onCopy,
   onConnect,
-  onSwitchWallet,
-  onSyncAddress,
   onDisconnect,
   hideBalances = false,
 }: WalletMenuProps) {
@@ -163,30 +157,6 @@ export function WalletMenu({
           </div>
 
           <div className="mt-3 space-y-1.5">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onSwitchWallet();
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--fg)] transition-colors hover:bg-[var(--bg)]"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--accent)]" />
-              Switch Wallet / Address
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onSyncAddress();
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--fg)] transition-colors hover:bg-[var(--bg)]"
-            >
-              <RefreshCw className="h-3.5 w-3.5 text-[var(--muted)]" />
-              Sync Extension Account
-            </button>
             <button
               type="button"
               role="menuitem"

@@ -26,7 +26,9 @@ async function main() {
   // 1. Create and fund a real ephemeral Testnet account via Friendbot
   const kp = StellarSdk.Keypair.random();
   const publicKey = kp.publicKey();
-  console.log(`E2E Ephemeral Testnet Wallet: ${publicKey}`);
+  const kp2 = StellarSdk.Keypair.random();
+  const publicKey2 = kp2.publicKey();
+  console.log(`E2E Ephemeral Testnet Wallet: ${publicKey} (alt: ${publicKey2})`);
   const fbRes = await fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(publicKey)}`);
   if (!fbRes.ok) {
     throw new Error(`Friendbot failed (${fbRes.status})`);
@@ -67,6 +69,11 @@ async function main() {
   await page.addInitScript(
     ({ addr, passphrase }) => {
       window.freighter = true;
+      window.__e2eWallet = {
+        publicKey: addr,
+        network: "TESTNET",
+        networkPassphrase: passphrase,
+      };
       window.addEventListener("message", async (event) => {
         if (event.source !== window) return;
         const data = event.data;
@@ -84,6 +91,7 @@ async function main() {
         };
 
         try {
+          const w = window.__e2eWallet;
           switch (data.type) {
             case "REQUEST_CONNECTION_STATUS":
               reply({ isConnected: true });
@@ -94,14 +102,14 @@ async function main() {
               break;
             case "REQUEST_ACCESS":
             case "REQUEST_PUBLIC_KEY":
-              reply({ publicKey: addr });
+              reply({ publicKey: w.publicKey });
               break;
             case "REQUEST_NETWORK_DETAILS":
               reply({
                 networkDetails: {
-                  network: "TESTNET",
+                  network: w.network,
                   networkUrl: "https://horizon-testnet.stellar.org",
-                  networkPassphrase: passphrase,
+                  networkPassphrase: w.networkPassphrase,
                   sorobanRpcUrl: "https://soroban-testnet.stellar.org",
                 },
               });
@@ -109,11 +117,11 @@ async function main() {
             case "SUBMIT_TRANSACTION": {
               const signed = await window.__e2eSignXdr(
                 data.transactionXdr,
-                data.networkPassphrase || passphrase
+                data.networkPassphrase || w.networkPassphrase
               );
               reply({
                 signedTransaction: signed,
-                signerAddress: addr,
+                signerAddress: w.publicKey,
               });
               break;
             }
@@ -199,6 +207,22 @@ async function main() {
       `connected=${publicKey.slice(0, 6)}...${publicKey.slice(-4)}`
     );
 
+    // Verify ZERO "Switch" / "Sync Extension" buttons on page or inside WalletMenu
+    const short1 = `${publicKey.slice(0, 6)}...${publicKey.slice(-6)}`;
+    await page.click(`header button:has-text("${short1}")`);
+    await page.waitForSelector('button:has-text("Disconnect")', { timeout: 5000 });
+    const switchMatches = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll("button, [role='menuitem']"))
+        .map((el) => (el.textContent || "").trim())
+        .filter((txt) => /switch wallet|sync extension|^switch$/i.test(txt));
+    });
+    await page.keyboard.press("Escape");
+    record(
+      "Zero Switch Wallet / Sync Extension buttons in UI",
+      switchMatches.length === 0,
+      `matches=${JSON.stringify(switchMatches)}`
+    );
+
     // ------------------------------------------------------------------
     // 3. Real UI Deposit (10 XLM -> vXLM)
     // ------------------------------------------------------------------
@@ -225,6 +249,21 @@ async function main() {
       "Real UI Deposit (10 XLM -> vXLM) confirmed on-chain",
       depositResult.confirmed,
       depositResult.confirmed ? `tx=${depositResult.txLink}` : depositResult.err
+    );
+
+    const stickyConfirmedInPanel = await page.evaluate(() => {
+      const main = document.querySelector("main");
+      if (!main) return false;
+      const cards = Array.from(main.querySelectorAll("div"));
+      return cards.some((d) => {
+        const txt = (d.textContent || "").trim();
+        return txt.startsWith("Confirmed") && Boolean(d.querySelector('a[href*="/tx/"]'));
+      });
+    });
+    record(
+      "No sticky Confirmed TX box left inside action panel after Deposit",
+      !stickyConfirmedInPanel,
+      `stickyConfirmedInPanel=${stickyConfirmedInPanel}`
     );
 
     // ------------------------------------------------------------------
@@ -339,6 +378,76 @@ async function main() {
       "Real UI Cross-Asset Zap-In (2 XLM -> vUSDC 1-TX) confirmed on-chain",
       zapResult.confirmed,
       zapResult.confirmed ? `tx=${zapResult.txLink}` : zapResult.err
+    );
+
+    // ------------------------------------------------------------------
+    // 6. Auto-detect Wallet Address Change (without clicking Switch)
+    // ------------------------------------------------------------------
+    const short2 = `${publicKey2.slice(0, 6)}...${publicKey2.slice(-6)}`;
+    await page.evaluate((nextAddr) => {
+      window.__e2eWallet.publicKey = nextAddr;
+      window.dispatchEvent(new Event("focus"));
+    }, publicKey2);
+
+    await page.waitForFunction(
+      (expectedShort) =>
+        document.body.innerText.includes(expectedShort) ||
+        document.body.innerText.includes("Wallet account updated"),
+      short2,
+      { timeout: 10000 }
+    );
+    const addrDetected = await page.evaluate((expectedShort) => {
+      const headerTxt = document.querySelector("header")?.innerText || "";
+      return headerTxt.includes(expectedShort);
+    }, short2);
+    record(
+      "Auto-detects wallet address change from extension",
+      addrDetected,
+      `updatedHeaderTo=${short2}`
+    );
+
+    // ------------------------------------------------------------------
+    // 7. Auto-detect Wallet Network Change (Main Net -> mismatch, Test Net -> synced)
+    // ------------------------------------------------------------------
+    await page.evaluate(() => {
+      window.__e2eWallet.network = "PUBLIC";
+      window.__e2eWallet.networkPassphrase = "Public Global Stellar Network ; September 2015";
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes("Wrong Wallet Network") &&
+        Boolean(document.querySelector('[role="alert"]')),
+      undefined,
+      { timeout: 10000 }
+    );
+    const mismatchText = await page.evaluate(
+      () => document.querySelector('[role="alert"]')?.textContent?.trim() || ""
+    );
+    record(
+      "Auto-detects Main Net mismatch and disables signing",
+      mismatchText.includes("Select Stellar Test Net"),
+      mismatchText
+    );
+
+    await page.evaluate((testnetPass) => {
+      window.__e2eWallet.network = "TESTNET";
+      window.__e2eWallet.networkPassphrase = testnetPass;
+      window.dispatchEvent(new Event("focus"));
+    }, TESTNET_PASSPHRASE);
+
+    await page.waitForFunction(
+      () =>
+        !document.body.innerText.includes("Wrong Wallet Network") &&
+        !document.querySelector('[role="alert"]'),
+      undefined,
+      { timeout: 10000 }
+    );
+    record(
+      "Auto-clears network mismatch when wallet returns to Test Net",
+      true,
+      "alert cleared & signing re-enabled"
     );
 
     record(
