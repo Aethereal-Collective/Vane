@@ -21,6 +21,7 @@ import {
   shortVenueName,
   type VenueRiskInput,
 } from "../lib/risk";
+import { useDisplayCurrency } from "../lib/currency";
 import {
   fetchLiveQuote,
   fetchSacBalance,
@@ -124,6 +125,7 @@ export function VaultActionPanel({
   onZapSubmit,
 }: VaultActionPanelProps) {
   const [showDetails, setShowDetails] = useState(partnerId > 0);
+  const { currency } = useDisplayCurrency();
   const [internalWithdrawUnit, setInternalWithdrawUnit] = useState<"assets" | "shares">("assets");
   const [liveQuoteOut, setLiveQuoteOut] = useState<number | null>(null);
   const [payVaultId, setPayVaultId] = useState<VaultId>(activeVault.id);
@@ -770,11 +772,11 @@ export function VaultActionPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--muted)]">Est. Annual Yield ({formatApy(blendedApyBps)})</span>
                 <span className="font-mono font-semibold text-[var(--accent)] tabular-nums">
-                  {estAnnualYieldUsd >= 1_000_000 ? (
+                  {currency !== "USD" || estAnnualYieldUsd >= 1_000_000 ? (
                     `+${formatVaultAmount(Math.round(estAnnualYieldUsd * 10_000_000), {
                       unitPrefix: activeVault.unitPrefix,
                       assetSymbol: activeVault.assetSymbol,
-                      compact: true,
+                      compact: estAnnualYieldUsd >= 1_000_000,
                     })} / yr`
                   ) : (
                     <NumberTicker

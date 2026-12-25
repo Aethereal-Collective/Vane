@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { SPRING_SWAP } from "@/lib/ease";
-import { NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "../lib/config";
+import { NETWORK_CONFIG, VANE_CONTRACTS, VANE_ZAPPER_ID, VAULTS, type NetworkMode } from "../lib/config";
 import {
   formatApy,
   formatCompactUsd,
@@ -130,8 +130,8 @@ const CHAPTERS: ChapterMeta[] = [
   {
     id: "api",
     group: "Developers",
-    title: "REST & x402 Agent API",
-    summary: "Public exposure JSON and HTTP 402 USDC payment-gated risk graph endpoints.",
+    title: "REST, x402 & MCP Agent API",
+    summary: "Public exposure JSON, HTTP 402 risk graph, and live 14-tool MCP playground.",
   },
 ];
 
@@ -182,6 +182,14 @@ export function DocsPortal({
   const [apiBody, setApiBody] = useState<string>("");
   const [apiLoading, setApiLoading] = useState<boolean>(false);
   const [x402TxInput, setX402TxInput] = useState<string>("");
+  const [mcpAction, setMcpAction] = useState<
+    "tools_list" | "list_vaults" | "quote_smart_route" | "get_fx_rates"
+  >("tools_list");
+  const [mcpStatus, setMcpStatus] = useState<number | null>(null);
+  const [mcpLatencyMs, setMcpLatencyMs] = useState<number | null>(null);
+  const [mcpBody, setMcpBody] = useState<string>("");
+  const [mcpLoading, setMcpLoading] = useState<boolean>(false);
+  const [mcpClientTab, setMcpClientTab] = useState<"claude" | "cursor" | "antigravity">("claude");
   const [partnerIdInput, setPartnerIdInput] = useState<string>("1042");
   const [embedTheme, setEmbedTheme] = useState<"dark" | "light">("dark");
   const [embedAmountInput, setEmbedAmountInput] = useState<string>("500");
@@ -285,6 +293,87 @@ const vane = new VaneClient({
       void runApiTest("exposure", "/api/v1/vault/exposure");
     }
   }, [activeChapter, apiStatus]);
+
+  async function runMcpTest(
+    action: "tools_list" | "list_vaults" | "quote_smart_route" | "get_fx_rates"
+  ) {
+    setMcpAction(action);
+    setMcpLoading(true);
+    const t0 = performance.now();
+    const payload =
+      action === "tools_list"
+        ? { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }
+        : action === "list_vaults"
+          ? { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_vaults", arguments: {} } }
+          : action === "quote_smart_route"
+            ? {
+                jsonrpc: "2.0",
+                id: 3,
+                method: "tools/call",
+                params: {
+                  name: "quote_smart_route",
+                  arguments: { from_vault: "usdc", to_vault: "xlm", amount: "100" },
+                },
+              }
+            : {
+                jsonrpc: "2.0",
+                id: 4,
+                method: "tools/call",
+                params: { name: "get_fx_rates", arguments: { currency: "IDR" } },
+              };
+    try {
+      const res = await fetch("/api/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify(payload),
+      });
+      const text = await res.text();
+      setMcpLatencyMs(Math.round(performance.now() - t0));
+      setMcpStatus(res.status);
+      try {
+        setMcpBody(JSON.stringify(JSON.parse(text), null, 2));
+      } catch {
+        setMcpBody(text);
+      }
+    } catch (e) {
+      setMcpLatencyMs(Math.round(performance.now() - t0));
+      setMcpStatus(0);
+      setMcpBody(e instanceof Error ? e.message : "Request failed");
+    } finally {
+      setMcpLoading(false);
+    }
+  }
+
+  const mcpConnectorConfigs = {
+    claude: `{
+  "mcpServers": {
+    "vane-protocol": {
+      "command": "npx",
+      "args": ["-y", "@vane/mcp"],
+      "env": {
+        "VANE_MCP_URL": "https://vane.aethereal.top/api/mcp"
+      }
+    }
+  }
+}`,
+    cursor: `{
+  "mcpServers": {
+    "vane-protocol": {
+      "url": "https://vane.aethereal.top/api/mcp"
+    }
+  }
+}`,
+    antigravity: `{
+  "mcpServers": {
+    "vane-protocol": {
+      "serverUrl": "https://vane.aethereal.top/api/mcp"
+    }
+  }
+}`,
+  };
 
   const cliCommand = `stellar contract invoke --id ${
     VANE_CONTRACTS.routerId || "<ROUTER_CONTRACT_ID>"
@@ -846,6 +935,51 @@ const riskGraph = await paid.json();`;
                 </ScrollArea>
               </Card>
 
+              <Card className="overflow-hidden">
+                <CardHeader className="border-b border-[var(--border)] pb-4">
+                  <CardTitle className="text-base">VaneZapper v2 Smart Route ABI</CardTitle>
+                </CardHeader>
+                <ScrollArea className="w-full">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="px-4">Function</TableHead>
+                        <TableHead>Parameters</TableHead>
+                        <TableHead>Returns</TableHead>
+                        <TableHead className="px-4">Access</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {[
+                        { fn: "quote_best_route", params: "asset_in, asset_out, router, mid_asset, pair_direct, pair_hop1, pair_hop2, amount_in", ret: "SmartQuoteResult", auth: "Read-only" },
+                        { fn: "preview_zap", params: "pair, asset_in, router, amount_in", ret: "(i128, i128)", auth: "Read-only" },
+                        { fn: "preview_zap_multi_hop", params: "pair1, pair2, asset_in, mid_asset, router, amount_in", ret: "(i128, i128)", auth: "Read-only" },
+                        { fn: "preview_zap_split", params: "pair_direct, pair1, pair2, asset_in, mid_asset, router, amount_in, split_bps", ret: "(i128, i128)", auth: "Read-only" },
+                        { fn: "zap_deposit", params: "user, pair, asset_in, router, amount_in, min_swap_out, min_shares_out", ret: "i128", auth: "User" },
+                        { fn: "zap_deposit_multi_hop", params: "user, pair1, pair2, asset_in, mid_asset, router, amount_in, min_mid_out, min_swap_out, min_shares_out", ret: "i128", auth: "User" },
+                        { fn: "zap_deposit_split", params: "user, pair_direct, pair1, pair2, asset_in, mid_asset, router, amount_in, direct_bps, min_direct_out, min_hop_out, min_shares_out", ret: "i128", auth: "User" },
+                      ].map((row) => (
+                        <TableRow key={row.fn}>
+                          <TableCell className="px-4 font-mono text-xs font-semibold text-[var(--accent)] whitespace-nowrap">
+                            {row.fn}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-[var(--fg-body)]">
+                            {row.params}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-[var(--muted)] whitespace-nowrap">
+                            {row.ret}
+                          </TableCell>
+                          <TableCell className="px-4 font-mono text-xs text-[var(--fg)] whitespace-nowrap">
+                            {row.auth}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <ScrollBar orientation="horizontal" />
+                </ScrollArea>
+              </Card>
+
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between border-b border-[var(--border)] pb-3">
                   <CardTitle className="text-sm">Stellar CLI Verification Command</CardTitle>
@@ -876,7 +1010,10 @@ const riskGraph = await paid.json();`;
 
                   <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {[
-                      { name: "Vane Router Vault", id: VANE_CONTRACTS.routerId },
+                      { name: "Vane USDC Vault (vUSDC)", id: VAULTS.usdc.routerId },
+                      { name: "Vane XLM Vault (vXLM)", id: VAULTS.xlm.routerId },
+                      { name: "Vane EUR Vault (vEUR)", id: VAULTS.eur.routerId },
+                      { name: "VaneZapper v2 Smart Router", id: VANE_ZAPPER_ID },
                       { name: "Blend FixedV2 CPI Adapter", id: VANE_CONTRACTS.adapters.blend },
                       { name: "DeFindex Vault CPI Adapter", id: VANE_CONTRACTS.adapters.defindex },
                       { name: "Soroswap XLM/USDC CPI Adapter", id: VANE_CONTRACTS.adapters.soroswap },
@@ -916,7 +1053,7 @@ const riskGraph = await paid.json();`;
                   <CardTitle className="text-base">Public &amp; x402 Agent Endpoints</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4 p-5">
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
                       <div className="font-mono text-xs text-[var(--positive)]">HTTP 200 (Free)</div>
                       <div className="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">
@@ -933,6 +1070,15 @@ const riskGraph = await paid.json();`;
                       </div>
                       <p className="mt-1.5 text-xs text-[var(--fg-body)]">
                         Returns full A-F 5-layer dependency stacks, loss probabilities, and contagion arrays when accompanied by X-PAYMENT proof.
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
+                      <div className="font-mono text-xs text-[var(--positive)]">MCP 2025-03-26 (Free)</div>
+                      <div className="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">
+                        POST /api/mcp
+                      </div>
+                      <p className="mt-1.5 text-xs text-[var(--fg-body)]">
+                        Streamable HTTP JSON-RPC 2.0 server exposing 14 live tools and 3 resources for AI agents.
                       </p>
                     </div>
                   </div>
@@ -1043,6 +1189,119 @@ const riskGraph = await paid.json();`;
 
                   <pre className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
                     {apiBody || "Loading live endpoint response..."}
+                  </pre>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                  <div className="flex items-center gap-2">
+                    <Terminal className="h-4 w-4 text-[var(--accent)]" />
+                    <CardTitle className="text-sm">Live MCP Playground (14 Tools)</CardTitle>
+                  </div>
+                  {mcpStatus !== null && (
+                    <Badge
+                      variant={
+                        mcpStatus === 200
+                          ? "positive"
+                          : mcpStatus === 402
+                            ? "warning"
+                            : "danger"
+                      }
+                    >
+                      HTTP {mcpStatus}
+                      {mcpLatencyMs !== null ? ` · ${mcpLatencyMs}ms` : ""}
+                    </Badge>
+                  )}
+                </CardHeader>
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={mcpAction === "tools_list" && mcpStatus !== null ? "accent" : "outline"}
+                      disabled={mcpLoading}
+                      onClick={() => void runMcpTest("tools_list")}
+                      className="font-mono text-xs"
+                    >
+                      tools/list (14)
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={mcpAction === "list_vaults" && mcpStatus !== null ? "accent" : "outline"}
+                      disabled={mcpLoading}
+                      onClick={() => void runMcpTest("list_vaults")}
+                      className="font-mono text-xs"
+                    >
+                      list_vaults
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={mcpAction === "quote_smart_route" && mcpStatus !== null ? "accent" : "outline"}
+                      disabled={mcpLoading}
+                      onClick={() => void runMcpTest("quote_smart_route")}
+                      className="font-mono text-xs"
+                    >
+                      quote_smart_route
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={mcpAction === "get_fx_rates" && mcpStatus !== null ? "accent" : "outline"}
+                      disabled={mcpLoading}
+                      onClick={() => void runMcpTest("get_fx_rates")}
+                      className="font-mono text-xs"
+                    >
+                      get_fx_rates (IDR)
+                    </Button>
+                  </div>
+
+                  <pre className="max-h-72 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
+                    {mcpLoading
+                      ? "Calling POST /api/mcp..."
+                      : mcpBody || "Click any MCP tool above to send a live JSON-RPC 2.0 request to /api/mcp."}
+                  </pre>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                  <CardTitle className="text-sm">MCP Client Connector (@vane/mcp)</CardTitle>
+                  <button
+                    type="button"
+                    onClick={() => onCopy(mcpConnectorConfigs[mcpClientTab])}
+                    className="font-mono text-xs text-[var(--accent)] hover:underline"
+                  >
+                    {copiedId === mcpConnectorConfigs[mcpClientTab] ? "Copied" : "Copy Config"}
+                  </button>
+                </CardHeader>
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex flex-wrap gap-1.5 font-mono text-xs">
+                    {(
+                      [
+                        { id: "claude", label: "Claude Desktop" },
+                        { id: "cursor", label: "Cursor" },
+                        { id: "antigravity", label: "Antigravity" },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setMcpClientTab(tab.id)}
+                        className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                          mcpClientTab === tab.id
+                            ? "border-[var(--accent)] bg-[var(--surface-subtle)] font-semibold text-[var(--fg)]"
+                            : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
+                    {mcpConnectorConfigs[mcpClientTab]}
                   </pre>
                 </CardContent>
               </Card>

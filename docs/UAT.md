@@ -6,9 +6,10 @@ Full battle-tested User Acceptance Testing across all 6 test categories (**Norma
 
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
-| **Smart Contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (`91`), `vane-zapper` (`6`), `vane-adapter-blend` (`4`), `vane-adapter-defindex` (`3`), `vane-adapter-soroswap` (`3`), `vane-adapter-aquarius` (`2`) | **109/109 PASSED** |
-| **Live Stellar Testnet RPC** | `cd web && npm run uat:live` | 28 live `simulateTransaction` checks against deployed `vUSDC`, `vXLM`, and `vEUR` routers | **28/28 PASSED** |
-| **Frontend Vitest Suite** | `cd web && npm test` | `uat_battle.test.ts` (`7`), `risk.test.ts` (`8`), `api.integration.test.ts` (`6`), `mcp.test.ts` (`4`) | **25/25 PASSED** |
+| **Smart Contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (`91`), `vane-zapper` (`11`), `vane-adapter-blend` (`4`), `vane-adapter-defindex` (`3`), `vane-adapter-soroswap` (`3`), `vane-adapter-aquarius` (`2`) | **114/114 PASSED** |
+| **Live Stellar Testnet RPC** | `cd web && npm run uat:live` | 29 live `simulateTransaction` checks against deployed `vUSDC`, `vXLM`, `vEUR`, and `VaneZapper` v2 | **29/29 PASSED** |
+| **Frontend Vitest Suite** | `cd web && npm test` | `uat_battle.test.ts` (`7`), `risk.test.ts` (`8`), `api.integration.test.ts` (`6`), `mcp.test.ts` (`4`), `smartRouter.test.ts` (`7`) | **32/32 PASSED** |
+| **MCP Connector (`@vane/mcp`)** | `cd packages/mcp && npm test` | Streamable HTTP connector & 14-tool MCP schema parity | **3/3 PASSED** |
 | **Production Build** | `cd web && npm run build` | `tsc -b && vite build` | **0 errors** |
 | **Mutation Testing** | `cd web && node ../scripts/mutation_test.mjs` | 10 security-critical mutants across `lib.rs` | **10/10 KILLED (0 SURVIVED)** |
 
@@ -67,7 +68,7 @@ Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 10 targe
 | `M01_UTIL_HARD_CAP` | Relax `MAX_UTIL_HARD_CAP_BPS` from `9_000` to `10_000` | 90% utilization hard cap | **KILLED** |
 | `M02_ABDICATE_BYPASS` | Disable `assert_not_abdicated` enforcement | Irreversible governance abdication | **KILLED** |
 | `M03_FIRST_TOTAL_ASSETS` | Disable `firstTotalAssets` intra-TX flash-loan cap anchor | Flash-deposit cap bypass prevention | **KILLED** |
-| `M04_MAX_RATE_VELOCITY` | Disable Morpho V2 `maxRate` yield velocity ceiling | Yield spike / velocity throttling | **KILLED** |
+| `M04_MAX_RATE_VELOCITY` | Disable `maxRate` yield velocity ceiling | Yield spike / velocity throttling | **KILLED** |
 | `M05_FORCE_DEALLOCATE_GUARD` | Disable `DeallocateNotPermitted` guard on healthy pools | Permissionless deallocate protection | **KILLED** |
 | `M06_TIMELOCK_BYPASS` | Bypass `TimelockNotElapsed` check in `accept_fee_increase` | Asymmetric timelock enforcement | **KILLED** |
 | `M07_READ_ONLY_REENTRANCY` | Disable `ReentrancyLock` read-only NAV view guard | Read-only reentrancy protection | **KILLED** |

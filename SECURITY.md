@@ -2,7 +2,7 @@
 
 ## Threat Model & Protections Built Into Vane
 
-Vane's security architecture synthesizes audited patterns from Morpho Vaults V2, Kamino Earn Vaults, Yearn V3, and Stellar Protocol 30 ("Bell") cryptographic primitives.
+Vane's security architecture combines defense-in-depth vault accounting guards with Stellar Protocol 30 ("Bell") cryptographic primitives.
 
 ### 1. Four-Role Separation & 2-Step Ownership
 - **Owner:** Proposes/accepts ownership (`propose_owner` / `accept_owner`), assigns or rotates `Curator`, `Guardian`, and `FeeReceiver`, and can `abdicate(selector)` governance entrypoints permanently. Cannot directly move user funds or bypass caps.
@@ -10,7 +10,7 @@ Vane's security architecture synthesizes audited patterns from Morpho Vaults V2,
 - **Allocator:** Moves liquidity strictly between whitelisted, active adapters within Curator-defined caps. Cannot withdraw user funds to external addresses.
 - **Guardian:** Holds emergency-only powers (`pause()`, `mark_impaired()`, `emergency_unwind()`, `revoke_pending_*`, `reset_price_anchor()`). Cannot redirect funds to arbitrary recipients.
 
-### 2. Morpho Vaults V2 Protections
+### 2. Flash-Loan, Governance & Velocity Protections
 - **Intra-Transaction Flash-Loan Cap Anchor (`first_total_assets`):** Anchors `total_assets` on first entry into `run_nonreentrant` so same-transaction flash deposits cannot inflate `relativeCap` or `group_cap` limits.
 - **Irreversible Governance Abdication (`abdicate`):** Permanently locks sensitive governance selectors (`roles`, `set_fee`, `fee_inc`, `tl_red`, `cap_inc`, `upgrade`, `max_rate`, `set_meta`) with `RouterError::SelectorAbdicated`.
 - **Yield Velocity Ceiling (`set_max_rate_bps`):** Caps yield velocity per second up to `MAX_MAX_RATE_BPS = 20_000` (`200% APR`), locking excess yield spikes into `LockedProfit`.
@@ -32,10 +32,10 @@ Vane's security architecture synthesizes audited patterns from Morpho Vaults V2,
 
 ### 6. Automated Verification & Mutation Testing
 - Full results are documented in [docs/UAT.md](docs/UAT.md):
-  - `103/103` Rust contract unit, invariant, and adversarial tests (`cargo test`).
+  - `114/114` Rust contract unit, invariant, and adversarial tests (`cargo test`).
   - `10/10` automated mutation tests KILLED (`scripts/mutation_test.mjs`).
-  - `28/28` live Stellar Testnet RPC UAT checks (`npm run uat:live`).
-  - `24/24` Web Vitest, `4/4` `@vane/sdk`, and `2/2` `@vane/cli` tests.
+  - `29/29` live Stellar Testnet RPC UAT checks (`npm run uat:live`).
+  - `32/32` Web Vitest, `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, and `2/2` `@vane/cli` tests.
 
 ## Reporting a Vulnerability
 Please open a private security advisory on the repository or contact the maintainers directly before public disclosure. Never commit secret keys (`S...`) or `.env` files.

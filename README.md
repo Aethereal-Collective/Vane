@@ -1,11 +1,13 @@
 # Vane
 
-**One-sentence primitive:** Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar Protocol 30 that route deposits across real DeFi pools under hard on-chain utilization caps, Morpho V2 flash-loan/velocity guards, and a `CAP-87` post-quantum Guardian kill-switch.
+**One-sentence primitive:** Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar Protocol 30 that route deposits across real DeFi pools under hard on-chain utilization caps, intra-transaction flash-loan/velocity guards, and a `CAP-87` post-quantum Guardian kill-switch.
 
 - **Live Production App:** https://vane.aethereal.top
 - **Network:** Stellar Protocol 30 ("Bell") Testnet (`soroban-sdk 30.0.0`, `stellar-cli 30.0.1`)
 - **Asset Isolation (`1 Asset : 1 Vault`):** Every vault accepts and routes strictly one SAC asset (`vUSDC` -> Circle USDC SAC, `vXLM` -> Native XLM SAC, `vEUR` -> Circle EURC SAC) with zero cross-asset mixing.
-- **Cross-Asset Auto-Swap Zap-In (`VaneZapper`):** Stateless Soroban zapper (`CBXMIYGXD6OCNYPRMQ2RBJ3AKO3YREFNEEBH4GOFTTHYZ5AUE4MWQ3BO`) lets depositors pay with `USDC`, `XLM`, or `EURC` and atomically swap via Soroswap + deposit into any vault in 1 transaction.
+- **Smart Route Aggregator (`VaneZapper` v2):** Stateless Soroban zapper (`CBNNCQSF47VCBXU672TW6TZOBQQWM5I55JU33IY7NDMOZSAJDPXQBO2U`) evaluates Direct, 2-Hop, and Split routes atomically in 1 RPC call (`quote_best_route`, `zap_deposit`, `zap_deposit_multi_hop`, `zap_deposit_split`) with exact price impact and slippage guards, plus Horizon orderbook reference.
+- **166-Currency Live Display FX:** Supports 28 curated currencies and 166 live ISO-4217 currencies via `open.er-api.com` plus live `XLM/USD` pricing with zero-decimal formatting (`IDR`, `JPY`, `KRW`, `VND`).
+- **14-Tool MCP Server & `@vane/mcp` Connector:** Streamable HTTP JSON-RPC 2.0 (`/api/mcp`) and standalone stdio connector (`packages/mcp`) with ready-to-use configs for Claude Desktop, Cursor, and Antigravity.
 
 ## 30-Second Walletless Judge Verification (No Freighter Needed)
 
@@ -26,10 +28,10 @@
 | **Vane XLM Vault (`vXLM`)** | Native XLM (`CDLZFC3S...YSC`) | `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT` | [1 XLM Roundtrip](https://stellar.expert/explorer/testnet/tx/db567b8e028624d8c262e7abe2443091468d3113bfb84b881625d21519b629d9) | Blend V2 (`CDESEGG6...DRHK`, WindDown), DeFindex (`CCIMAOYT...BSBVO`), Soroswap XLM/USDC (`CD522NYP...ETJX`), Soroswap XLM/bUSDC (`CBAVW372...T76U`), Aquarius (`CDWYN6HS...UYBA`) |
 | **Vane EUR Vault (`vEUR`)** | Circle EURC (`CCUUDM43...CGZ`) | `CBPBBTOYW4V6S2GVAF6BG42REZW7U2AW4CGEA5PJCFZUYDHNE6Z4CPEY` | [0.50 EURC TX](https://stellar.expert/explorer/testnet/tx/a981581ef2f266bd8c86339fee481783832d2357445be51e688c7e19ccab8b84) | Soroswap EURC/USDC LP (`CC5P6HOF...SATQ`), Soroswap EURC/XLM LP (`CCXZWXK3...NKME`) |
 
-## Protocol 30 ("Bell") & Morpho V2 Architecture
+## Protocol 30 ("Bell") & Vault Hardening Architecture
 
 - **Four-Role Separation & 2-Step Ownership:** `Owner`, `Curator`, `Allocator`, and `Guardian` permissions are separated across 4 distinct on-chain addresses (`propose_owner` / `accept_owner`).
-- **Morpho V2 Protections (`vane-router`):**
+- **Vault Hardening & Risk Guards (`vane-router`):**
   - `first_total_assets`: anchors `total_assets` at the start of `run_nonreentrant` so same-transaction flash deposits cannot inflate `relativeCap` or `group_cap` limits.
   - `abdicate(selector)`: irreversibly locks sensitive governance entrypoints (`roles`, `set_fee`, `fee_inc`, `tl_red`, `cap_inc`, `upgrade`, `max_rate`, `set_meta`) on-chain (`RouterError::SelectorAbdicated = 41`).
   - `set_max_rate_bps`: caps yield velocity per second up to `MAX_MAX_RATE_BPS = 20_000` (`200% APR`), locking excess yield spikes into `LockedProfit`.
@@ -41,8 +43,8 @@
 
 - **Public Live RPC Endpoints:** `/api/v1/vault/exposure?vault=usdc`, `/api/v1/vault/history?vault=usdc`, `/api/v1/alerts/check?vault=usdc` (supports `usdc`, `xlm`, `eur`).
 - **x402 Agent Risk Graph:** `/api/v1/agent/risk-graph` returns `HTTP 402` challenge and settles via Stellar Horizon payment verification.
-- **MCP Server:** `/api/mcp` exposes `get_vault_exposure`, `get_safety_alerts`, `get_vault_history`, and `preview_deposit` with optional `vault: "usdc" | "xlm" | "eur"`.
-- **Developer Packages:** [`packages/sdk`](packages/sdk/README.md) (`@vane/sdk` with `VANE_TESTNET_VAULTS` presets) and [`packages/cli`](packages/cli/README.md) (`@vane/cli`).
+- **MCP Server (`/api/mcp`, `v2.0.0`):** Streamable HTTP JSON-RPC 2.0 server exposing **14 live tools** (`list_vaults`, `get_vault_exposure`, `get_user_position`, `get_safety_alerts`, `get_risk_graph`, `get_vault_history`, `preview_deposit`, `preview_withdraw`, `quote_smart_route`, `get_fx_rates`, `get_protocol30_status`, `build_deposit_xdr`, `build_withdraw_xdr`, `build_zap_deposit_xdr`) and **3 MCP resources** (`vane://vaults`, `vane://contracts`, `vane://fx/rates`).
+- **Developer Packages:** [`packages/mcp`](packages/mcp/README.md) (`@vane/mcp` stdio connector with Claude Desktop, Cursor, and Antigravity configs), [`packages/sdk`](packages/sdk/README.md) (`@vane/sdk` with `VANE_TESTNET_VAULTS` presets), and [`packages/cli`](packages/cli/README.md) (`@vane/cli`).
 
 ## Protocol 30 & Multi-Vault On-Chain Proofs
 
@@ -54,33 +56,34 @@
 | **CAP-87 `ML-DSA-65` PQ Key (`vEUR`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/ede87e9137862d0468951b20fbc761b7f2070326d20e1e45221e0f5c5a1ccf0d) |
 | **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/2a729c1e113ab3808442479d23b953cc117b0a635a0bd42b85b689d4c5a05aae) |
 | **Live `vUSDC` Redemption Proof** | `withdraw_assets` (`1 vUSDC` -> `9836773` stroops) | [Verify TX](https://stellar.expert/explorer/testnet/tx/92f07cab074db1ce6d0cf1f2a9881041ed6927506d74f20ae02a5a3babb12825) |
-| **Timelocked Morpho V2 Upgrade (`vXLM`)** | `submit_upgrade` (`executable_at: 1798165919`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/0cbf31e6782a89798b83f2a4fda20ca733f79db53cb25cc66fc7e95ecc2554c3) |
+| **Timelocked WASM Upgrade & Guardian Revocation (`vXLM`)** | `submit_upgrade` (`0cbf31e6...`) revoked cleanly by Guardian `revoke_pending_upgrade` (`82b180c2...`) | [Verify Submit](https://stellar.expert/explorer/testnet/tx/0cbf31e6782a89798b83f2a4fda20ca733f79db53cb25cc66fc7e95ecc2554c3) / [Verify Revoke](https://stellar.expert/explorer/testnet/tx/82b180c24fb7d9a8dc0ac77ad659f6f79d4a6f3ce03ddbf0c64c361bde1d1669) |
 | **Live Horizon `x402` Payment Proof** | Confirmed `0.01 XLM` payment for `/api/v1/agent/risk-graph` | [Verify TX](https://stellar.expert/explorer/testnet/tx/4dc17e030350718921fdde486f56ac35b53890da9489331645800d42b07aa04e) |
-| **Atomic Cross-Asset Zap-In (`VaneZapper`)** | `1 USDC` -> `2.2238 XLM` -> `2.4822 vXLM` in 1 TX (`CBXMIYGX...WQ3BO`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/3201b70ccfcbe67e72f31792d39747a01260d757b9c4e1bfd742a5b4a85f3aae) |
+| **Atomic Multi-Hop Zap-In (`VaneZapper` v2)** | `1.00 USDC` -> `0.0006137 EURC` -> `8.6301458 XLM` -> `9.1588018 vXLM` in 1 TX (`CBNNCQSF...BO2U`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/1d564e22935a0d86a89dc25d7e8319576af46f2a75d33229de49d705f866fe1d) |
 
 ## Verification & Security Testing ([UAT Matrix](docs/UAT.md) | [Security Policy](SECURITY.md))
 
-- **Smart Contracts (`cargo test`):** `109/109 PASSED` (`91` `vane-router` + `6` `vane-zapper` + `4` `vane-adapter-blend` + `3` `vane-adapter-defindex` + `3` `vane-adapter-soroswap` + `2` `vane-adapter-aquarius`).
+- **Smart Contracts (`cargo test`):** `114/114 PASSED` (`91` `vane-router` + `11` `vane-zapper` + `4` `vane-adapter-blend` + `3` `vane-adapter-defindex` + `3` `vane-adapter-soroswap` + `2` `vane-adapter-aquarius`).
 - **Mutation Testing (`scripts/mutation_test.mjs`):** `10/10 KILLED (0 SURVIVED)` across 10 targeted security/accounting faults. `M04_MAX_RATE_VELOCITY` caught and fixed a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
-- **Live Stellar Testnet UAT (`npm run uat:live`):** `28/28 PASSED` real `simulateTransaction` checks across `vUSDC`, `vXLM`, and `vEUR`.
-- **Frontend & Packages:** `25/25` Web Vitest, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
+- **Live Stellar Testnet UAT (`npm run uat:live`):** `29/29 PASSED` real `simulateTransaction` checks across `vUSDC`, `vXLM`, `vEUR`, and live `quote_best_route` on `VaneZapper` v2.
+- **Frontend & Packages:** `32/32` Web Vitest (`6/6` files), `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
 
 ## Honest Limits
 
 - **Testnet Pool Depth:** Testnet Soroswap pairs (especially `EURC/XLM` and `EURC/USDC`) have thin liquidity compared to Mainnet, so Testnet Soroswap adapters currently use `500 bps` max slippage (`5%`) and small seed deposits (`100 USDC`, `0.50 EURC`).
 - **Single-Deployer Seed Liquidity:** Initial TVL across `vUSDC`, `vXLM`, and `vEUR` is seeded by the project deployer on Stellar Testnet rather than external organic LPs.
-- **Security Audit Status:** Verified by `103` Rust unit/invariant/adversarial tests, `10/10` automated mutation tests, and `28/28` live Testnet UAT checks (`0` failures), but not yet formally audited by an external security firm.
+- **Security Audit Status:** Verified by `114` Rust unit/invariant/adversarial tests, `10/10` automated mutation tests, and `29/29` live Testnet UAT checks (`0` failures), but not yet formally audited by an external security firm.
 - **Mainnet Rollout:** Mainnet Circle USDC/EURC SAC deployment and institutional custody gates are gated on formal external audit completion.
 
 ## Quick Start
 
 ```bash
-# 1. Smart contracts (103 Rust tests) + 10-mutant fault injection
+# 1. Smart contracts (114 Rust tests) + 10-mutant fault injection
 cd contracts && cargo test && stellar contract build --package vane-router
 cd ../web && node ../scripts/mutation_test.mjs
 
-# 2. Frontend, Live Testnet UAT, SDK & CLI
+# 2. Frontend, Live Testnet UAT, MCP, SDK & CLI
 cd web && npm install && npm test && npm run build && npm run uat:live
-cd ../packages/sdk && npm install && npm run typecheck && npm test
+cd ../packages/mcp && npm install && npm run build && npm test
+cd ../sdk && npm install && npm run typecheck && npm test
 cd ../cli && npm install && npm run typecheck && npm test
 ```
