@@ -1245,17 +1245,7 @@ export async function fetchLiveSafetyAlerts(
         routerId,
         ...rawAdapters.map((a) => String(a.adapter || "")).filter(Boolean),
       ];
-      const ledgerKeys = contractIds.map((cid) =>
-        xdr.LedgerKey.contractData(
-          new xdr.LedgerKeyContractData({
-            contract: xdr.ScAddress.scAddressTypeContract(
-              StrKey.decodeContract(cid) as unknown as xdr.Hash
-            ),
-            key: xdr.ScVal.scvLedgerKeyContractInstance(),
-            durability: xdr.ContractDataDurability.persistent(),
-          })
-        ).toXDR("base64")
-      );
+      const ledgerKeys = contractIds.map((cid) => new Contract(cid).getFootprint().toXDR("base64"));
       const ttlRes = await fetch(rpcUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
