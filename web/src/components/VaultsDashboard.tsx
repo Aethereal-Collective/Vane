@@ -12,6 +12,7 @@ import {
   type VaultId,
   type VaultRegistryEntry,
 } from "../lib/config";
+import type { SmartRouteCandidate } from "../lib/smartRouter";
 import {
   formatApy,
   formatCompactUsd,
@@ -70,6 +71,7 @@ interface VaultsDashboardProps {
   onZapSubmit?: (params: {
     payVaultId: VaultId;
     amountStroops: number;
+    route: SmartRouteCandidate;
     minSwappedOut: number;
     minSharesOut: number;
   }) => Promise<void>;

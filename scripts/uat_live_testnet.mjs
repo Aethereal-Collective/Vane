@@ -365,6 +365,28 @@ await check("Exploit", "Unauthorized accept_upgrade without pending upgrade reje
   return r.error;
 });
 
+await check("Normal", "VaneZapper v2 quote_best_route evaluates Direct vs Multi-Hop vs Split on live Testnet", async () => {
+  const ZAPPER_V2 = "CB35M5OZMSBDRJQ4X47FJI6MU5NOIA2JEBY4YBXOULHJ766ERNGCELJT";
+  const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+  const XLM_SAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+  const P_UX = "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS";
+  const P_UE = "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI";
+  const P_EX = "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY";
+  const r = await sim(ZAPPER_V2, "quote_best_route", [
+    new Address(XLM_SAC).toScVal(),
+    nativeToScVal(1_000_000_000n, { type: "i128" }),
+    new Address(VAULTS.eur.router).toScVal(),
+    new Address(P_EX).toScVal(),
+    new Address(P_UX).toScVal(),
+    new Address(USDC_SAC).toScVal(),
+    new Address(P_UE).toScVal(),
+  ]);
+  assert(r.ok && r.value, `quote_best_route failed: ${r.error || "empty"}`);
+  const v = r.value;
+  assert(Number(v.best_amount_out) > Number(v.direct_amount_out), "expected 2-hop/split to beat thin direct EURC/XLM");
+  return `best_kind=${String(v.best_kind)}, best=${String(v.best_amount_out)}, direct=${String(v.direct_amount_out)}, multi_hop=${String(v.multi_hop_amount_out)}`;
+});
+
 const passed = results.filter((r) => r.pass).length;
 const failed = results.length - passed;
 console.log(`\n=== LIVE TESTNET UAT SUMMARY: ${passed}/${results.length} PASSED (${failed} FAILED) ===`);

@@ -1,0 +1,199 @@
+import { SOROSWAP_ZAP_PAIRS, VAULTS, type VaultId } from "./config";
+
+export type ZapRouteKind = "direct" | "multi_hop" | "split";
+export type ImpactSeverity = "low" | "moderate" | "high" | "critical";
+
+export interface RouteTopology {
+  fromVaultId: VaultId;
+  toVaultId: VaultId;
+  midVaultId: VaultId;
+  directPair: string;
+  pairA: string;
+  pairB: string;
+}
+
+export interface OnChainBestRouteComparison {
+  bestKind: number;
+  bestDirectBps: number;
+  bestAmountOut: number;
+  bestEstimatedShares: number;
+  bestPriceImpactBps: number;
+  directAmountOut: number;
+  directEstimatedShares: number;
+  directPriceImpactBps: number;
+  multiHopAmountOut: number;
+  multiHopEstimatedShares: number;
+  multiHopPriceImpactBps: number;
+  splitAmountOut: number;
+  splitEstimatedShares: number;
+  splitDirectBps: number;
+  splitPriceImpactBps: number;
+}
+
+export interface SdexBenchmarkQuote {
+  amountOutStroops: number;
+  pathLabels: string[];
+}
+
+export interface SmartRouteCandidate {
+  id: string;
+  kind: ZapRouteKind;
+  label: string;
+  pathLabel: string;
+  hops: number;
+  directBps: number;
+  amountOut: number;
+  estimatedShares: number;
+  priceImpactBps: number;
+  priceImpactPct: number;
+  impactSeverity: ImpactSeverity;
+  minSwappedOut: number;
+  minSharesOut: number;
+  tags: Array<"Best Return" | "Lowest Impact" | "1-Hop" | "2-Hop" | "Split">;
+  isBestReturn: boolean;
+  isLowestImpact: boolean;
+}
+
+export interface SmartRouteBundle {
+  routes: SmartRouteCandidate[];
+  bestRoute: SmartRouteCandidate;
+  savingsVsRunnerUpPct: number;
+  sdexBenchmark?: SdexBenchmarkQuote | null;
+}
+
+const ALL_VAULT_IDS: VaultId[] = ["usdc", "xlm", "eur"];
+
+export function getRouteTopology(fromVaultId: VaultId, toVaultId: VaultId): RouteTopology | null {
+  if (fromVaultId === toVaultId) return null;
+  const midVaultId = ALL_VAULT_IDS.find((id) => id !== fromVaultId && id !== toVaultId);
+  if (!midVaultId) return null;
+  const directPair = SOROSWAP_ZAP_PAIRS[`${fromVaultId}-${toVaultId}`];
+  const pairA = SOROSWAP_ZAP_PAIRS[`${fromVaultId}-${midVaultId}`];
+  const pairB = SOROSWAP_ZAP_PAIRS[`${midVaultId}-${toVaultId}`];
+  if (!directPair || !pairA || !pairB) return null;
+  return {
+    fromVaultId,
+    toVaultId,
+    midVaultId,
+    directPair,
+    pairA,
+    pairB,
+  };
+}
+
+export function classifyImpactSeverity(priceImpactBps: number): ImpactSeverity {
+  if (priceImpactBps >= 1_500) return "critical";
+  if (priceImpactBps >= 300) return "high";
+  if (priceImpactBps >= 100) return "moderate";
+  return "low";
+}
+
+export function rankSmartRoutes(
+  cmp: OnChainBestRouteComparison,
+  topology: RouteTopology,
+  slippageBps: number,
+  sdexBenchmark?: SdexBenchmarkQuote | null
+): SmartRouteBundle | null {
+  const fromSym = VAULTS[topology.fromVaultId].assetSymbol;
+  const midSym = VAULTS[topology.midVaultId].assetSymbol;
+  const toSym = VAULTS[topology.toVaultId].assetSymbol;
+  const slipFactor = Math.max(0.01, 1 - slippageBps / 10_000);
+
+  const candidates: SmartRouteCandidate[] = [];
+
+  if (cmp.directAmountOut > 0) {
+    candidates.push({
+      id: "direct",
+      kind: "direct",
+      label: "Direct Pool",
+      pathLabel: `${fromSym} -> ${toSym}`,
+      hops: 1,
+      directBps: 10_000,
+      amountOut: cmp.directAmountOut,
+      estimatedShares: cmp.directEstimatedShares,
+      priceImpactBps: cmp.directPriceImpactBps,
+      priceImpactPct: cmp.directPriceImpactBps / 100,
+      impactSeverity: classifyImpactSeverity(cmp.directPriceImpactBps),
+      minSwappedOut: Math.max(1, Math.floor(cmp.directAmountOut * slipFactor)),
+      minSharesOut: Math.max(1, Math.floor(cmp.directEstimatedShares * slipFactor)),
+      tags: ["1-Hop"],
+      isBestReturn: false,
+      isLowestImpact: false,
+    });
+  }
+
+  if (cmp.multiHopAmountOut > 0) {
+    candidates.push({
+      id: "multi_hop",
+      kind: "multi_hop",
+      label: `2-Hop via ${midSym}`,
+      pathLabel: `${fromSym} -> ${midSym} -> ${toSym}`,
+      hops: 2,
+      directBps: 0,
+      amountOut: cmp.multiHopAmountOut,
+      estimatedShares: cmp.multiHopEstimatedShares,
+      priceImpactBps: cmp.multiHopPriceImpactBps,
+      priceImpactPct: cmp.multiHopPriceImpactBps / 100,
+      impactSeverity: classifyImpactSeverity(cmp.multiHopPriceImpactBps),
+      minSwappedOut: Math.max(1, Math.floor(cmp.multiHopAmountOut * slipFactor)),
+      minSharesOut: Math.max(1, Math.floor(cmp.multiHopEstimatedShares * slipFactor)),
+      tags: ["2-Hop"],
+      isBestReturn: false,
+      isLowestImpact: false,
+    });
+  }
+
+  if (cmp.splitAmountOut > 0 && cmp.splitDirectBps > 0 && cmp.splitDirectBps < 10_000) {
+    const directPct = Math.round(cmp.splitDirectBps / 100);
+    const hopPct = 100 - directPct;
+    candidates.push({
+      id: `split-${cmp.splitDirectBps}`,
+      kind: "split",
+      label: `Split ${directPct}/${hopPct}`,
+      pathLabel: `${directPct}% Direct + ${hopPct}% via ${midSym}`,
+      hops: 2,
+      directBps: cmp.splitDirectBps,
+      amountOut: cmp.splitAmountOut,
+      estimatedShares: cmp.splitEstimatedShares,
+      priceImpactBps: cmp.splitPriceImpactBps,
+      priceImpactPct: cmp.splitPriceImpactBps / 100,
+      impactSeverity: classifyImpactSeverity(cmp.splitPriceImpactBps),
+      minSwappedOut: Math.max(1, Math.floor(cmp.splitAmountOut * slipFactor)),
+      minSharesOut: Math.max(1, Math.floor(cmp.splitEstimatedShares * slipFactor)),
+      tags: ["Split"],
+      isBestReturn: false,
+      isLowestImpact: false,
+    });
+  }
+
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => b.amountOut - a.amountOut || a.priceImpactBps - b.priceImpactBps);
+  const best = candidates[0];
+  best.isBestReturn = true;
+  best.tags = ["Best Return", ...best.tags];
+
+  let lowestImpactCandidate = candidates[0];
+  for (const c of candidates) {
+    if (c.priceImpactBps < lowestImpactCandidate.priceImpactBps) {
+      lowestImpactCandidate = c;
+    }
+  }
+  lowestImpactCandidate.isLowestImpact = true;
+  if (lowestImpactCandidate.id !== best.id) {
+    lowestImpactCandidate.tags = ["Lowest Impact", ...lowestImpactCandidate.tags];
+  }
+
+  const runnerUp = candidates[1];
+  const savingsVsRunnerUpPct =
+    runnerUp && runnerUp.amountOut > 0
+      ? ((best.amountOut - runnerUp.amountOut) / runnerUp.amountOut) * 100
+      : 0;
+
+  return {
+    routes: candidates,
+    bestRoute: best,
+    savingsVsRunnerUpPct,
+    sdexBenchmark: sdexBenchmark ?? null,
+  };
+}

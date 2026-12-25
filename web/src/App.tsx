@@ -34,7 +34,6 @@ import { Button } from "./components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { TooltipProvider } from "./components/ui/tooltip";
 import {
-  getZapPairId,
   NETWORK_CONFIG,
   VANE_CONTRACTS,
   VAULT_LIST,
@@ -42,6 +41,7 @@ import {
   type NetworkMode,
   type VaultId,
 } from "./lib/config";
+import { getRouteTopology, type SmartRouteCandidate } from "./lib/smartRouter";
 import {
   computeVaultNetApyBps,
   formatApy,
@@ -60,6 +60,8 @@ import {
   executeWithdrawAssets,
   executeWithdrawMin,
   executeZapDeposit,
+  executeZapDepositMultiHop,
+  executeZapDepositSplit,
   fetchAllVaultSummaries,
   fetchFastExposureSnapshot,
   fetchIndexerHistory,
@@ -500,6 +502,7 @@ export default function App() {
   async function handleZapDeposit(params: {
     payVaultId: VaultId;
     amountStroops: number;
+    route: SmartRouteCandidate;
     minSwappedOut: number;
     minSharesOut: number;
   }) {
@@ -508,9 +511,9 @@ export default function App() {
       return;
     }
     const payVault = VAULTS[params.payVaultId];
-    const pairId = getZapPairId(params.payVaultId, activeVault.id);
-    if (!payVault || !pairId) {
-      setErrorMsg("Cross-asset Soroswap pair is unavailable.");
+    const topology = getRouteTopology(params.payVaultId, activeVault.id);
+    if (!payVault || !topology) {
+      setErrorMsg("Cross-asset route is unavailable.");
       return;
     }
     setSubmitting(true);
@@ -519,24 +522,54 @@ export default function App() {
     const amtLabel = (params.amountStroops / 10_000_000).toFixed(2);
     const toastId = pushToast({
       status: "syncing",
-      title: `Auto-swapping ${amtLabel} ${payVault.assetSymbol} -> ${activeVault.shareSymbol}`,
-      detail: "Approve atomic Soroswap + Vault Zap in Freighter...",
+      title: `Routing ${amtLabel} ${payVault.assetSymbol} -> ${activeVault.shareSymbol}`,
+      detail: `Approve atomic ${params.route.label} + Vault Zap in Freighter...`,
     });
     try {
-      const hash = await executeZapDeposit(
-        walletAddr,
-        payVault.assetId,
-        params.amountStroops,
-        activeVault.routerId,
-        pairId,
-        params.minSwappedOut,
-        params.minSharesOut
-      );
+      const midAssetId = VAULTS[topology.midVaultId].assetId;
+      let hash: string;
+      if (params.route.kind === "multi_hop") {
+        hash = await executeZapDepositMultiHop(
+          walletAddr,
+          payVault.assetId,
+          params.amountStroops,
+          activeVault.routerId,
+          topology.pairA,
+          midAssetId,
+          topology.pairB,
+          params.minSwappedOut,
+          params.minSharesOut
+        );
+      } else if (params.route.kind === "split") {
+        hash = await executeZapDepositSplit(
+          walletAddr,
+          payVault.assetId,
+          params.amountStroops,
+          params.route.directBps,
+          activeVault.routerId,
+          topology.directPair,
+          topology.pairA,
+          midAssetId,
+          topology.pairB,
+          params.minSwappedOut,
+          params.minSharesOut
+        );
+      } else {
+        hash = await executeZapDeposit(
+          walletAddr,
+          payVault.assetId,
+          params.amountStroops,
+          activeVault.routerId,
+          topology.directPair,
+          params.minSwappedOut,
+          params.minSharesOut
+        );
+      }
       setTxHash(hash);
       updateToast(toastId, {
         status: "success",
         title: "Swap & Deposit confirmed",
-        detail: `${amtLabel} ${payVault.assetSymbol} zapped into ${activeVault.shareSymbol}`,
+        detail: `${amtLabel} ${payVault.assetSymbol} routed (${params.route.label}) into ${activeVault.shareSymbol}`,
         txHash: hash,
       });
       await loadSnapshot();

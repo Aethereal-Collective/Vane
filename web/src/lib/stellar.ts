@@ -26,6 +26,12 @@ import {
   setLiveYieldSplitMap,
   type VenueRiskInput,
 } from "./risk";
+import {
+  getRouteTopology,
+  rankSmartRoutes,
+  type SdexBenchmarkQuote,
+  type SmartRouteBundle,
+} from "./smartRouter";
 import { signTransactionXdr } from "./wallet";
 
 let currentVaultId: VaultId = "xlm";
@@ -580,6 +586,138 @@ export async function fetchZapDepositQuote(
   }
 }
 
+const CLASSIC_ASSETS_TESTNET: Record<VaultId, { type: string; code?: string; issuer?: string }> = {
+  xlm: { type: "native" },
+  usdc: {
+    type: "credit_alphanum4",
+    code: "USDC",
+    issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  },
+  eur: {
+    type: "credit_alphanum4",
+    code: "EURC",
+    issuer: "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO",
+  },
+};
+
+async function fetchSdexBenchmark(
+  network: NetworkMode,
+  fromVaultId: VaultId,
+  toVaultId: VaultId,
+  amountStroops: number
+): Promise<SdexBenchmarkQuote | null> {
+  if (network !== "testnet" || amountStroops <= 0) return null;
+  const src = CLASSIC_ASSETS_TESTNET[fromVaultId];
+  const dst = CLASSIC_ASSETS_TESTNET[toVaultId];
+  if (!src || !dst) return null;
+  const amountStr = (amountStroops / 10_000_000).toFixed(7);
+  const dstStr = dst.type === "native" ? "native" : `${dst.code}:${dst.issuer}`;
+  const params = new URLSearchParams({
+    source_asset_type: src.type,
+    source_amount: amountStr,
+    destination_assets: dstStr,
+  });
+  if (src.type !== "native" && src.code && src.issuer) {
+    params.set("source_asset_code", src.code);
+    params.set("source_asset_issuer", src.issuer);
+  }
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const res = await fetch(`${NETWORK_CONFIG[network].horizonUrl}/paths/strict-send?${params.toString()}`, {
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      _embedded?: {
+        records?: Array<{
+          destination_amount?: string;
+          path?: Array<{ asset_type: string; asset_code?: string }>;
+        }>;
+      };
+    };
+    const records = json._embedded?.records ?? [];
+    if (records.length === 0) return null;
+    let bestRec = records[0];
+    let bestAmt = Number(bestRec.destination_amount ?? 0);
+    for (const r of records) {
+      const val = Number(r.destination_amount ?? 0);
+      if (val > bestAmt) {
+        bestAmt = val;
+        bestRec = r;
+      }
+    }
+    const stroops = Math.round(bestAmt * 10_000_000);
+    if (!Number.isFinite(stroops) || stroops <= 0) return null;
+    const pathLabels = [
+      VAULTS[fromVaultId].assetSymbol,
+      ...(bestRec.path ?? []).map((p) => (p.asset_type === "native" ? "XLM" : p.asset_code || "Asset")),
+      VAULTS[toVaultId].assetSymbol,
+    ];
+    return { amountOutStroops: stroops, pathLabels };
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function fetchSmartZapRoutes(
+  network: NetworkMode,
+  fromVaultId: VaultId,
+  toVaultId: VaultId,
+  amountStroops: number,
+  slippageBps: number
+): Promise<SmartRouteBundle | null> {
+  if (network !== "testnet" || !VANE_ZAPPER_ID || amountStroops <= 0) return null;
+  const topology = getRouteTopology(fromVaultId, toVaultId);
+  if (!topology) return null;
+
+  const fromVault = VAULTS[fromVaultId];
+  const midVault = VAULTS[topology.midVaultId];
+  const toVault = VAULTS[toVaultId];
+
+  try {
+    const [raw, sdexBenchmark] = await Promise.all([
+      simulateRead<Record<string, unknown>>(network, VANE_ZAPPER_ID, "quote_best_route", [
+        new Address(fromVault.assetId).toScVal(),
+        nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+        new Address(toVault.routerId).toScVal(),
+        new Address(topology.directPair).toScVal(),
+        new Address(topology.pairA).toScVal(),
+        new Address(midVault.assetId).toScVal(),
+        new Address(topology.pairB).toScVal(),
+      ]),
+      fetchSdexBenchmark(network, fromVaultId, toVaultId, amountStroops),
+    ]);
+
+    return rankSmartRoutes(
+      {
+        bestKind: Number(raw.best_kind ?? 0),
+        bestDirectBps: Number(raw.best_direct_bps ?? 10_000),
+        bestAmountOut: Number(raw.best_amount_out ?? 0),
+        bestEstimatedShares: Number(raw.best_estimated_shares ?? 0),
+        bestPriceImpactBps: Number(raw.best_price_impact_bps ?? 0),
+        directAmountOut: Number(raw.direct_amount_out ?? 0),
+        directEstimatedShares: Number(raw.direct_estimated_shares ?? 0),
+        directPriceImpactBps: Number(raw.direct_price_impact_bps ?? 0),
+        multiHopAmountOut: Number(raw.multi_hop_amount_out ?? 0),
+        multiHopEstimatedShares: Number(raw.multi_hop_estimated_shares ?? 0),
+        multiHopPriceImpactBps: Number(raw.multi_hop_price_impact_bps ?? 0),
+        splitAmountOut: Number(raw.split_amount_out ?? 0),
+        splitEstimatedShares: Number(raw.split_estimated_shares ?? 0),
+        splitDirectBps: Number(raw.split_direct_bps ?? 0),
+        splitPriceImpactBps: Number(raw.split_price_impact_bps ?? 0),
+      },
+      topology,
+      slippageBps,
+      sdexBenchmark
+    );
+  } catch {
+    return null;
+  }
+}
+
 export async function executeZapDeposit(
   userAddress: string,
   tokenIn: string,
@@ -595,6 +733,58 @@ export async function executeZapDeposit(
     nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
     new Address(targetRouterId).toScVal(),
     new Address(pairId).toScVal(),
+    nativeToScVal(BigInt(Math.max(1, Math.floor(minSwappedOut))), { type: "i128" }),
+    nativeToScVal(BigInt(Math.max(1, Math.floor(minSharesOut))), { type: "i128" }),
+  ]);
+}
+
+export async function executeZapDepositMultiHop(
+  userAddress: string,
+  tokenIn: string,
+  amountStroops: number,
+  targetRouterId: string,
+  pairA: string,
+  midToken: string,
+  pairB: string,
+  minSwappedOut: number,
+  minSharesOut: number
+): Promise<string> {
+  return submitContractCall(userAddress, VANE_ZAPPER_ID, "zap_deposit_multi_hop", [
+    new Address(userAddress).toScVal(),
+    new Address(tokenIn).toScVal(),
+    nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+    new Address(targetRouterId).toScVal(),
+    new Address(pairA).toScVal(),
+    new Address(midToken).toScVal(),
+    new Address(pairB).toScVal(),
+    nativeToScVal(BigInt(Math.max(1, Math.floor(minSwappedOut))), { type: "i128" }),
+    nativeToScVal(BigInt(Math.max(1, Math.floor(minSharesOut))), { type: "i128" }),
+  ]);
+}
+
+export async function executeZapDepositSplit(
+  userAddress: string,
+  tokenIn: string,
+  amountStroops: number,
+  directBps: number,
+  targetRouterId: string,
+  directPair: string,
+  pairA: string,
+  midToken: string,
+  pairB: string,
+  minSwappedOut: number,
+  minSharesOut: number
+): Promise<string> {
+  return submitContractCall(userAddress, VANE_ZAPPER_ID, "zap_deposit_split", [
+    new Address(userAddress).toScVal(),
+    new Address(tokenIn).toScVal(),
+    nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+    nativeToScVal(Math.max(1, Math.min(9999, Math.floor(directBps))), { type: "u32" }),
+    new Address(targetRouterId).toScVal(),
+    new Address(directPair).toScVal(),
+    new Address(pairA).toScVal(),
+    new Address(midToken).toScVal(),
+    new Address(pairB).toScVal(),
     nativeToScVal(BigInt(Math.max(1, Math.floor(minSwappedOut))), { type: "i128" }),
     nativeToScVal(BigInt(Math.max(1, Math.floor(minSharesOut))), { type: "i128" }),
   ]);

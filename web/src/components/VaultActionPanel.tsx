@@ -24,9 +24,10 @@ import {
 import {
   fetchLiveQuote,
   fetchSacBalance,
-  fetchZapDepositQuote,
+  fetchSmartZapRoutes,
   type LiveVaultState,
 } from "../lib/stellar";
+import { type SmartRouteBundle, type SmartRouteCandidate } from "../lib/smartRouter";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader } from "./ui/card";
 import { Input } from "./ui/input";
@@ -76,6 +77,7 @@ interface VaultActionPanelProps {
   onZapSubmit?: (params: {
     payVaultId: VaultId;
     amountStroops: number;
+    route: SmartRouteCandidate;
     minSwappedOut: number;
     minSharesOut: number;
   }) => Promise<void>;
@@ -126,9 +128,20 @@ export function VaultActionPanel({
   const [liveQuoteOut, setLiveQuoteOut] = useState<number | null>(null);
   const [payVaultId, setPayVaultId] = useState<VaultId>(activeVault.id);
   const [payAssetBalance, setPayAssetBalance] = useState<number>(0);
-  const [zapQuote, setZapQuote] = useState<{ amountOut: number; estimatedShares: number } | null>(null);
+  const [routeBundle, setRouteBundle] = useState<SmartRouteBundle | null>(null);
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+  const [showRoutes, setShowRoutes] = useState(false);
+  const [highImpactConfirmed, setHighImpactConfirmed] = useState(false);
   const payVault = VAULTS[payVaultId] ?? activeVault;
   const isZapMode = tab === "deposit" && payVault.id !== activeVault.id;
+  const activeRoute = useMemo<SmartRouteCandidate | null>(() => {
+    if (!routeBundle) return null;
+    if (selectedRouteId) {
+      const found = routeBundle.routes.find((r) => r.id === selectedRouteId);
+      if (found) return found;
+    }
+    return routeBundle.bestRoute;
+  }, [routeBundle, selectedRouteId]);
   const tabDraftsRef = useRef<Record<ActionTab, string>>({
     deposit: amountInput,
     withdraw: "",
@@ -189,15 +202,25 @@ export function VaultActionPanel({
 
   useEffect(() => {
     setPayVaultId(activeVault.id);
-    setZapQuote(null);
+    setRouteBundle(null);
+    setSelectedRouteId(null);
+    setShowRoutes(false);
+    setHighImpactConfirmed(false);
   }, [activeVault.id]);
 
   useEffect(() => {
     if (tab !== "deposit") {
       setPayVaultId(activeVault.id);
-      setZapQuote(null);
+      setRouteBundle(null);
+      setSelectedRouteId(null);
+      setShowRoutes(false);
+      setHighImpactConfirmed(false);
     }
   }, [tab, activeVault.id]);
+
+  useEffect(() => {
+    setHighImpactConfirmed(false);
+  }, [amountNum, payVaultId, selectedRouteId]);
 
   useEffect(() => {
     if (!walletAddr || !isZapMode) {
@@ -215,29 +238,19 @@ export function VaultActionPanel({
 
   useEffect(() => {
     if (!isZapMode || network !== "testnet" || amountNum <= 0) {
-      setZapQuote(null);
+      setRouteBundle(null);
       return;
     }
-    const pairKey = `${payVault.id}-${activeVault.id}`;
-    const pairMap: Record<string, string> = {
-      "usdc-xlm": "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
-      "xlm-usdc": "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
-      "usdc-eur": "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
-      "eur-usdc": "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
-      "eur-xlm": "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
-      "xlm-eur": "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
-    };
-    const pairId = pairMap[pairKey];
     const stroops = Math.round(amountNum * 10_000_000);
-    if (!pairId || !Number.isFinite(stroops) || stroops <= 0) {
-      setZapQuote(null);
+    if (!Number.isFinite(stroops) || stroops <= 0) {
+      setRouteBundle(null);
       return;
     }
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      fetchZapDepositQuote(network, payVault.assetId, stroops, activeVault.routerId, pairId).then(
-        (q) => {
-          if (!cancelled) setZapQuote(q);
+      fetchSmartZapRoutes(network, payVault.id, activeVault.id, stroops, slippageBps).then(
+        (bundle) => {
+          if (!cancelled) setRouteBundle(bundle);
         }
       );
     }, 250);
@@ -245,7 +258,7 @@ export function VaultActionPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isZapMode, network, amountNum, payVault.id, payVault.assetId, activeVault.id, activeVault.routerId]);
+  }, [isZapMode, network, amountNum, payVault.id, activeVault.id, slippageBps]);
 
   function applyPercent(pct: number) {
     const rawUsdOrShares =
@@ -267,8 +280,8 @@ export function VaultActionPanel({
           : amountNum * sharePriceRatio
       : amountNum;
   const estSharesOut =
-    isZapMode && zapQuote
-      ? zapQuote.estimatedShares / 10_000_000
+    isZapMode && activeRoute
+      ? activeRoute.estimatedShares / 10_000_000
       : tab === "deposit" && liveQuoteOut !== null
         ? liveQuoteOut
         : sharePriceRatio > 0
@@ -285,7 +298,7 @@ export function VaultActionPanel({
             : amountNum
       : 0;
   const effectiveSwappedAssets =
-    isZapMode && zapQuote ? zapQuote.amountOut / 10_000_000 : amountNum;
+    isZapMode && activeRoute ? activeRoute.amountOut / 10_000_000 : amountNum;
   const estAnnualYieldUsd = (effectiveSwappedAssets * blendedApyBps) / 10_000;
 
   const withdrawQueueSteps = useMemo(() => {
@@ -576,27 +589,160 @@ export function VaultActionPanel({
               {isZapMode && (
                 <>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">Auto-Swap (Soroswap)</span>
-                    <span className="font-mono font-medium text-[var(--accent)]">
-                      {payVault.assetSymbol} -&gt; {activeVault.assetSymbol}
-                    </span>
+                    <span className="text-[var(--muted)]">Best Route</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-medium text-[var(--fg)]">
+                        {activeRoute ? activeRoute.pathLabel : `${payVault.assetSymbol} -> ${activeVault.assetSymbol}`}
+                      </span>
+                      {activeRoute?.isBestReturn && (
+                        <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+                          Best Return
+                        </span>
+                      )}
+                      {routeBundle && routeBundle.savingsVsRunnerUpPct >= 0.1 && activeRoute?.isBestReturn && (
+                        <span className="rounded bg-[var(--positive-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--positive)]">
+                          +{routeBundle.savingsVsRunnerUpPct.toFixed(1)}%
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">Est. Swapped</span>
+                    <span className="text-[var(--muted)]">Est. Output</span>
                     <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
-                      {zapQuote
-                        ? formatVaultAmount(zapQuote.amountOut, {
+                      {activeRoute
+                        ? formatVaultAmount(activeRoute.amountOut, {
                             unitPrefix: activeVault.unitPrefix,
                             assetSymbol: activeVault.assetSymbol,
                           })
                         : amountNum > 0
-                          ? "Quoting..."
+                          ? "Comparing routes..."
                           : formatVaultAmount(0, {
                               unitPrefix: activeVault.unitPrefix,
                               assetSymbol: activeVault.assetSymbol,
                             })}
                     </span>
                   </div>
+                  {activeRoute && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--muted)]">Price Impact</span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`font-mono font-medium tabular-nums ${
+                            activeRoute.impactSeverity === "critical"
+                              ? "text-[var(--danger)]"
+                              : activeRoute.impactSeverity === "high"
+                                ? "text-[var(--warning)]"
+                                : activeRoute.impactSeverity === "low"
+                                  ? "text-[var(--positive)]"
+                                  : "text-[var(--fg)]"
+                          }`}
+                        >
+                          {activeRoute.priceImpactPct.toFixed(2)}%
+                        </span>
+                        {routeBundle && routeBundle.routes.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowRoutes((v) => !v)}
+                            className="font-mono text-[11px] font-medium text-[var(--accent)] hover:underline"
+                          >
+                            {showRoutes ? "Hide routes" : `Compare ${routeBundle.routes.length} routes`}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {showRoutes && routeBundle && (
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 space-y-1.5">
+                      {routeBundle.routes.map((route) => {
+                        const isSelected = activeRoute?.id === route.id;
+                        return (
+                          <button
+                            key={route.id}
+                            type="button"
+                            onClick={() => setSelectedRouteId(route.id)}
+                            className={`w-full rounded-md border p-2 text-left transition-colors ${
+                              isSelected
+                                ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                                : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--fg)]/30"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-[var(--fg)]">
+                                {route.label}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                {route.tags.slice(0, 2).map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
+                                      tag === "Best Return"
+                                        ? "bg-[var(--accent)] text-[var(--btn-ink)]"
+                                        : tag === "Lowest Impact"
+                                          ? "bg-[var(--positive-soft)] text-[var(--positive)]"
+                                          : "bg-[var(--surface-subtle)] text-[var(--muted)]"
+                                    }`}
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                              <span className="text-[var(--muted)]">{route.pathLabel}</span>
+                              <span className="font-medium text-[var(--fg)]">
+                                {formatVaultAmount(route.amountOut, {
+                                  unitPrefix: activeVault.unitPrefix,
+                                  assetSymbol: activeVault.assetSymbol,
+                                })}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--muted)] tabular-nums">
+                              <span>Impact: {route.priceImpactPct.toFixed(2)}%</span>
+                              <span>
+                                {(route.estimatedShares / 10_000_000).toFixed(4)} {activeVault.shareSymbol}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                      {routeBundle.sdexBenchmark && (
+                        <div className="flex items-center justify-between border-t border-[var(--border)] pt-1.5 px-1 font-mono text-[10px] text-[var(--muted)] tabular-nums">
+                          <span>Orderbook ({routeBundle.sdexBenchmark.pathLabels.join(" -> ")})</span>
+                          <span>
+                            {formatVaultAmount(routeBundle.sdexBenchmark.amountOutStroops, {
+                              unitPrefix: activeVault.unitPrefix,
+                              assetSymbol: activeVault.assetSymbol,
+                            })}{" "}
+                            (Ref)
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {activeRoute?.impactSeverity === "high" && (
+                    <div className="rounded-lg border border-[var(--warning)]/35 bg-[var(--warning)]/10 px-2.5 py-2 text-[11px] text-[var(--warning)]">
+                      Moderate-to-high price impact ({activeRoute.priceImpactPct.toFixed(2)}%). Review route output before confirming.
+                    </div>
+                  )}
+
+                  {activeRoute?.impactSeverity === "critical" && (
+                    <div className="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2.5 py-2 text-[11px] text-[var(--danger)] space-y-1.5">
+                      <div>
+                        High price impact ({activeRoute.priceImpactPct.toFixed(2)}%) due to pool depth. Lower trade size or confirm to proceed.
+                      </div>
+                      <label className="flex items-center gap-2 cursor-pointer font-medium text-[var(--fg)]">
+                        <input
+                          type="checkbox"
+                          checked={highImpactConfirmed}
+                          onChange={(e) => setHighImpactConfirmed(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-[var(--border)]"
+                        />
+                        <span>I understand the high price impact on this route</span>
+                      </label>
+                    </div>
+                  )}
                 </>
               )}
               <div className="flex items-center justify-between gap-2">
@@ -865,7 +1011,11 @@ export function VaultActionPanel({
             network === "mainnet" ||
             exceedsBalance ||
             depositPaused ||
-            (isZapMode && Boolean(walletAddr) && (!zapQuote || zapQuote.amountOut <= 0))
+            (isZapMode &&
+              Boolean(walletAddr) &&
+              (!activeRoute ||
+                activeRoute.amountOut <= 0 ||
+                (activeRoute.impactSeverity === "critical" && !highImpactConfirmed)))
           }
           onClick={
             !walletAddr
@@ -874,13 +1024,14 @@ export function VaultActionPanel({
                 ? onTransferShares ?? onSubmit
                 : tab === "withdraw"
                   ? handleWithdrawClick
-                  : isZapMode && onZapSubmit && zapQuote
+                  : isZapMode && onZapSubmit && activeRoute
                     ? () =>
                         void onZapSubmit({
                           payVaultId: payVault.id,
                           amountStroops: Math.round(amountNum * 10_000_000),
-                          minSwappedOut: Math.max(1, Math.floor(zapQuote.amountOut * slipFactor)),
-                          minSharesOut: Math.max(1, Math.floor(zapQuote.estimatedShares * slipFactor)),
+                          route: activeRoute,
+                          minSwappedOut: activeRoute.minSwappedOut,
+                          minSharesOut: activeRoute.minSharesOut,
                         })
                     : onSubmit
           }
