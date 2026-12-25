@@ -899,11 +899,9 @@ export async function handleMcpRpcRequest(
         payload = fx;
       }
     } else if (toolName === "get_protocol30_status") {
-      const usdcAsset = xdr.ScVal.scvVec([
-        xdr.ScVal.scvSymbol("Other"),
-        xdr.ScVal.scvSymbol("USDC"),
-      ]);
-      const [timelockSeconds, pqNonce, muxed1042Vol, oracleDec, oracleUsdc, onChainOracle, alertsOut] =
+      const makeOtherAsset = (sym: string) =>
+        xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Other"), xdr.ScVal.scvSymbol(sym)]);
+      const [timelockSeconds, pqNonce, muxed1042Vol, oracleDec, oracleUsdc, oracleXlm, oracleEurc, onChainOracle, alertsOut] =
         await Promise.all([
           simSorobanRead<bigint | number>(rpcUrl, routerId, "timelock_seconds"),
           simSorobanRead<bigint | number>(rpcUrl, routerId, "guardian_pq_nonce"),
@@ -915,8 +913,20 @@ export async function handleMcpRpcRequest(
             rpcUrl,
             REFLECTOR_ORACLE_ID,
             "lastprice",
-            [usdcAsset]
+            [makeOtherAsset("USDC")]
           ),
+          simSorobanRead<{ price: bigint; timestamp: bigint } | null>(
+            rpcUrl,
+            REFLECTOR_ORACLE_ID,
+            "lastprice",
+            [makeOtherAsset("XLM")]
+          ).catch(() => null),
+          simSorobanRead<{ price: bigint; timestamp: bigint } | null>(
+            rpcUrl,
+            REFLECTOR_ORACLE_ID,
+            "lastprice",
+            [makeOtherAsset("EURC")]
+          ).catch(() => null),
           simSorobanRead<{
             spot_price_1e7: bigint;
             twap_price_1e7: bigint;
@@ -925,6 +935,7 @@ export async function handleMcpRpcRequest(
           }>(rpcUrl, routerId, "check_oracle_health").catch(() => null),
           fetchLiveSafetyAlerts(env).catch(() => null),
         ]);
+      const oracleScale = 10 ** Number(oracleDec);
       payload = {
         routerId,
         network: "testnet",
@@ -942,7 +953,9 @@ export async function handleMcpRpcRequest(
           alertsOut && alertsOut.status === 200 ? alertsOut.body.ttlHealth?.minRemainingDays ?? null : null,
         reflectorOracle: {
           contractId: REFLECTOR_ORACLE_ID,
-          usdcPriceUsd: Number(oracleUsdc.price) / 10 ** Number(oracleDec),
+          usdcPriceUsd: Number(oracleUsdc.price) / oracleScale,
+          xlmPriceUsd: oracleXlm ? Number(oracleXlm.price) / oracleScale : null,
+          eurcPriceUsd: oracleEurc ? Number(oracleEurc.price) / oracleScale : null,
           timestamp: Number(oracleUsdc.timestamp),
         },
       };

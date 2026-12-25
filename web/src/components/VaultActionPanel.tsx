@@ -1106,16 +1106,25 @@ export function VaultActionPanel({
 
         {!walletAddr && network === "testnet" && (
           <p className="mt-3 text-center text-[11px] leading-relaxed text-[var(--muted)]">
-            New to Stellar? Install{" "}
+            New to Stellar? Connect with{" "}
             <a
-              href="https://www.freighter.app/"
+              href="https://varialwallet.com/"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--fg)] underline hover:text-[var(--accent)]"
             >
-              Freighter wallet
+              Varial
             </a>
-            {" "}to connect and deposit.
+            {" "}or{" "}
+            <a
+              href="https://metamask.io/"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[var(--fg)] underline hover:text-[var(--accent)]"
+            >
+              MetaMask Stellar
+            </a>
+            {" "}to deposit.
           </p>
         )}
 

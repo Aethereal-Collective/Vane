@@ -211,23 +211,36 @@ export async function fetchLiveFxRates(force = false): Promise<void> {
 
   inFlightFxFetch = (async () => {
     try {
-      const [fxRes, xlmRes] = await Promise.all([
+      const [fxRes, reflectorRes] = await Promise.all([
         fetch("https://open.er-api.com/v6/latest/USD")
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null) as Promise<{ result?: string; rates?: Record<string, number> } | null>,
-        fetch("https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd")
+        fetch("/api/v1/alerts/check?vault=xlm")
           .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null) as Promise<{ stellar?: { usd?: number } } | null>,
+          .catch(() => null) as Promise<{ oracleFeeds?: { xlmUsd?: number | null; eurcUsd?: number | null } | null } | null>,
       ]);
+
+      let nextXlmUsd =
+        typeof reflectorRes?.oracleFeeds?.xlmUsd === "number" && reflectorRes.oracleFeeds.xlmUsd > 0
+          ? reflectorRes.oracleFeeds.xlmUsd
+          : 0;
+
+      if (!nextXlmUsd) {
+        const cgRes = (await fetch(
+          "https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd"
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)) as { stellar?: { usd?: number } } | null;
+        nextXlmUsd =
+          typeof cgRes?.stellar?.usd === "number" && cgRes.stellar.usd > 0
+            ? cgRes.stellar.usd
+            : state.xlmUsd;
+      }
 
       const nextRates =
         fxRes?.result === "success" && fxRes.rates
           ? { ...DEFAULT_FX_RATES, ...fxRes.rates, USD: 1 }
           : state.rates;
-      const nextXlmUsd =
-        typeof xlmRes?.stellar?.usd === "number" && xlmRes.stellar.usd > 0
-          ? xlmRes.stellar.usd
-          : state.xlmUsd;
       const updatedAt = Date.now();
 
       state = {

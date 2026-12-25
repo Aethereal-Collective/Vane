@@ -11,7 +11,7 @@
     "uat:live": "node ../scripts/uat_live_testnet.mjs"
   },
   "dependencies": {
-    "@creit.tech/stellar-wallets-kit": "^1.7.0",
+    "@creit.tech/stellar-wallets-kit": "^2.8.0",
     "@radix-ui/react-scroll-area": "^1.4.3",
     "@radix-ui/react-separator": "^1.2.3",
     "@radix-ui/react-slider": "^1.6.4",

@@ -1,59 +1,41 @@
-import {
-  StellarWalletsKit,
-  WalletNetwork,
-  allowAllModules,
-  FREIGHTER_ID,
-} from "@creit.tech/stellar-wallets-kit";
+import { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit/sdk";
+import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
+import { VarialModule, VARIAL_ID } from "@creit.tech/stellar-wallets-kit/modules/varial";
+import { MetaMaskModule, METAMASK_ID } from "@creit.tech/stellar-wallets-kit/modules/metamask";
+import { Networks } from "@creit.tech/stellar-wallets-kit/types";
 
-const WALLET_ID_STORAGE_KEY = "vane-wallet-id";
-let kitInstance: StellarWalletsKit | null = null;
+let initialized = false;
 
-export function getWalletKit(): StellarWalletsKit {
-  if (!kitInstance) {
-    const savedId =
-      typeof window !== "undefined"
-        ? localStorage.getItem(WALLET_ID_STORAGE_KEY) || FREIGHTER_ID
-        : FREIGHTER_ID;
-    kitInstance = new StellarWalletsKit({
-      network: WalletNetwork.TESTNET,
-      selectedWalletId: savedId,
-      modules: allowAllModules(),
-    });
-  }
-  return kitInstance;
+export function ensureWalletKitInitialized(): void {
+  if (initialized || typeof window === "undefined") return;
+  const prioritized = [
+    new VarialModule(),
+    new MetaMaskModule(),
+    ...defaultModules({
+      filterBy: (m) => m.productId !== VARIAL_ID && m.productId !== METAMASK_ID,
+    }),
+  ];
+  StellarWalletsKit.init({
+    network: Networks.TESTNET,
+    modules: prioritized,
+  });
+  initialized = true;
 }
 
 export async function connectStellarWallet(): Promise<string> {
-  const kit = getWalletKit();
-  return new Promise((resolve, reject) => {
-    kit.openModal({
-      onWalletSelected: async (option) => {
-        try {
-          kit.setWallet(option.id);
-          if (typeof window !== "undefined") {
-            localStorage.setItem(WALLET_ID_STORAGE_KEY, option.id);
-          }
-          const { address } = await kit.getAddress();
-          resolve(address);
-        } catch (err) {
-          reject(err);
-        }
-      },
-      onClosed: () => {
-        reject(new Error("Wallet modal closed"));
-      },
-    });
-  });
+  ensureWalletKitInitialized();
+  const { address } = await StellarWalletsKit.authModal();
+  if (!address) {
+    throw new Error("Wallet modal closed");
+  }
+  return address;
 }
 
 export async function getActiveWalletAddress(): Promise<string | null> {
   if (typeof window === "undefined") return null;
-  const savedId = localStorage.getItem(WALLET_ID_STORAGE_KEY);
-  if (!savedId) return null;
   try {
-    const kit = getWalletKit();
-    kit.setWallet(savedId);
-    const { address } = await kit.getAddress();
+    ensureWalletKitInitialized();
+    const { address } = await StellarWalletsKit.getAddress();
     return address || null;
   } catch {
     return null;
@@ -61,19 +43,23 @@ export async function getActiveWalletAddress(): Promise<string | null> {
 }
 
 export function disconnectStellarWallet(): void {
-  if (typeof window !== "undefined") {
-    localStorage.removeItem(WALLET_ID_STORAGE_KEY);
+  if (typeof window === "undefined") return;
+  try {
+    if (initialized) {
+      void StellarWalletsKit.disconnect();
+    }
+  } catch {
+    // ignore disconnect errors
   }
-  kitInstance = null;
 }
 
 export async function signTransactionXdr(
   xdr: string,
   address: string,
-  networkPassphrase = "Test SDF Network ; September 2015",
+  networkPassphrase: string = Networks.TESTNET,
 ): Promise<string> {
-  const kit = getWalletKit();
-  const { signedTxXdr } = await kit.signTransaction(xdr, {
+  ensureWalletKitInitialized();
+  const { signedTxXdr } = await StellarWalletsKit.signTransaction(xdr, {
     address,
     networkPassphrase,
   });

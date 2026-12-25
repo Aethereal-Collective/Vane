@@ -9,7 +9,7 @@
 - **166-Currency Live Display FX:** Supports 28 curated currencies and 166 live ISO-4217 currencies via `open.er-api.com` plus live `XLM/USD` pricing with zero-decimal formatting (`IDR`, `JPY`, `KRW`, `VND`).
 - **14-Tool MCP Server & `@vane/mcp` Connector:** Streamable HTTP JSON-RPC 2.0 (`/api/mcp`) and standalone stdio connector (`packages/mcp`) with ready-to-use configs for Claude Desktop, Cursor, and Antigravity.
 
-## 30-Second Walletless Judge Verification (No Freighter Needed)
+## 30-Second Walletless Judge Verification (No Wallet Needed; Varial & MetaMask Supported)
 
 1. Open the homepage and scroll to **Built to protect your principal**.
 2. Click **Run Live On-Chain Attack Lab** (zero wallet required). The frontend fires 5 real Soroban `simulateTransaction` exploits against the live Stellar Testnet contracts:

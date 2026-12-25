@@ -68,6 +68,16 @@ export function RiskGraphPanel({
       healthy: boolean;
       reason?: string;
     } | null;
+    oracleFeeds?: {
+      contractId: string;
+      usdcUsd: number | null;
+      xlmUsd: number | null;
+      eurcUsd: number | null;
+      updatedAt: number;
+      ageSecs: number;
+      usdcInPeg: boolean;
+      eurcInRange: boolean;
+    } | null;
     ttlHealth?: {
       minRemainingLedgers: number;
       minRemainingDays: number;
@@ -634,7 +644,7 @@ export function RiskGraphPanel({
 
               <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
-                  <div className="text-[var(--muted)]">USDC peg guard</div>
+                  <div className="text-[var(--muted)]">Reflector SEP-40 Oracle</div>
                   <div
                     className={`mt-1 font-mono font-semibold ${
                       alertReport.pegGuard && !alertReport.pegGuard.healthy
@@ -643,11 +653,18 @@ export function RiskGraphPanel({
                     }`}
                   >
                     {alertReport.pegGuard
-                      ? `$${alertReport.pegGuard.priceUsd.toFixed(4)} (${
+                      ? `$${alertReport.pegGuard.priceUsd.toFixed(4)} USDC (${
                           alertReport.pegGuard.healthy ? "Healthy" : "Depeg alert"
                         })`
                       : "Oracle checking"}
                   </div>
+                  {alertReport.oracleFeeds && (alertReport.oracleFeeds.xlmUsd !== null || alertReport.oracleFeeds.eurcUsd !== null) && (
+                    <div className="mt-1 font-mono text-[11px] text-[var(--muted)] tabular-nums">
+                      {alertReport.oracleFeeds.xlmUsd !== null ? `XLM $${alertReport.oracleFeeds.xlmUsd.toFixed(4)}` : ""}
+                      {alertReport.oracleFeeds.xlmUsd !== null && alertReport.oracleFeeds.eurcUsd !== null ? " · " : ""}
+                      {alertReport.oracleFeeds.eurcUsd !== null ? `EURC $${alertReport.oracleFeeds.eurcUsd.toFixed(4)}` : ""}
+                    </div>
+                  )}
                 </div>
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
                   <div className="text-[var(--muted)]">Contract storage TTL</div>
