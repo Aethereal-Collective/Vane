@@ -417,7 +417,7 @@ async function main() {
 
     await page.waitForFunction(
       () =>
-        document.body.innerText.includes("Wrong Wallet Network") &&
+        (document.body.textContent || "").includes("Wrong Wallet Network") &&
         Boolean(document.querySelector('[role="alert"]')),
       undefined,
       { timeout: 10000 }
@@ -439,7 +439,7 @@ async function main() {
 
     await page.waitForFunction(
       () =>
-        !document.body.innerText.includes("Wrong Wallet Network") &&
+        !(document.body.textContent || "").includes("Wrong Wallet Network") &&
         !document.querySelector('[role="alert"]'),
       undefined,
       { timeout: 10000 }
