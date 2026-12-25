@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StrKey } from "@stellar/stellar-sdk";
 import { AlertTriangle, ArrowRight, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useScroll, useSpring } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
@@ -742,11 +743,18 @@ export default function App() {
               partnerId
             )
           : withdrawUnit === "assets"
-            ? await executeWithdrawAssets(
-                walletAddr,
-                val * 10_000_000,
-                Math.max(1, Math.ceil((val / spRatio) * (1 + slippageBps / 10_000) * 10_000_000))
-              )
+            ? userShares > 0 && val * 10_000_000 >= userShares * spRatio * 0.999
+              ? await executeWithdrawMin(
+                  walletAddr,
+                  userShares,
+                  Math.max(1, Math.floor(userShares * spRatio * slipFactor)),
+                  partnerId
+                )
+              : await executeWithdrawAssets(
+                  walletAddr,
+                  val * 10_000_000,
+                  Math.max(1, Math.ceil((val / spRatio) * (1 + slippageBps / 10_000) * 10_000_000))
+                )
             : await executeWithdrawMin(
                 walletAddr,
                 val * 10_000_000,
@@ -878,8 +886,13 @@ export default function App() {
       setErrorMsg(`Enter a valid positive ${activeVault.shareSymbol} share amount.`);
       return;
     }
-    if (!transferTo.trim().startsWith("G")) {
-      setErrorMsg("Enter a valid Stellar recipient address (G...).");
+    const dest = transferTo.trim();
+    if (!StrKey.isValidEd25519PublicKey(dest)) {
+      setErrorMsg("Enter a valid 56-character Stellar address (G...).");
+      return;
+    }
+    if (dest === walletAddr) {
+      setErrorMsg("Recipient address must be different from your connected wallet.");
       return;
     }
     setSubmitting(true);
@@ -893,7 +906,7 @@ export default function App() {
     try {
       const hash = await executeTransferShares(
         walletAddr,
-        transferTo.trim(),
+        dest,
         val * 10_000_000
       );
       setTxHash(hash);

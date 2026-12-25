@@ -495,6 +495,7 @@ export async function checkLivePriceAnchor(): Promise<boolean> {
 const ROUTER_ERROR_MESSAGES: Record<number, string> = {
   3: "Vault deposits are currently paused by the Guardian safety circuit breaker.",
   4: "Enter an amount greater than zero.",
+  5: "Swap output moved past your slippage limit or authorization check failed. Increase slippage tolerance and retry.",
   8: "Insufficient vault shares for this withdrawal.",
   9: "Pool slippage limit exceeded for this trade size. Try a smaller amount or higher slippage.",
   11: "Amount exceeds available instant liquidity. Request an async withdrawal instead.",
@@ -512,6 +513,19 @@ function formatContractError(err: unknown): Error {
     if (ROUTER_ERROR_MESSAGES[code]) {
       return new Error(ROUTER_ERROR_MESSAGES[code]);
     }
+  }
+  if (/Error\(Budget,\s*ExceededLimit\)/i.test(raw)) {
+    return new Error(
+      "This multi-hop route exceeded Soroban's single-transaction compute limit. Select Direct Pool or Stellar SDEX, or try a smaller amount."
+    );
+  }
+  if (/tx_insufficient_balance|op_underfunded/i.test(raw)) {
+    return new Error(
+      "Insufficient XLM balance to cover amount plus Stellar network reserve (keep at least 2 XLM)."
+    );
+  }
+  if (/op_no_destination_trust/i.test(raw)) {
+    return new Error("Destination asset trustline is missing in your wallet.");
   }
   if (/Error\(Auth,\s*InvalidAction\)/i.test(raw)) {
     return new Error(
@@ -801,19 +815,34 @@ export async function executeSdexSwapAndDeposit(params: {
   if (!acctRes.ok) {
     throw new Error(`Horizon account lookup failed (${acctRes.status}). Fund account on Testnet first.`);
   }
-  const acctJson = (await acctRes.json()) as { sequence: string };
+  const acctJson = (await acctRes.json()) as {
+    sequence: string;
+    balances?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>;
+  };
   const sourceAccount = new Account(userAddress, acctJson.sequence);
+  const destAsset = buildClassicAsset(toVaultId);
 
-  const tx = new TransactionBuilder(sourceAccount, {
+  const txBuilder = new TransactionBuilder(sourceAccount, {
     fee: "100000",
     networkPassphrase: passphrase,
-  })
+  });
+
+  if (!destAsset.isNative()) {
+    const hasTrustline = (acctJson.balances ?? []).some(
+      (b) => b.asset_code === destAsset.getCode() && b.asset_issuer === destAsset.getIssuer()
+    );
+    if (!hasTrustline) {
+      txBuilder.addOperation(Operation.changeTrust({ asset: destAsset }));
+    }
+  }
+
+  const tx = txBuilder
     .addOperation(
       Operation.pathPaymentStrictSend({
         sendAsset: buildClassicAsset(fromVaultId),
         sendAmount: (amountStroops / 10_000_000).toFixed(7),
         destination: userAddress,
-        destAsset: buildClassicAsset(toVaultId),
+        destAsset,
         destMin: (Math.max(1, Math.floor(minSwappedOut)) / 10_000_000).toFixed(7),
         path: pathAssets.map(buildPathHopAsset),
       })
@@ -2050,7 +2079,7 @@ export async function runLiveOnChainAttackLab(
       };
     })(),
     (async (): Promise<LiveAttackProbeResult> => {
-      const usdcSoroAdapter = "CD4CIPW7IA2C4CYZNKKX5DABK3VVITP4Q5J3YM4K2CUGO6OGFN667DLK";
+      const usdcSoroAdapter = "CBLCOT5AF7JI4NPNJQKTXYSPMF2HRSG6462AL5DYIV3XSCTCDAA3GL5P";
       const r = await simulateRawProbe(network, usdcRouter, "force_deallocate", [
         new Address(DUMMY_SOURCE).toScVal(),
         new Address(usdcSoroAdapter).toScVal(),

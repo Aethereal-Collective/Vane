@@ -24,7 +24,7 @@
 
 | Vault | Underlying SAC | Router Contract | Seed Deposit Proof | Active CPI Adapters |
 |---|---|---|---|---|
-| **Vane USDC Vault (`vUSDC`)** | Circle USDC (`CBIELTK6...AMA`) | `CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD` | [100 USDC TX](https://stellar.expert/explorer/testnet/tx/1a8a24fd6850366fc2cfb8e677c3aebd2ec21a19b31a1cb8ad4db00e2f67445e) | Soroswap USDC/XLM LP (`CD4CIPW7...7DLK`), Soroswap USDC/EURC LP (`CCUSWBQ4...UXG3`) |
+| **Vane USDC Vault (`vUSDC`)** | Circle USDC (`CBIELTK6...AMA`) | `CD4QV27KDZEEPVHBGQ7ZYPGJK2WKNAHL7YZDNKZDR5FOAMU3PBZXWW7J` | [100 USDC TX](https://stellar.expert/explorer/testnet/tx/1a8a24fd6850366fc2cfb8e677c3aebd2ec21a19b31a1cb8ad4db00e2f67445e) | Soroswap USDC/XLM LP (`CD4CIPW7...7DLK`), Soroswap USDC/EURC LP (`CCUSWBQ4...UXG3`) |
 | **Vane XLM Vault (`vXLM`)** | Native XLM (`CDLZFC3S...YSC`) | `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT` | [1 XLM Roundtrip](https://stellar.expert/explorer/testnet/tx/db567b8e028624d8c262e7abe2443091468d3113bfb84b881625d21519b629d9) | Blend V2 (`CDESEGG6...DRHK`, WindDown), DeFindex (`CCIMAOYT...BSBVO`), Soroswap XLM/USDC (`CD522NYP...ETJX`), Soroswap XLM/bUSDC (`CBAVW372...T76U`), Aquarius (`CDWYN6HS...UYBA`) |
 | **Vane EUR Vault (`vEUR`)** | Circle EURC (`CCUUDM43...CGZ`) | `CCG5YFBVMQSB2LZWLF5VVIJWC5KQ2PZB7UB6BBN3ITNYMCPYT6VWFJWN` | [0.50 EURC TX](https://stellar.expert/explorer/testnet/tx/a981581ef2f266bd8c86339fee481783832d2357445be51e688c7e19ccab8b84) | Soroswap EURC/USDC LP (`CC5P6HOF...SATQ`), Soroswap EURC/XLM LP (`CCXZWXK3...NKME`) |
 

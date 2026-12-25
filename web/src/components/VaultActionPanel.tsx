@@ -262,14 +262,27 @@ export function VaultActionPanel({
   }, [isZapMode, network, amountNum, payVault.id, activeVault.id, slippageBps]);
 
   function applyPercent(pct: number) {
+    if (!walletAddr) return;
     const rawUsdOrShares =
       tab === "deposit"
         ? (isZapMode ? payAssetBalance : userAssetBal) / 10_000_000
         : tab === "withdraw" && withdrawUnit === "assets"
           ? (userShares / 10_000_000) * sharePriceRatio
           : userShares / 10_000_000;
-    const val = (rawUsdOrShares * pct) / 100;
-    setAmountInput(val > 0 ? val.toFixed(2) : "0");
+    const isNativeXlmDeposit =
+      tab === "deposit" && (isZapMode ? payVault.id : activeVault.id) === "xlm";
+    const usable =
+      isNativeXlmDeposit && pct === 100
+        ? Math.max(0, rawUsdOrShares - 2)
+        : rawUsdOrShares;
+    const val = (usable * pct) / 100;
+    if (val <= 0) {
+      setAmountInput("0");
+      return;
+    }
+    const scale = val < 1 ? 10_000 : 100;
+    const floored = Math.floor(val * scale) / scale;
+    setAmountInput(scale === 10_000 ? floored.toFixed(4) : floored.toFixed(2));
   }
 
   const withdrawAssetsUsd =

@@ -319,6 +319,73 @@ async function main() {
     );
 
     // ------------------------------------------------------------------
+    // 4b. Real UI Max Withdraw (remaining vXLM -> XLM)
+    // ------------------------------------------------------------------
+    await page.waitForFunction(
+      () => !document.body.innerText.includes("Confirming..."),
+      undefined,
+      { timeout: 25000 }
+    );
+    await page.click('button:has-text("Max")');
+    await page.waitForTimeout(300);
+    const maxVal = Number(await page.locator('input[aria-label="Amount in XLM"]').inputValue());
+    const exceedsMax = await page.evaluate(() =>
+      document.body.innerText.includes("Exceeds your connected wallet balance")
+    );
+    if (maxVal > 0 && !exceedsMax) {
+      await page
+        .locator('button:has-text("Withdraw Exact XLM"), button:has-text("Withdraw XLM")')
+        .first()
+        .click();
+      await page.waitForFunction(
+        () =>
+          document.body.innerText.includes("Withdrawal confirmed") ||
+          document.body.innerText.includes("Transaction failed"),
+        undefined,
+        { timeout: 60000 }
+      );
+    }
+    const maxWithdrawResult = await page.evaluate(() => {
+      const txt = document.body.innerText;
+      const confirmed = txt.includes("Withdrawal confirmed");
+      const txLink =
+        Array.from(document.querySelectorAll('a[href*="/tx/"]'))
+          .pop()
+          ?.getAttribute("href") || "";
+      return { confirmed, txLink };
+    });
+    record(
+      "Real UI Max Withdraw (remaining vXLM -> XLM) confirmed on-chain",
+      maxVal > 0 && !exceedsMax && maxWithdrawResult.confirmed,
+      `maxVal=${maxVal}, exceeds=${exceedsMax}, tx=${maxWithdrawResult.txLink}`
+    );
+
+    // ------------------------------------------------------------------
+    // 4c. Transfer Tab Invalid Address Validation (no wallet prompt/crash)
+    // ------------------------------------------------------------------
+    await page.waitForFunction(
+      () => !document.body.innerText.includes("Confirming..."),
+      undefined,
+      { timeout: 25000 }
+    );
+    await page.click('[role="tab"]:has-text("Transfer")');
+    await page.waitForTimeout(300);
+    await page.locator('input[aria-label="Shares amount in vXLM"]').fill("0.1");
+    await page.locator("#vusdc-transfer-to").fill("G123");
+    await page.click('button:has-text("Transfer vXLM")');
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes("Enter a valid 56-character Stellar address"),
+      undefined,
+      { timeout: 5000 }
+    );
+    record(
+      "Transfer tab blocks invalid Stellar address cleanly",
+      true,
+      "inline validation shown for G123"
+    );
+
+    // ------------------------------------------------------------------
     // 5. Real UI Cross-Asset Zap-In (2 XLM -> vUSDC via Direct Pool 1-TX)
     // ------------------------------------------------------------------
     await page.waitForFunction(
