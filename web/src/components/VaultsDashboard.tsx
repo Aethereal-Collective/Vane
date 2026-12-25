@@ -95,7 +95,7 @@ interface VaultsDashboardProps {
   partnerId: number;
   onConnect: () => void;
   onSwitchWallet: () => void;
-  onFundTestnet?: () => void;
+  onFundTestnet?: () => void | Promise<boolean | void>;
   hideBalances: boolean;
   compactNumbers: boolean;
   onOpenDocs?: (chapter: DocChapterId) => void;

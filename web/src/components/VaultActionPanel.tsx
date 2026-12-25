@@ -71,7 +71,7 @@ interface VaultActionPanelProps {
   partnerId?: number;
   onConnect?: () => void;
   onSwitchWallet?: () => void;
-  onFundTestnet?: () => void;
+  onFundTestnet?: () => void | Promise<boolean | void>;
   hideBalances?: boolean;
   instantFreeLiquidityUsd?: number;
   venues?: VenueRiskInput[];
@@ -359,6 +359,17 @@ export function VaultActionPanel({
       onSubmit();
     } else {
       onRequestRedeem();
+    }
+  }
+
+  async function handleFundClick() {
+    const res = await onFundTestnet?.();
+    if (res !== false && activeVault.id !== "xlm" && userAssetBal === 0) {
+      setPayVaultId("xlm");
+      if (walletAddr) {
+        const bal = await fetchSacBalance(walletAddr, VAULTS.xlm.assetId).catch(() => 0);
+        setPayAssetBalance(bal);
+      }
     }
   }
 
@@ -1127,17 +1138,29 @@ export function VaultActionPanel({
           </p>
         )}
 
-        {walletAddr && network === "testnet" && tab === "deposit" && userAssetBal === 0 && onFundTestnet && (
+        {walletAddr && network === "testnet" && tab === "deposit" && (isZapMode ? payAssetBalance === 0 : userAssetBal === 0) && onFundTestnet && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-2.5 text-xs">
-            <span className="text-[var(--fg)]">Need funds to get started?</span>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={onFundTestnet}
-              className="rounded-md bg-[var(--btn)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--btn-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
-            >
-              Fund account
-            </button>
+            <span className="text-[var(--fg)]">
+              Need funds to try Vane? Claim 10,000 XLM for vXLM or Zap-In to vUSDC / vEUR.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleFundClick()}
+                className="rounded-md bg-[var(--btn)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--btn-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                Get 10,000 XLM
+              </button>
+              <a
+                href="https://faucet.circle.com/"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 font-mono text-[11px] text-[var(--fg)] hover:border-[var(--accent)]"
+              >
+                USDC / EURC Faucet <ArrowUpRight className="h-3 w-3" />
+              </a>
+            </div>
           </div>
         )}
 
@@ -1156,10 +1179,10 @@ export function VaultActionPanel({
                 <button
                   type="button"
                   disabled={submitting}
-                  onClick={onFundTestnet}
+                  onClick={() => void handleFundClick()}
                   className="font-mono text-xs text-[var(--accent)] hover:underline"
                 >
-                  Fund Account
+                  Get XLM
                 </button>
                 <a
                   href="https://faucet.circle.com/"
@@ -1167,7 +1190,7 @@ export function VaultActionPanel({
                   rel="noreferrer"
                   className="inline-flex items-center gap-0.5 font-mono text-xs text-[var(--muted)] hover:text-[var(--fg)] underline"
                 >
-                  USDC Faucet <ArrowUpRight className="h-3 w-3" />
+                  USDC / EURC Faucet <ArrowUpRight className="h-3 w-3" />
                 </a>
               </>
             )}

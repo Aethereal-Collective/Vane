@@ -95,6 +95,8 @@ import {
   connectStellarWallet,
   disconnectStellarWallet,
   getActiveWalletAddress,
+  getWalletNetworkPassphrase,
+  syncWalletModalTheme,
 } from "./lib/wallet";
 
 export default function App() {
@@ -307,6 +309,7 @@ export default function App() {
     if (!isEmbedMode) {
       localStorage.setItem("vane-theme", theme);
     }
+    syncWalletModalTheme(theme === "dark");
   }, [theme, isEmbedMode]);
 
   const loadActivity = useCallback(async () => {
@@ -478,11 +481,27 @@ export default function App() {
     try {
       const addr = await connectStellarWallet();
       await applyConnectedAddress(addr);
-      pushToast({
-        status: "success",
-        title: "Wallet connected",
-        detail: `${addr.slice(0, 6)}...${addr.slice(-4)}`,
-      }, 3500);
+      const walletPassphrase = await getWalletNetworkPassphrase();
+      if (walletPassphrase && walletPassphrase !== NETWORK_CONFIG[network].networkPassphrase) {
+        pushToast(
+          {
+            status: "warning",
+            title: "Switch wallet network",
+            detail:
+              "Your wallet is on a different Stellar network. Open Varial / Freighter settings and switch network to sign transactions.",
+          },
+          7000
+        );
+      } else {
+        pushToast(
+          {
+            status: "success",
+            title: "Wallet connected",
+            detail: `${addr.slice(0, 6)}...${addr.slice(-4)}`,
+          },
+          3500
+        );
+      }
     } catch (e) {
       if (e instanceof Error && e.message !== "Wallet modal closed") {
         const msg = e instanceof Error ? e.message : "Wallet error";
@@ -864,23 +883,32 @@ export default function App() {
     }
   }
 
-  async function handleFundTestnet() {
-    if (!walletAddr || network !== "testnet") return;
+  async function handleFundTestnet(): Promise<boolean> {
+    if (!walletAddr || network !== "testnet") return false;
     setSubmitting(true);
     setErrorMsg("");
     try {
       const res = await fundTestnetAccount(walletAddr);
       if (!res.ok) {
         setErrorMsg(res.message);
-      } else {
-        setErrorMsg("");
-        await loadSnapshot();
-        if (res.message.includes("already initialized")) {
-          setErrorMsg(res.message);
-        }
+        pushToast({ status: "error", title: "Account funding failed", detail: res.message });
+        return false;
       }
+      setErrorMsg("");
+      await loadSnapshot();
+      pushToast({
+        status: "success",
+        title: "10,000 XLM ready",
+        detail: res.message.includes("already initialized")
+          ? "Account already funded. Use XLM directly or Zap-In to any vault."
+          : "Funded via Friendbot. Deposit on vXLM or Zap-In to vUSDC / vEUR.",
+      });
+      return true;
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Account funding failed");
+      const msg = e instanceof Error ? e.message : "Account funding failed";
+      setErrorMsg(msg);
+      pushToast({ status: "error", title: "Account funding failed", detail: msg });
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -1236,7 +1264,7 @@ export default function App() {
                 partnerId={partnerId}
                 onConnect={requestConnect}
                 onSwitchWallet={() => void handleSwitchWallet()}
-                onFundTestnet={() => void handleFundTestnet()}
+                onFundTestnet={handleFundTestnet}
                 hideBalances={hideBalances}
                 instantFreeLiquidityUsd={(vault?.totalAssets ?? 0) / 10_000_000}
                 venues={venues}
@@ -1921,7 +1949,7 @@ export default function App() {
                 partnerId={partnerId}
                 onConnect={requestConnect}
                 onSwitchWallet={() => void handleSwitchWallet()}
-                onFundTestnet={() => void handleFundTestnet()}
+                onFundTestnet={handleFundTestnet}
                 hideBalances={hideBalances}
                 compactNumbers={compactNumbers}
                 onOpenDocs={(ch) => openDocs(ch)}
