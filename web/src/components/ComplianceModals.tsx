@@ -3,6 +3,7 @@ import { Cookie, ShieldAlert, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { LegalDocId } from "./LegalPortal";
 import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 
 export const LEGAL_VERSION = "2026-12-v1";
 export const TERMS_STORAGE_KEY = "vane-terms-accepted-v1";
@@ -154,11 +155,10 @@ export function TermsAcceptanceModal({
 
         <div className="mt-4 space-y-3">
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs leading-relaxed text-[var(--fg-body)]">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={checkedTerms}
-              onChange={(e) => setCheckedTerms(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-[var(--border)] accent-[var(--accent)]"
+              onCheckedChange={(v) => setCheckedTerms(v === true)}
+              className="mt-0.5 shrink-0"
             />
             <span>
               I have read and agree to the{" "}
@@ -179,11 +179,10 @@ export function TermsAcceptanceModal({
           </label>
 
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs leading-relaxed text-[var(--fg-body)]">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={checkedRisk}
-              onChange={(e) => setCheckedRisk(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-[var(--border)] accent-[var(--accent)]"
+              onCheckedChange={(v) => setCheckedRisk(v === true)}
+              className="mt-0.5 shrink-0"
             />
             <span>
               I understand the{" "}

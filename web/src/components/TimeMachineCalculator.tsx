@@ -4,6 +4,7 @@ import { VAULTS, type VaultRegistryEntry } from "../lib/config";
 import { formatVaultAmount, type VenueRiskInput } from "../lib/risk";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Input } from "./ui/input";
 
 interface TimeMachineCalculatorProps {
   activeVault?: VaultRegistryEntry;
@@ -92,7 +93,7 @@ export function TimeMachineCalculator({
                   {activeVault.unitPrefix}
                 </span>
               )}
-              <input
+              <Input
                 id="time-machine-amount"
                 type="text"
                 inputMode="decimal"
@@ -106,7 +107,7 @@ export function TimeMachineCalculator({
                 }}
                 className={`h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] ${
                   activeVault.unitPrefix ? "pl-7" : "pl-3"
-                } pr-3 font-mono text-sm font-semibold text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none`}
+                } pr-3 font-mono text-sm font-semibold text-[var(--fg)] focus-visible:ring-1 focus-visible:ring-[var(--accent)]`}
               />
             </div>
             <div className="flex flex-wrap gap-1.5 font-mono text-xs">

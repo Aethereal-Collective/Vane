@@ -31,7 +31,9 @@ import {
 import { type SmartRouteBundle, type SmartRouteCandidate } from "../lib/smartRouter";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader } from "./ui/card";
+import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Separator } from "./ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 
@@ -509,18 +511,21 @@ export function VaultActionPanel({
             placeholder="0.00"
           />
           {tab === "deposit" ? (
-            <select
-              aria-label="Pay with asset"
-              value={payVaultId}
-              onChange={(e) => setPayVaultId(e.target.value as VaultId)}
-              className="absolute right-2 h-8 rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2 font-mono text-xs font-semibold text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
-            >
-              {VAULT_LIST.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.assetSymbol}
-                </option>
-              ))}
-            </select>
+            <Select value={payVaultId} onValueChange={(v) => setPayVaultId(v as VaultId)}>
+              <SelectTrigger
+                aria-label="Pay with asset"
+                className="absolute right-2 h-8 w-auto min-w-[78px] gap-1 rounded-md border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 font-mono text-xs font-semibold text-[var(--fg)] focus:ring-1 focus:ring-[var(--accent)]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                {VAULT_LIST.map((v) => (
+                  <SelectItem key={v.id} value={v.id}>
+                    {v.assetSymbol}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : (
             <span className="pointer-events-none absolute right-3.5 font-mono text-xs font-medium text-[var(--muted)]">
               {isAssetInput ? activeVault.assetSymbol : activeVault.shareSymbol}
@@ -757,11 +762,10 @@ export function VaultActionPanel({
                         High price impact ({activeRoute.priceImpactPct.toFixed(2)}%) due to pool depth. Lower trade size or confirm to proceed.
                       </div>
                       <label className="flex items-center gap-2 cursor-pointer font-medium text-[var(--fg)]">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={highImpactConfirmed}
-                          onChange={(e) => setHighImpactConfirmed(e.target.checked)}
-                          className="h-3.5 w-3.5 rounded border-[var(--border)]"
+                          onCheckedChange={(v) => setHighImpactConfirmed(v === true)}
+                          className="h-3.5 w-3.5"
                         />
                         <span>I understand the high price impact on this route</span>
                       </label>

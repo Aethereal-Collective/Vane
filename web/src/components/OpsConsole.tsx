@@ -41,6 +41,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Input } from "./ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 interface OpsConsoleProps {
   network: NetworkMode;
@@ -346,17 +347,18 @@ export function OpsConsole({
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="sm:col-span-3">
                 <label className="mb-1 block text-xs text-[var(--muted)]">Target Adapter</label>
-                <select
-                  value={selectedAdapter}
-                  onChange={(e) => setSelectedAdapter(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-mono text-[var(--fg)]"
-                >
-                  {venues.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} ({shortAddr(v.id)})
-                    </option>
-                  ))}
-                </select>
+                <Select value={selectedAdapter} onValueChange={setSelectedAdapter}>
+                  <SelectTrigger className="h-9 w-full bg-[var(--surface)] font-mono text-xs">
+                    <SelectValue placeholder="Select adapter" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {venues.map((v) => (
+                      <SelectItem key={v.id} value={v.id}>
+                        {v.name} ({shortAddr(v.id)})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div>
                 <label className="mb-1 block text-xs text-[var(--muted)]">Max Alloc (bps)</label>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { Input } from "./ui/input";
 
 export interface CommandItem {
   id: string;
@@ -96,7 +97,7 @@ export function CommandPalette({ open, onOpenChange, items }: CommandPaletteProp
           >
             <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-3">
               <Search className="h-4 w-4 text-[var(--muted)]" />
-              <input
+              <Input
                 ref={inputRef}
                 type="text"
                 value={query}
@@ -105,7 +106,7 @@ export function CommandPalette({ open, onOpenChange, items }: CommandPaletteProp
                   setActiveIndex(0);
                 }}
                 placeholder="Search vaults, actions, and pages..."
-                className="w-full bg-transparent text-sm text-[var(--fg)] placeholder:text-[var(--muted)] focus:outline-none"
+                className="h-auto w-full border-0 bg-transparent px-0 py-0 font-sans text-sm font-normal focus-visible:ring-0"
               />
               <kbd className="rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
                 ESC

@@ -36,6 +36,7 @@ import { PROTOCOL_LOGOS, ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Input } from "./ui/input";
 import { ScrollArea, ScrollBar } from "./ui/scroll-area";
 import {
   Table,
@@ -1166,12 +1167,12 @@ const riskGraph = await paid.json();`;
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <input
+                    <Input
                       type="text"
                       value={x402TxInput}
                       onChange={(e) => setX402TxInput(e.target.value)}
                       placeholder="Paste confirmed 64-hex Stellar payment TX hash"
-                      className="h-9 min-w-[260px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--fg)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                      className="h-9 min-w-[260px] flex-1 rounded-lg border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs font-normal focus-visible:ring-1"
                     />
                     <Button
                       type="button"
@@ -1722,12 +1723,12 @@ const riskGraph = await paid.json();`;
                       >
                         Partner ID
                       </label>
-                      <input
+                      <Input
                         id="vane-partner-id"
                         type="text"
                         value={partnerIdInput}
                         onChange={(e) => setPartnerIdInput(e.target.value)}
-                        className="h-8 w-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 font-mono text-xs text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                        className="h-8 w-20 rounded-lg border-[var(--border)] bg-[var(--bg)] px-2 font-mono text-xs font-normal focus-visible:ring-1"
                       />
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -1737,12 +1738,12 @@ const riskGraph = await paid.json();`;
                       >
                         Amount
                       </label>
-                      <input
+                      <Input
                         id="vane-embed-amount"
                         type="text"
                         value={embedAmountInput}
                         onChange={(e) => setEmbedAmountInput(e.target.value)}
-                        className="h-8 w-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 font-mono text-xs text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                        className="h-8 w-20 rounded-lg border-[var(--border)] bg-[var(--bg)] px-2 font-mono text-xs font-normal focus-visible:ring-1"
                       />
                     </div>
                     <div className="flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 font-mono text-xs">

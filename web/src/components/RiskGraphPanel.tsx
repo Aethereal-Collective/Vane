@@ -7,6 +7,7 @@ import { SPRING_SWAP } from "@/lib/ease";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Input } from "./ui/input";
 import { INDEXER_URL } from "../lib/config";
 import { getPoolTvlUsd, shortVenueName, type VenueRiskInput } from "../lib/risk";
 import { getRiskProfile, type LetterGrade } from "../lib/riskGraph";
@@ -456,12 +457,12 @@ export function RiskGraphPanel({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <input
+              <Input
                 type="text"
                 value={txProofInput}
                 onChange={(e) => setTxProofInput(e.target.value)}
                 placeholder="Paste 64-hex TX hash for X-PAYMENT"
-                className="h-9 min-w-[260px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--fg)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                className="h-9 min-w-[260px] flex-1 rounded-lg border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs font-normal focus-visible:ring-1"
               />
               <Button
                 type="button"

@@ -7,6 +7,7 @@ import { VANE_CONTRACTS } from "../lib/config";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Input } from "./ui/input";
 
 export type LegalDocId = "terms" | "risk" | "privacy" | "verify";
 
@@ -496,7 +497,7 @@ export function LegalPortal({
                 </div>
 
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
+                  <Input
                     type="text"
                     value={verifyInput}
                     onChange={(e) => {
@@ -512,7 +513,7 @@ export function LegalPortal({
                             ? "@handle or x.com/handle"
                             : "name@domain.com"
                     }
-                    className="h-10 flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 font-mono text-xs text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                    className="h-10 flex-1 rounded-xl border-[var(--border)] bg-[var(--bg)] px-3.5 font-mono text-xs font-normal focus-visible:ring-1"
                   />
                   <Button type="button" variant="accent" size="sm" onClick={handleVerify} className="h-10 px-5">
                     Verify

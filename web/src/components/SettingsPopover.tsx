@@ -7,6 +7,7 @@ import {
   formatInDisplayCurrency,
 } from "../lib/currency";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
 interface SettingsPopoverProps {
   hideBalances: boolean;
@@ -132,13 +133,13 @@ export function SettingsPopover({
 
                 <div className="relative mt-2">
                   <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--muted)]" />
-                  <input
+                  <Input
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={`Search ${allCurrencies.length} currencies...`}
                     aria-label="Search display currency"
-                    className="h-7 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] pl-7 pr-2 font-mono text-[11px] text-[var(--fg)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                    className="h-7 w-full rounded-md border-[var(--border)] bg-[var(--bg)] pl-7 pr-2 font-mono text-[11px] font-normal focus-visible:ring-1"
                   />
                 </div>
 
