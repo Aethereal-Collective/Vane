@@ -1025,12 +1025,19 @@ export async function executeWithdrawMin(
 
 export async function executeWithdrawAssets(
   userAddress: string,
-  assetsRaw: number
+  assetsRaw: number,
+  maxSharesInRaw?: number
 ): Promise<string> {
   const assets = BigInt(Math.floor(assetsRaw));
+  const maxSharesIn = BigInt(
+    maxSharesInRaw && maxSharesInRaw > 0
+      ? Math.ceil(maxSharesInRaw)
+      : Math.ceil(assetsRaw * 2)
+  );
   return submitContractCall(userAddress, getActiveVault().routerId, "withdraw_assets", [
     new Address(userAddress).toScVal(),
     nativeToScVal(assets, { type: "i128" }),
+    nativeToScVal(maxSharesIn, { type: "i128" }),
   ]);
 }
 

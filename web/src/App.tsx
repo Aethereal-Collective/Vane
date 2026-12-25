@@ -694,7 +694,11 @@ export default function App() {
               partnerId
             )
           : withdrawUnit === "assets"
-            ? await executeWithdrawAssets(walletAddr, val * 10_000_000)
+            ? await executeWithdrawAssets(
+                walletAddr,
+                val * 10_000_000,
+                Math.max(1, Math.ceil((val / spRatio) * (1 + slippageBps / 10_000) * 10_000_000))
+              )
             : await executeWithdrawMin(
                 walletAddr,
                 val * 10_000_000,
