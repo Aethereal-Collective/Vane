@@ -216,7 +216,7 @@ export function HeroCircuitSvg({
             </g>
           </g>
         </svg>
-        <div className="flex min-h-[84px] items-center justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3 font-mono text-[11px] text-[#8F8A83]">
+        <div className="flex min-h-[112px] items-center justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3 font-mono text-[11px] text-[#8F8A83]">
           <span>{activeVault.shareSymbol} · 0 Active Venues (Idle Buffer)</span>
           <span>Stellar</span>
         </div>
@@ -711,7 +711,7 @@ export function HeroCircuitSvg({
       </svg>
 
       {/* Dynamic Protocol Roster Strip */}
-      <div className="min-h-[84px] flex flex-col justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3">
+      <div className="min-h-[112px] flex flex-col justify-between border-t border-[#26231F] bg-[#141210] px-4 py-3">
         {isDirectMode ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
