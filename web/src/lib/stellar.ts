@@ -492,6 +492,33 @@ export async function checkLivePriceAnchor(): Promise<boolean> {
   }
 }
 
+const ROUTER_ERROR_MESSAGES: Record<number, string> = {
+  3: "Vault deposits are currently paused by the Guardian safety circuit breaker.",
+  4: "Enter an amount greater than zero.",
+  8: "Insufficient vault shares for this withdrawal.",
+  11: "Amount exceeds available instant liquidity. Request an async withdrawal instead.",
+  16: "Vault Price Anchor safety guard triggered due to rapid underlying pool movement. Try again shortly.",
+  23: "Output fell below your slippage limit. Increase slippage tolerance or lower the trade size.",
+  31: "Vault deposit limit reached.",
+};
+
+function formatContractError(err: unknown): Error {
+  const raw = err instanceof Error ? err.message : String(err);
+  const contractMatch = raw.match(/Error\(Contract,\s*#(\d+)\)/i);
+  if (contractMatch) {
+    const code = Number(contractMatch[1]);
+    if (ROUTER_ERROR_MESSAGES[code]) {
+      return new Error(ROUTER_ERROR_MESSAGES[code]);
+    }
+  }
+  if (/Error\(Auth,\s*InvalidAction\)/i.test(raw)) {
+    return new Error(
+      "Wallet authorization failed. Confirm the connected account and network (Test Net) in your wallet."
+    );
+  }
+  return err instanceof Error ? err : new Error(raw);
+}
+
 async function submitContractCall(
   userAddress: string,
   contractId: string,
@@ -510,7 +537,13 @@ async function submitContractCall(
     .setTimeout(60)
     .build();
 
-  const prepared = await server.prepareTransaction(tx);
+  let prepared: ReturnType<TransactionBuilder["build"]>;
+  try {
+    prepared = await server.prepareTransaction(tx);
+  } catch (err) {
+    throw formatContractError(err);
+  }
+
   const signedXdr = await signTransactionXdr(
     prepared.toXDR(),
     userAddress,
@@ -521,9 +554,16 @@ async function submitContractCall(
     NETWORK_CONFIG.testnet.networkPassphrase
   );
 
-  const sent = await server.sendTransaction(signedTx);
+  let sent: Awaited<ReturnType<typeof server.sendTransaction>>;
+  try {
+    sent = await server.sendTransaction(signedTx);
+  } catch (err) {
+    throw formatContractError(err);
+  }
   if (sent.status === "ERROR") {
-    throw new Error(`Transaction rejected: ${JSON.stringify(sent.errorResult)}`);
+    throw formatContractError(
+      new Error(`Transaction rejected: ${JSON.stringify(sent.errorResult)}`)
+    );
   }
 
   for (let i = 0; i < 20; i++) {
