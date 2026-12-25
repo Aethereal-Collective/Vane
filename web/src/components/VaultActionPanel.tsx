@@ -168,8 +168,8 @@ export function VaultActionPanel({
   const isAssetInput = tab === "deposit" || (tab === "withdraw" && withdrawUnit === "assets");
 
   useEffect(() => {
+    setLiveQuoteOut(null);
     if (tab === "transfer" || network !== "testnet" || amountNum <= 0) {
-      setLiveQuoteOut(null);
       return;
     }
     const mode =
@@ -180,12 +180,11 @@ export function VaultActionPanel({
           : "redeem_shares";
     const stroops = Math.round(amountNum * 10_000_000);
     if (!Number.isFinite(stroops) || stroops <= 0) {
-      setLiveQuoteOut(null);
       return;
     }
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      fetchLiveQuote(network, mode, stroops)
+      fetchLiveQuote(network, mode, stroops, activeVault.id)
         .then((out) => {
           if (!cancelled && out > 0) {
             setLiveQuoteOut(out / 10_000_000);
@@ -199,10 +198,11 @@ export function VaultActionPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [network, tab, withdrawUnit, amountNum]);
+  }, [network, activeVault.id, tab, withdrawUnit, amountNum]);
 
   useEffect(() => {
     setPayVaultId(activeVault.id);
+    setLiveQuoteOut(null);
     setRouteBundle(null);
     setSelectedRouteId(null);
     setShowRoutes(false);
@@ -224,8 +224,8 @@ export function VaultActionPanel({
   }, [amountNum, payVaultId, selectedRouteId]);
 
   useEffect(() => {
+    setPayAssetBalance(0);
     if (!walletAddr || !isZapMode) {
-      setPayAssetBalance(0);
       return;
     }
     let cancelled = false;

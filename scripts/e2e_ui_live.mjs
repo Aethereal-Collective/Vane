@@ -261,9 +261,36 @@ async function main() {
       });
     });
     record(
-      "No sticky Confirmed TX box left inside action panel after Deposit",
+      "No sticky Confirmed TX box left inside action panel after Deposit -> stickyConfirmedInPanel=false",
       !stickyConfirmedInPanel,
       `stickyConfirmedInPanel=${stickyConfirmedInPanel}`
+    );
+
+    // ------------------------------------------------------------------
+    // 3b. Cross-vault switch zero-bleed check (vXLM -> vEUR -> vXLM)
+    // ------------------------------------------------------------------
+    await page.click('button:has-text("vEUR")');
+    await page.waitForFunction(
+      () => window.location.pathname.includes("/vaults/eur"),
+      undefined,
+      { timeout: 10000 }
+    );
+    const eurBleedCheck = await page.evaluate(() => {
+      const txt = document.body.innerText;
+      const hasXlmBalBleed = txt.includes("Balance: €9,9") || txt.includes("€9,989") || txt.includes("€9,990");
+      const hasXlmPosBleed = txt.includes("Your Position\n€10.00") || txt.includes("Your Position\n€9.99");
+      return { hasXlmBalBleed, hasXlmPosBleed };
+    });
+    record(
+      "Switching vXLM -> vEUR has zero cross-vault balance/position bleed",
+      !eurBleedCheck.hasXlmBalBleed && !eurBleedCheck.hasXlmPosBleed,
+      JSON.stringify(eurBleedCheck)
+    );
+    await page.click('button:has-text("vXLM")');
+    await page.waitForFunction(
+      () => window.location.pathname.includes("/vaults/xlm"),
+      undefined,
+      { timeout: 10000 }
     );
 
     // ------------------------------------------------------------------

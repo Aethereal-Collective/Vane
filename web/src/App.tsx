@@ -181,12 +181,34 @@ export default function App() {
   const [walletAddr, setWalletAddr] = useState<string>("");
   const [walletNetworkMismatch, setWalletNetworkMismatch] = useState<boolean>(false);
   const [walletNetworkName, setWalletNetworkName] = useState<string>("");
-  const [userShares, setUserShares] = useState<number>(0);
-  const [userAssetBal, setUserAssetBal] = useState<number>(0);
-  const [userPendingRedeem, setUserPendingRedeem] = useState<number>(0);
-  const [userCostBasisUsd, setUserCostBasisUsd] = useState<number | null>(null);
-  const [historyPoints, setHistoryPoints] = useState<IndexedHistoryPoint[] | null>(null);
+  const [userVaultMap, setUserVaultMap] = useState<
+    Partial<
+      Record<
+        VaultId,
+        {
+          vaultShares: number;
+          assetBalance: number;
+          pendingRedeem: number;
+          costBasisUsd: number | null;
+        }
+      >
+    >
+  >({});
+  const activeUserVault = userVaultMap[vaultId] ?? {
+    vaultShares: 0,
+    assetBalance: 0,
+    pendingRedeem: 0,
+    costBasisUsd: null,
+  };
+  const userShares = activeUserVault.vaultShares;
+  const userAssetBal = activeUserVault.assetBalance;
+  const userPendingRedeem = activeUserVault.pendingRedeem;
+  const userCostBasisUsd = activeUserVault.costBasisUsd;
+  const [historyByVault, setHistoryByVault] = useState<
+    Partial<Record<string, IndexedHistoryPoint[] | null>>
+  >({});
   const [historyDays, setHistoryDays] = useState<number>(30);
+  const historyPoints = historyByVault[`${vaultId}:${historyDays}`] ?? null;
   const [activityEvents, setActivityEvents] = useState<VaultActivityEvent[]>([]);
   const [activityLoading, setActivityLoading] = useState<boolean>(false);
   const [slippageBps, setSlippageBps] = useState<number>(50);
@@ -268,10 +290,7 @@ export default function App() {
   );
 
   const resetUserState = useCallback(() => {
-    setUserShares(0);
-    setUserAssetBal(0);
-    setUserPendingRedeem(0);
-    setUserCostBasisUsd(null);
+    setUserVaultMap({});
     setTxHash("");
     setErrorMsg("");
     setTransferTo("");
@@ -283,16 +302,28 @@ export default function App() {
       resetUserState();
       setWalletAddr(addr);
       if (network === "testnet") {
-        const targetVaultId = activeVaultIdRef.current;
-        const [bals, pos] = await Promise.all([
-          fetchUserBalances(addr, targetVaultId),
-          fetchUserPosition(addr, targetVaultId),
-        ]);
-        if (activeAddrRef.current !== addr) return;
-        setUserShares(bals.vaultShares);
-        setUserAssetBal(bals.assetBalance);
-        setUserPendingRedeem(bals.pendingRedeem);
-        setUserCostBasisUsd(pos ? pos.costBasisAssets / 10_000_000 : null);
+        const ordered = [
+          VAULTS[activeVaultIdRef.current],
+          ...VAULT_LIST.filter((v) => v.id !== activeVaultIdRef.current),
+        ];
+        await Promise.allSettled(
+          ordered.map(async (v) => {
+            const [bals, pos] = await Promise.all([
+              fetchUserBalances(addr, v.id),
+              fetchUserPosition(addr, v.id),
+            ]);
+            if (activeAddrRef.current !== addr) return;
+            setUserVaultMap((prev) => ({
+              ...prev,
+              [v.id]: {
+                vaultShares: bals.vaultShares,
+                assetBalance: bals.assetBalance,
+                pendingRedeem: bals.pendingRedeem,
+                costBasisUsd: pos ? pos.costBasisAssets / 10_000_000 : null,
+              },
+            }));
+          })
+        );
       }
     },
     [network, resetUserState]
@@ -367,11 +398,16 @@ export default function App() {
             fetchUserBalances(walletAddr, targetVaultId),
             fetchUserPosition(walletAddr, targetVaultId),
           ]);
-          if (reqId !== snapshotReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
-          setUserShares(bals.vaultShares);
-          setUserAssetBal(bals.assetBalance);
-          setUserPendingRedeem(bals.pendingRedeem);
-          setUserCostBasisUsd(pos ? pos.costBasisAssets / 10_000_000 : null);
+          if (reqId !== snapshotReqIdRef.current || activeAddrRef.current !== walletAddr) return;
+          setUserVaultMap((prev) => ({
+            ...prev,
+            [targetVaultId]: {
+              vaultShares: bals.vaultShares,
+              assetBalance: bals.assetBalance,
+              pendingRedeem: bals.pendingRedeem,
+              costBasisUsd: pos ? pos.costBasisAssets / 10_000_000 : null,
+            },
+          }));
         }
       } catch (e) {
         if (reqId !== snapshotReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
@@ -443,8 +479,17 @@ export default function App() {
   }, [network, vaultId, view, loadSnapshot, loadActivity]);
 
   useEffect(() => {
-    void fetchIndexerHistory(historyDays).then((pts) => setHistoryPoints(pts));
-  }, [historyDays]);
+    let cancelled = false;
+    const key = `${vaultId}:${historyDays}`;
+    void fetchIndexerHistory(historyDays, vaultId).then((pts) => {
+      if (!cancelled) {
+        setHistoryByVault((prev) => ({ ...prev, [key]: pts }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [vaultId, historyDays]);
 
   // Silent background polling every 25s when tab is active on Testnet
   useEffect(() => {

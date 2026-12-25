@@ -194,7 +194,11 @@ export function WalletPnlPanel({
           <div>
             <CardTitle className="text-sm">On-Chain {activeVault.shareSymbol} Share Price</CardTitle>
             <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
-              Live NAV: ${sharePrice.toFixed(6)} · HWM: ${highWaterMark.toFixed(6)}
+              Live NAV: {activeVault.unitPrefix}
+              {sharePrice.toFixed(6)}
+              {activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`} · HWM: {activeVault.unitPrefix}
+              {highWaterMark.toFixed(6)}
+              {activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -288,11 +292,15 @@ export function WalletPnlPanel({
                     />
                     <YAxis
                       domain={["auto", "auto"]}
-                      tickFormatter={(v: number) => `$${v.toFixed(4)}`}
+                      tickFormatter={(v: number) =>
+                        activeVault.unitPrefix
+                          ? `${activeVault.unitPrefix}${v.toFixed(4)}`
+                          : `${v.toFixed(4)} ${activeVault.assetSymbol}`
+                      }
                       tick={{ fontSize: 11, fill: "var(--muted)" }}
                       axisLine={false}
                       tickLine={false}
-                      width={68}
+                      width={activeVault.unitPrefix ? 68 : 86}
                     />
                     <Tooltip
                       wrapperStyle={{ zIndex: 30 }}
@@ -308,7 +316,9 @@ export function WalletPnlPanel({
                       itemStyle={{ color: "var(--fg)", fontWeight: 600 }}
                       labelStyle={{ color: "var(--muted)", marginBottom: "2px" }}
                       formatter={(value: unknown, name: unknown) => [
-                        `$${Number(value).toFixed(5)}`,
+                        activeVault.unitPrefix
+                          ? `${activeVault.unitPrefix}${Number(value).toFixed(5)}`
+                          : `${Number(value).toFixed(5)} ${activeVault.assetSymbol}`,
                         name === "hwm"
                           ? "High-Water Mark"
                           : name === "benchmark"

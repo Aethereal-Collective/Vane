@@ -1902,11 +1902,15 @@ export async function fetchPendingGovernance(
   return alerts;
 }
 
-export async function fetchIndexerHistory(days = 30): Promise<IndexedHistoryPoint[] | null> {
+export async function fetchIndexerHistory(
+  days = 30,
+  vaultIdOverride?: VaultId
+): Promise<IndexedHistoryPoint[] | null> {
+  const vid = vaultIdOverride ?? getActiveVault().id;
   try {
     const endpoint = INDEXER_URL
-      ? `${INDEXER_URL.replace(/\/+$/, "")}/v1/history?days=${days}`
-      : `/api/v1/vault/history?days=${days}`;
+      ? `${INDEXER_URL.replace(/\/+$/, "")}/v1/history?days=${days}&vault=${vid}`
+      : `/api/v1/vault/history?days=${days}&vault=${vid}`;
     const res = await fetch(endpoint);
     if (!res.ok) return null;
     const body = (await res.json()) as {
@@ -1920,7 +1924,7 @@ export async function fetchIndexerHistory(days = 30): Promise<IndexedHistoryPoin
     }));
     try {
       if (typeof localStorage !== "undefined") {
-        localStorage.setItem(`${HISTORY_STORAGE_KEY}-${days}`, JSON.stringify(freshPoints));
+        localStorage.setItem(`${HISTORY_STORAGE_KEY}-${vid}-${days}`, JSON.stringify(freshPoints));
       }
     } catch {
       // ignore storage errors
@@ -1929,7 +1933,7 @@ export async function fetchIndexerHistory(days = 30): Promise<IndexedHistoryPoin
   } catch {
     try {
       if (typeof localStorage !== "undefined") {
-        const cached = localStorage.getItem(`${HISTORY_STORAGE_KEY}-${days}`);
+        const cached = localStorage.getItem(`${HISTORY_STORAGE_KEY}-${vid}-${days}`);
         if (cached) return JSON.parse(cached) as IndexedHistoryPoint[];
       }
     } catch {
@@ -1942,11 +1946,13 @@ export async function fetchIndexerHistory(days = 30): Promise<IndexedHistoryPoin
 export async function fetchLiveQuote(
   network: NetworkMode,
   mode: "deposit" | "withdraw_assets" | "redeem_shares",
-  rawStroops: number
+  rawStroops: number,
+  vaultIdOverride?: VaultId
 ): Promise<number> {
   const safeStroops = Math.floor(rawStroops);
   if (!Number.isFinite(safeStroops) || safeStroops <= 0) return 0;
 
+  const targetVault = vaultIdOverride ? VAULTS[vaultIdOverride] : getActiveVault();
   const method =
     mode === "deposit"
       ? "preview_deposit"
@@ -1956,7 +1962,7 @@ export async function fetchLiveQuote(
 
   const out = await simulateRead<bigint | number>(
     network,
-    getActiveVault().routerId,
+    targetVault.routerId,
     method,
     [nativeToScVal(BigInt(safeStroops), { type: "i128" })]
   );
@@ -2079,7 +2085,7 @@ export async function runLiveOnChainAttackLab(
       };
     })(),
     (async (): Promise<LiveAttackProbeResult> => {
-      const usdcSoroAdapter = "CBLCOT5AF7JI4NPNJQKTXYSPMF2HRSG6462AL5DYIV3XSCTCDAA3GL5P";
+      const usdcSoroAdapter = "CD4CIPW7IA2C4CYZNKKX5DABK3VVITP4Q5J3YM4K2CUGO6OGFN667DLK";
       const r = await simulateRawProbe(network, usdcRouter, "force_deallocate", [
         new Address(DUMMY_SOURCE).toScVal(),
         new Address(usdcSoroAdapter).toScVal(),

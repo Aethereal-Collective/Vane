@@ -21,7 +21,7 @@ const VAULT_ROUTERS: Record<
 > = {
   usdc: {
     id: "usdc",
-    routerId: "CD4QV27KDZEEPVHBGQ7ZYPGJK2WKNAHL7YZDNKZDR5FOAMU3PBZXWW7J",
+    routerId: "CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD",
     vaultName: "Vane USDC Vault",
     assetSymbol: "USDC",
     shareSymbol: "vUSDC",
