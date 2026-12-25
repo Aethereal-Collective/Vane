@@ -365,11 +365,19 @@ export function VaultActionPanel({
         .sort((a, b) => a.withdrawQueueRank - b.withdrawQueueRank);
       for (const item of ordered) {
         const avail = item.venue.realAssets / 10_000_000;
-        const canInstant = item.venue.exitProfile === "Instant" && item.venue.status === "Active";
+        const canInstant =
+          item.venue.exitProfile === "Instant" &&
+          (item.venue.status === "Active" || item.venue.status === "WindDown");
         const draw = canInstant ? Math.min(remaining, avail) : 0;
         steps.push({
           label: shortVenueName(item.venue.name),
-          exitProfile: canInstant ? "Instant" : item.venue.status !== "Active" ? item.venue.status : item.venue.exitProfile,
+          exitProfile: canInstant
+            ? item.venue.status === "WindDown"
+              ? "WindDown · Instant"
+              : "Instant"
+            : item.venue.status !== "Active"
+              ? item.venue.status
+              : item.venue.exitProfile,
           drawnUsd: draw,
           availableUsd: avail,
         });
