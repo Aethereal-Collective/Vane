@@ -472,6 +472,47 @@ async function main() {
     );
 
     // ------------------------------------------------------------------
+    // 5a-2. Real UI Withdraw from vUSDC on XLM-only wallet (auto changeTrust)
+    // ------------------------------------------------------------------
+    await page.waitForFunction(
+      () =>
+        !document.body.innerText.includes("Confirming...") &&
+        !/Your Position\s+\$0\.00/.test(document.body.innerText),
+      undefined,
+      { timeout: 25000 }
+    );
+    await page.click('[role="tab"]:has-text("Withdraw")');
+    await page.waitForTimeout(300);
+    await page.click('button:has-text("Max")');
+    await page.waitForTimeout(300);
+    await page
+      .locator('button:has-text("Withdraw Exact USDC"), button:has-text("Withdraw USDC")')
+      .first()
+      .click();
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes("Withdrawal confirmed") ||
+        document.body.innerText.includes("Transaction failed"),
+      undefined,
+      { timeout: 60000 }
+    );
+    const usdcWithdrawResult = await page.evaluate(() => {
+      const txt = document.body.innerText;
+      const confirmed = txt.includes("Withdrawal confirmed");
+      const errMatch = txt.match(/Transaction failed[\s\S]{0,200}/);
+      const txLink =
+        Array.from(document.querySelectorAll('a[href*="/tx/"]'))
+          .pop()
+          ?.getAttribute("href") || "";
+      return { confirmed, err: errMatch?.[0] || "", txLink };
+    });
+    record(
+      "Real UI vUSDC Max Withdraw on XLM-only wallet (auto trustline) confirmed",
+      usdcWithdrawResult.confirmed,
+      usdcWithdrawResult.confirmed ? `tx=${usdcWithdrawResult.txLink}` : usdcWithdrawResult.err
+    );
+
+    // ------------------------------------------------------------------
     // 5b. Real UI Cross-Asset Zap-In (100 XLM -> vEUR 1-TX multi-hop)
     // ------------------------------------------------------------------
     await page.waitForFunction(

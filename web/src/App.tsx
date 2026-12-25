@@ -56,6 +56,7 @@ import {
   type VenueRiskInput,
 } from "./lib/risk";
 import {
+  ensureVaultAssetTrustline,
   executeCancelRedeem,
   executeDepositWithPartner,
   executeFulfillRedeem,
@@ -777,6 +778,15 @@ export default function App() {
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
+      if (tab === "withdraw") {
+        await ensureVaultAssetTrustline(walletAddr, activeVault.id, (stepMsg) => {
+          updateToast(toastId, {
+            status: "syncing",
+            title: actionLabel,
+            detail: stepMsg,
+          });
+        });
+      }
       const spRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
       const slipFactor = 1 - slippageBps / 10_000;
       const hash =
@@ -881,6 +891,13 @@ export default function App() {
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
+      await ensureVaultAssetTrustline(walletAddr, activeVault.id, (stepMsg) => {
+        updateToast(toastId, {
+          status: "syncing",
+          title: "Fulfilling redemption",
+          detail: stepMsg,
+        });
+      });
       const hash = await executeFulfillRedeem(walletAddr);
       setTxHash(hash);
       updateToast(toastId, { status: "success", title: "Redemption fulfilled", txHash: hash });

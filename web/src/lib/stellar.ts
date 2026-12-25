@@ -499,6 +499,7 @@ const ROUTER_ERROR_MESSAGES: Record<number, string> = {
   8: "Insufficient vault shares for this withdrawal.",
   9: "Pool slippage limit exceeded for this trade size. Try a smaller amount or higher slippage.",
   11: "Amount exceeds available instant liquidity. Request an async withdrawal instead.",
+  13: "Asset trustline is missing in your wallet or instant liquidity is insufficient. Enable the asset trustline and try again.",
   16: "Vault Price Anchor safety guard triggered due to rapid underlying pool movement. Try again shortly.",
   23: "Output fell below your slippage limit. Increase slippage tolerance or lower the trade size.",
   31: "Vault deposit limit reached.",
@@ -942,6 +943,55 @@ export async function executeZapDepositSplit(
     nativeToScVal(BigInt(Math.max(1, Math.floor(minSwappedOut))), { type: "i128" }),
     nativeToScVal(BigInt(Math.max(1, Math.floor(minSharesOut))), { type: "i128" }),
   ]);
+}
+
+export async function ensureVaultAssetTrustline(
+  userAddress: string,
+  vaultId: VaultId,
+  onProgress?: (stepMsg: string) => void
+): Promise<boolean> {
+  if (vaultId === "xlm") return false;
+  const horizonUrl = NETWORK_CONFIG.testnet.horizonUrl;
+  const passphrase = NETWORK_CONFIG.testnet.networkPassphrase;
+  const destAsset = buildClassicAsset(vaultId);
+  if (destAsset.isNative()) return false;
+
+  const acctRes = await fetch(`${horizonUrl}/accounts/${encodeURIComponent(userAddress)}`);
+  if (!acctRes.ok) return false;
+  const acctJson = (await acctRes.json()) as {
+    sequence: string;
+    balances?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>;
+  };
+  const hasTrustline = (acctJson.balances ?? []).some(
+    (b) => b.asset_code === destAsset.getCode() && b.asset_issuer === destAsset.getIssuer()
+  );
+  if (hasTrustline) return false;
+
+  const sym = VAULTS[vaultId].assetSymbol;
+  onProgress?.(`Step 1/2: Approve ${sym} trustline in your wallet...`);
+
+  const sourceAccount = new Account(userAddress, acctJson.sequence);
+  const tx = new TransactionBuilder(sourceAccount, {
+    fee: "100000",
+    networkPassphrase: passphrase,
+  })
+    .addOperation(Operation.changeTrust({ asset: destAsset }))
+    .setTimeout(60)
+    .build();
+
+  const signedXdr = await signTransactionXdr(tx.toXDR(), userAddress, passphrase);
+  const submitRes = await fetch(`${horizonUrl}/transactions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `tx=${encodeURIComponent(signedXdr)}`,
+  });
+  if (!submitRes.ok) {
+    const errText = await submitRes.text().catch(() => "");
+    throw new Error(`Failed to enable ${sym} trustline (${submitRes.status}): ${errText.slice(0, 160)}`);
+  }
+
+  onProgress?.(`Step 2/2: Approve ${sym} withdrawal in your wallet...`);
+  return true;
 }
 
 export async function executeWithdraw(userAddress: string, sharesRaw: number): Promise<string> {
