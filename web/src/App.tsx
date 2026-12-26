@@ -78,6 +78,7 @@ import {
   executeTransferShares,
   executeWithdrawAssets,
   executeWithdrawMin,
+  readCachedVaultRoles,
   executeZapDeposit,
   executeZapDepositMultiHop,
   executeZapDepositSplit,
@@ -599,7 +600,7 @@ export default function App() {
       }
     } catch (e) {
       const msg = extractErrorMessage(e, "Wallet error");
-      if (msg !== "Wallet modal closed") {
+      if (!msg.toLowerCase().includes("closed the modal") && msg !== "Wallet modal closed") {
         setErrorMsg(msg);
         pushToast({ status: "error", title: "Wallet connection failed", detail: msg });
       }
@@ -1479,7 +1480,11 @@ export default function App() {
                 onSubmit={(opts) => void handleSubmitAction(opts)}
                 onZapSubmit={handleZapDeposit}
                 onRequestRedeem={() => void handleRequestRedeem()}
-                onFulfillRedeem={() => void handleFulfillRedeem()}
+                onFulfillRedeem={
+                  walletAddr && readCachedVaultRoles()?.allocator === walletAddr
+                    ? () => void handleFulfillRedeem()
+                    : undefined
+                }
                 onCancelRedeem={() => void handleCancelRedeem()}
                 onTransferShares={(opts) => void handleTransferShares(opts)}
                 onHarvest={() => void handleHarvest()}
@@ -2010,7 +2015,12 @@ export default function App() {
                         {securityView === "firewall" ? (
                           <InteractiveSecurityPipeline />
                         ) : (
-                          <AnimatedHwmChart vault={vault} />
+                          <AnimatedHwmChart
+                            vault={vault}
+                            unitPrefix={activeVault.unitPrefix}
+                            assetSymbol={activeVault.assetSymbol}
+                            shareSymbol={activeVault.shareSymbol}
+                          />
                         )}
                       </motion.div>
                     </AnimatePresence>
@@ -2167,7 +2177,11 @@ export default function App() {
                 onSubmit={(opts) => void handleSubmitAction(opts)}
                 onZapSubmit={handleZapDeposit}
                 onRequestRedeem={() => void handleRequestRedeem()}
-                onFulfillRedeem={() => void handleFulfillRedeem()}
+                onFulfillRedeem={
+                  walletAddr && readCachedVaultRoles()?.allocator === walletAddr
+                    ? () => void handleFulfillRedeem()
+                    : undefined
+                }
                 onCancelRedeem={() => void handleCancelRedeem()}
                 onTransferShares={(opts) => void handleTransferShares(opts)}
                 onHarvest={() => void handleHarvest()}

@@ -17,7 +17,6 @@ import { NETWORK_CONFIG, VANE_CONTRACTS, VANE_ZAPPER_ID, VAULTS, type NetworkMod
 import {
   formatApy,
   formatCompactUsd,
-  formatUsd,
   getPoolTvlUsd,
   shortAddr,
   type VenueRiskInput,
@@ -30,6 +29,7 @@ import {
 import {
   encodePartnerMuxedAddress,
   fetchPartnerVolumeUsd,
+  getActiveVault,
   type LiveVaultState,
 } from "../lib/stellar";
 import type { LegalDocId } from "./LegalPortal";
@@ -73,7 +73,7 @@ const CHAPTERS: ChapterMeta[] = [
     id: "overview",
     group: "Core Protocol",
     title: "Architecture Overview",
-    summary: "Single-asset USDC routing across curated Soroban adapters on Protocol 30.",
+    summary: "Isolated single-asset yield routing (USDC, XLM, EURC) across curated Soroban adapters on Protocol 30.",
   },
   {
     id: "water-filling",
@@ -520,7 +520,7 @@ const riskGraph = await paid.json();`;
                 </CardHeader>
                 <CardContent className="space-y-5 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
                   <p>
-                    Vane is a curated single-asset USDC yield router deployed on Stellar Soroban (Protocol 30). Instead of splitting capital manually across lending markets, AMMs, RWA treasuries, and perpetual vaults, depositors hold one vault share token whose exchange rate appreciates as underlying adapters accrue yield.
+                    Vane is a curated multi-vault yield router deployed on Stellar Soroban (Protocol 30) with isolated single-asset vaults (`vUSDC`, `vXLM`, `vEUR`). Instead of splitting capital manually across lending markets, AMMs, RWA treasuries, and perpetual vaults, depositors hold one vault share token whose exchange rate appreciates as underlying adapters accrue yield.
                   </p>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
@@ -560,13 +560,13 @@ const riskGraph = await paid.json();`;
                   <div>
                     <div className="text-[var(--muted)]">Total Assets</div>
                     <div className="mt-1 text-base font-semibold text-[var(--fg)] tabular-nums">
-                      {vault ? formatUsd(vault.totalAssets) : "Syncing RPC..."}
+                      {vault ? `${getActiveVault().unitPrefix}${(vault.totalAssets / 10_000_000).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${getActiveVault().unitPrefix ? "" : ` ${getActiveVault().assetSymbol}`}` : "Syncing RPC..."}
                     </div>
                   </div>
                   <div>
                     <div className="text-[var(--muted)]">Active Adapters</div>
                     <div className="mt-1 text-base font-semibold text-[var(--fg)] tabular-nums">
-                      {vault ? `${vault.adapterCount} venues` : "--"}
+                      {vault ? `${vault.adapterCount} ${vault.adapterCount === 1 ? "venue" : "venues"}` : "--"}
                     </div>
                   </div>
                   <div>
@@ -1477,7 +1477,7 @@ const riskGraph = await paid.json();`;
                     },
                     {
                       gate: "Gate 5 · Exit Latency & Slippage",
-                      text: "Position must unwind cleanly into USDC within the router's 0.50% rebalance NAV-loss guard.",
+                      text: "Position must unwind cleanly into the vault asset within the router's 1.00% rebalance NAV-loss guard.",
                     },
                   ].map((g) => (
                     <div
@@ -1593,7 +1593,7 @@ const riskGraph = await paid.json();`;
                         body: "Can reduce venue caps immediately in 0 seconds, while cap hikes or reactivating Impaired adapters must wait the 24h timelock.",
                       },
                       {
-                        title: "Allocator (0.50% Slippage Guard)",
+                        title: "Allocator (1.00% Slippage Guard)",
                         body: "Rebalances strictly between whitelisted active adapters. Every rebalance enforces total_assets_after >= 99.50% of total_assets_before.",
                       },
                       {

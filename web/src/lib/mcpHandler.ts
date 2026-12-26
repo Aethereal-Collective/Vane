@@ -14,9 +14,54 @@ import {
   fetchLiveOnChainExposure,
   fetchLiveSafetyAlerts,
   fetchLiveVaultHistory,
+  handleRiskGraphRequest,
   resolveVaultParam,
 } from "./apiHandlers.js";
 import { buildLiveRiskProfile } from "./riskGraph.js";
+
+function crc16Xmodem(buf: Uint8Array): number {
+  let crc = 0;
+  for (const byte of buf) {
+    crc ^= byte << 8;
+    for (let i = 0; i < 8; i++) {
+      crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc;
+}
+
+function base32Encode(buf: Uint8Array): string {
+  const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const b of buf) {
+    value = (value << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      out += alpha[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += alpha[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function encodeMuxedContractAddress(contractId: string, muxedId: number | bigint): string {
+  const rawContract = StrKey.decodeContract(contractId);
+  const idBytes = new Uint8Array(8);
+  new DataView(idBytes.buffer).setBigUint64(0, BigInt(muxedId), false);
+  const payload = new Uint8Array(1 + rawContract.length + 8);
+  payload[0] = 22 << 3;
+  payload.set(rawContract, 1);
+  payload.set(idBytes, 1 + rawContract.length);
+  const crc = crc16Xmodem(payload);
+  const full = new Uint8Array(payload.length + 2);
+  full.set(payload, 0);
+  full[payload.length] = crc & 0xff;
+  full[payload.length + 1] = (crc >> 8) & 0xff;
+  return base32Encode(full);
+}
 
 const DEFAULT_ROUTER_ID = "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT";
 const VANE_ZAPPER_ID = "CBNNCQSF47VCBXU672TW6TZOBQQWM5I55JU33IY7NDMOZSAJDPXQBO2U";
@@ -742,24 +787,24 @@ export async function handleMcpRpcRequest(
       if (out.status !== 200) throw new Error(JSON.stringify(out.body));
       payload = out.body;
     } else if (toolName === "get_risk_graph") {
-      const out = await fetchLiveOnChainExposure(env, vaultParam);
-      if (out.status !== 200) throw new Error(JSON.stringify(out.body));
-      const exposures = out.body.exposures ?? [];
-      payload = {
-        vaultId: resolvedVault.id,
-        shareSymbol: resolvedVault.shareSymbol,
-        routerId: resolvedVault.routerId,
-        profiles: exposures.map((e) =>
-          buildLiveRiskProfile({
-            protocolTag: e.tag,
-            name: e.protocol,
-            riskTier: e.tier === "TIER A" ? 1 : e.tier === "TIER B" ? 2 : 3,
-            utilizationBps: e.utilizationBps,
-            backstopBps: e.backstopBps,
-            status: e.status,
-          })
-        ),
-      };
+      const paymentTxHash = args.paymentTxHash ? String(args.paymentTxHash).trim() : undefined;
+      const x402Res = await handleRiskGraphRequest(paymentTxHash, env, {}, vaultParam);
+      if (x402Res.status !== 200) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(x402Res.body, null, 2),
+              },
+            ],
+          },
+        };
+      }
+      payload = x402Res.body;
     } else if (toolName === "get_vault_history") {
       const range = String(args.range || "30D").toUpperCase();
       const days = range === "7D" ? 7 : range === "90D" ? 90 : range === "ALL" ? 365 : 30;
@@ -994,14 +1039,7 @@ export async function handleMcpRpcRequest(
       const opArgs = hasMuxed
         ? [
             userSc,
-            xdr.ScVal.scvAddress(
-              xdr.ScAddress.scAddressTypeMuxedAccount(
-                new xdr.MuxedAccountMed25519({
-                  id: xdr.Uint64.fromString(String(Math.trunc(Number(args.muxedId)))),
-                  ed25519: StrKey.decodeContract(activeRouterId),
-                })
-              )
-            ),
+            new Address(encodeMuxedContractAddress(activeRouterId, Math.trunc(Number(args.muxedId)))).toScVal(),
             nativeToScVal(stroops, { type: "i128" }),
             nativeToScVal(minSharesStroops, { type: "i128" }),
           ]
@@ -1054,12 +1092,14 @@ export async function handleMcpRpcRequest(
       const account = await server.getAccount(userAddress);
       const contract = new Contract(activeRouterId);
       const methodName = minAssetsStroops > 0n ? "withdraw_min" : "withdraw";
+      const partnerId = args.partnerId != null && Number.isFinite(Number(args.partnerId)) ? Math.max(0, Math.trunc(Number(args.partnerId))) : 0;
       const opArgs =
         minAssetsStroops > 0n
           ? [
               new Address(userAddress).toScVal(),
               nativeToScVal(shareStroops, { type: "i128" }),
               nativeToScVal(minAssetsStroops, { type: "i128" }),
+              nativeToScVal(partnerId, { type: "u32" }),
             ]
           : [new Address(userAddress).toScVal(), nativeToScVal(shareStroops, { type: "i128" })];
 

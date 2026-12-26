@@ -5,10 +5,10 @@
 Vane's security architecture combines defense-in-depth vault accounting guards with Stellar Protocol 30 ("Bell") cryptographic primitives.
 
 ### 1. Four-Role Separation & 2-Step Ownership
-- **Owner:** Proposes/accepts ownership (`propose_owner` / `accept_owner`), assigns or rotates `Curator`, `Guardian`, and `FeeReceiver`, and can `abdicate(selector)` governance entrypoints permanently. Cannot directly move user funds or bypass caps.
-- **Curator:** Whitelists yield adapters, configures absolute/relative/group allocation caps, sets performance fee rates (hard-capped at `20%` = `2,000 bps`), and appoints `Allocator`.
-- **Allocator:** Moves liquidity strictly between whitelisted, active adapters within Curator-defined caps. Cannot withdraw user funds to external addresses.
-- **Guardian:** Holds emergency-only powers (`pause()`, `mark_impaired()`, `emergency_unwind()`, `revoke_pending_*`, `reset_price_anchor()`). Cannot redirect funds to arbitrary recipients.
+- **Owner:** Proposes/accepts ownership (`propose_owner` / `accept_owner`), assigns or rotates `Curator`, `Allocator`, `Guardian`, and `FeeReceiver`, sets performance fee rates (hard-capped at `20%` = `2,000 bps`), and can `abdicate(selector)` governance entrypoints permanently. Cannot directly move user funds or bypass caps.
+- **Curator:** Whitelists yield adapters, configures absolute/relative/group allocation caps, sets `max_rate_bps` and `idle_buffer_bps`.
+- **Allocator:** Moves liquidity strictly between whitelisted, active adapters within Curator-defined caps and fulfills queued async redemptions (`fulfill_redeem`). Cannot withdraw user funds to external addresses.
+- **Guardian:** Holds emergency-only powers (`pause()`, `force_mark_impaired()`, `mark_impaired_and_unwind()`, `emergency_unwind()`, `revoke_pending_*`, `reset_price_anchor()`, `set_guardian_pq_key()`, `clear_guardian_pq_key()`). Cannot redirect funds to arbitrary recipients.
 
 ### 2. Flash-Loan, Governance & Velocity Protections
 - **Intra-Transaction Flash-Loan Cap Anchor (`first_total_assets`):** Anchors `total_assets` on first entry into `run_nonreentrant` so same-transaction flash deposits cannot inflate `relativeCap` or `group_cap` limits.
@@ -32,10 +32,10 @@ Vane's security architecture combines defense-in-depth vault accounting guards w
 
 ### 6. Automated Verification & Mutation Testing
 - Full results are documented in [docs/UAT.md](docs/UAT.md):
-  - `114/114` Rust contract unit, invariant, and adversarial tests (`cargo test`).
+  - `105+` Rust contract unit, invariant, and adversarial tests (`cargo test`).
   - `10/10` automated mutation tests KILLED (`scripts/mutation_test.mjs`).
   - `29/29` live Stellar Testnet RPC UAT checks (`npm run uat:live`).
-  - `32/32` Web Vitest, `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, and `2/2` `@vane/cli` tests.
+  - `36/36` Web Vitest, `35/35` Live UI E2E, `30/30` Live Edge-Case & Security E2E, `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, and `2/2` `@vane/cli` tests.
 
 ## Reporting a Vulnerability
 Please open a private security advisory on the repository or contact the maintainers directly before public disclosure. Never commit secret keys (`S...`) or `.env` files.

@@ -233,6 +233,7 @@ pub enum DataKey {
     Abdicated(Symbol),
     MaxRateBps,
     LastRateAccrualTs,
+    LastAnchorRollTs,
 }
 
 #[contracterror]
@@ -1324,7 +1325,6 @@ impl VaneRouter {
         }
         env.storage().instance().set(&DataKey::ReentrancyLock, &true);
         let res = f();
-        env.storage().instance().remove(&DataKey::FirstTotalAssets);
         env.storage()
             .instance()
             .set(&DataKey::ReentrancyLock, &false);
@@ -1787,17 +1787,14 @@ impl VaneRouter {
             let cfg = list.get(i).unwrap();
             if cfg.status == AdapterStatus::Active || cfg.status == AdapterStatus::WindDown {
                 let client = YieldAdapterClient::new(env, &cfg.adapter);
-                let m = client.metrics();
-                let mut bal = m.real_assets;
-                if bal > 0 {
-                    let gain = client.accrue_yield();
-                    if gain > 0 {
-                        reported_yield = reported_yield
-                            .checked_add(gain)
-                            .ok_or(RouterError::Overflow)?;
-                        bal = bal.checked_add(gain).ok_or(RouterError::Overflow)?;
-                    }
+                let gain = client.accrue_yield();
+                if gain > 0 {
+                    reported_yield = reported_yield
+                        .checked_add(gain)
+                        .ok_or(RouterError::Overflow)?;
                 }
+                let m = client.metrics();
+                let bal = m.real_assets;
                 adapter_total = adapter_total
                     .checked_add(bal)
                     .ok_or(RouterError::Overflow)?;
@@ -1837,7 +1834,7 @@ impl VaneRouter {
             .unwrap_or(0);
         let now_ts = env.ledger().timestamp();
         let mut rate_excess: i128 = 0;
-        let mut effective_realized = realized_total;
+        let mut rate_dur: u64 = 0;
         if max_rate_bps > 0 && last_accounted > 0 && realized_total > 0 {
             let last_ts: u64 = env
                 .storage()
@@ -1853,7 +1850,18 @@ impl VaneRouter {
                 / (BPS_DENOM * SECONDS_PER_YEAR);
             if realized_total > max_allowed_gain {
                 rate_excess = realized_total - max_allowed_gain;
-                effective_realized = max_allowed_gain;
+                let denom = last_accounted
+                    .checked_mul(max_rate_bps as i128)
+                    .ok_or(RouterError::Overflow)?;
+                let needed_secs = if denom > 0 {
+                    (rate_excess
+                        .checked_mul(BPS_DENOM * SECONDS_PER_YEAR)
+                        .ok_or(RouterError::Overflow)?
+                        / denom) as u64
+                } else {
+                    3_600
+                };
+                rate_dur = needed_secs.clamp(3_600, 30 * 86_400);
             }
         }
         env.storage()
@@ -1898,6 +1906,9 @@ impl VaneRouter {
                 if weighted_dur > period {
                     weighted_dur = period;
                 }
+                if rate_dur > weighted_dur {
+                    weighted_dur = rate_dur;
+                }
                 env.storage()
                     .instance()
                     .set(&DataKey::LockedProfit, &next_locked);
@@ -1931,12 +1942,11 @@ impl VaneRouter {
                 .instance()
                 .get(&DataKey::ProfitUnlockEndTs)
                 .unwrap_or(0);
-            let target_end = cur_end.max(now_ts.saturating_add(3_600));
+            let target_end = cur_end.max(now_ts.saturating_add(rate_dur));
             env.storage()
                 .instance()
                 .set(&DataKey::ProfitUnlockEndTs, &target_end);
         }
-        let _ = effective_realized;
 
         let locked_now = Self::current_locked_profit(env);
         let total_assets = if locked_now >= raw_total_assets {
@@ -2019,15 +2029,7 @@ impl VaneRouter {
                             .instance()
                             .set(&DataKey::HighWaterMark, &post_fee_price);
                     }
-                } else {
-                    env.storage()
-                        .instance()
-                        .set(&DataKey::HighWaterMark, &current_price);
                 }
-            } else {
-                env.storage()
-                    .instance()
-                    .set(&DataKey::HighWaterMark, &current_price);
             }
         }
 
@@ -2410,14 +2412,15 @@ impl VaneRouter {
         for i in 0..list.len() {
             let mut cfg = list.get(i).unwrap();
             if cfg.adapter == adapter {
+                let is_increase = max_allocation_bps > cfg.max_allocation_bps
+                    || max_absolute_cap > cfg.max_absolute_cap;
+                if is_increase {
+                    Self::assert_not_abdicated(&env, Symbol::new(&env, "cap_inc"))?;
+                }
                 let leaving_isolated = (cfg.status == AdapterStatus::Impaired
                     || cfg.status == AdapterStatus::Removed)
                     && status != cfg.status;
-                if timelock > 0
-                    && (max_allocation_bps > cfg.max_allocation_bps
-                        || max_absolute_cap > cfg.max_absolute_cap
-                        || leaving_isolated)
-                {
+                if timelock > 0 && (is_increase || leaving_isolated) {
                     return Err(RouterError::TimelockRequired);
                 }
                 status_changed = cfg.status != status;
@@ -2567,6 +2570,8 @@ impl VaneRouter {
 
     /// Permissionless execution of a timelocked fee increase after delay elapses.
     pub fn accept_fee_increase(env: Env) -> Result<(), RouterError> {
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "fee_inc"))?;
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "set_fee"))?;
         let fee_bps: u32 = env
             .storage()
             .instance()
@@ -3329,22 +3334,30 @@ impl VaneRouter {
         Self::apply_force_mark_impaired(&env, roles.guardian, adapter)
     }
 
-    /// Protocol 30 CAP-87: Owner configures a NIST FIPS-204 ML-DSA-65 post-quantum public key for the Guardian kill-switch.
+    /// Protocol 30 CAP-87: Guardian configures a NIST FIPS-204 ML-DSA-65 post-quantum public key for the Guardian kill-switch.
     pub fn set_guardian_pq_key(
         env: Env,
         pq_public_key: BytesN<1952>,
     ) -> Result<(), RouterError> {
         let roles = Self::roles(&env)?;
-        roles.owner.require_auth();
+        roles.guardian.require_auth();
         env.storage()
             .instance()
             .set(&DataKey::GuardianPqKey, &pq_public_key);
         Self::bump_instance(&env);
         GuardianPqKeyUpdated {
-            owner: roles.owner,
+            owner: roles.guardian,
             key_len: 1952,
         }
         .publish(&env);
+        Ok(())
+    }
+
+    pub fn clear_guardian_pq_key(env: Env) -> Result<(), RouterError> {
+        let roles = Self::roles(&env)?;
+        roles.guardian.require_auth();
+        env.storage().instance().remove(&DataKey::GuardianPqKey);
+        Self::bump_instance(&env);
         Ok(())
     }
 
@@ -3791,9 +3804,20 @@ impl VaneRouter {
             return Ok(false);
         }
 
-        env.storage()
+        let now_ts = env.ledger().timestamp();
+        let last_roll_ts: u64 = env
+            .storage()
             .instance()
-            .set(&DataKey::AnchorSharePrice, &current_price);
+            .get(&DataKey::LastAnchorRollTs)
+            .unwrap_or(0);
+        if now_ts >= last_roll_ts.saturating_add(3_600) {
+            env.storage()
+                .instance()
+                .set(&DataKey::AnchorSharePrice, &current_price);
+            env.storage()
+                .instance()
+                .set(&DataKey::LastAnchorRollTs, &now_ts);
+        }
         Self::bump_instance(&env);
         Ok(true)
     }
@@ -4093,6 +4117,7 @@ impl VaneRouter {
     }
 
     pub fn accept_timelock_reduction(env: Env) -> Result<(), RouterError> {
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "tl_red"))?;
         let new_seconds: u64 = env
             .storage()
             .instance()
@@ -4203,6 +4228,7 @@ impl VaneRouter {
     }
 
     pub fn accept_cap_increase(env: Env, adapter: Address) -> Result<(), RouterError> {
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "cap_inc"))?;
         let key = DataKey::PendingCap(adapter.clone());
         let pending: PendingCapChange = env
             .storage()
@@ -4505,6 +4531,7 @@ impl VaneRouter {
         if Self::is_paused(&env) {
             return Err(RouterError::Paused);
         }
+        Self::assert_oracle_healthy(&env)?;
         user.require_auth();
         if shares <= 0 || max_assets_in < 0 {
             return Err(RouterError::InvalidAmount);
@@ -4728,6 +4755,9 @@ impl VaneRouter {
     }
 
     fn burn_shares_core(env: &Env, from: &Address, amount: i128) -> Result<(), RouterError> {
+        if Self::is_paused(env) {
+            return Err(RouterError::Paused);
+        }
         if amount <= 0 {
             return Err(RouterError::InvalidAmount);
         }
@@ -4740,6 +4770,25 @@ impl VaneRouter {
             .instance()
             .get(&DataKey::TotalShares)
             .unwrap_or(0);
+        let total_assets = Self::compute_total_assets(env)?;
+        let next_total_shares = total_shares
+            .checked_sub(amount)
+            .ok_or(RouterError::Overflow)?;
+        if next_total_shares == 0 && total_assets > 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        if next_total_shares > 0 {
+            Self::verify_price_within_anchor(env, total_assets, next_total_shares)?;
+            let new_price = Self::compute_share_price(total_assets, next_total_shares)?;
+            let hwm: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::HighWaterMark)
+                .unwrap_or(SCALE);
+            if new_price > hwm {
+                env.storage().instance().set(&DataKey::HighWaterMark, &new_price);
+            }
+        }
         let pending_shares = Self::get_pending_redeem(env, from);
         let total_user_shares_before = user_shares
             .checked_add(pending_shares)
@@ -4747,9 +4796,6 @@ impl VaneRouter {
         Self::reduce_cost_basis_proportional(env, from, amount, total_user_shares_before)?;
 
         let next_user_shares = user_shares
-            .checked_sub(amount)
-            .ok_or(RouterError::Overflow)?;
-        let next_total_shares = total_shares
             .checked_sub(amount)
             .ok_or(RouterError::Overflow)?;
         Self::set_shares(env, from, next_user_shares);
@@ -5153,18 +5199,22 @@ impl VaneRouter {
                 .ok_or(RouterError::Overflow)?
                 / BPS_DENOM;
 
-            let allowed = cfg.status == AdapterStatus::WindDown
-                || metrics.utilization_bps > cfg.max_util_bps
-                || idle < target_buffer;
+            let is_winddown_or_overutil = cfg.status == AdapterStatus::WindDown
+                || metrics.utilization_bps > cfg.max_util_bps;
+            let allowed = is_winddown_or_overutil || idle < target_buffer;
             if !allowed {
                 return Err(RouterError::DeallocateNotPermitted);
             }
 
-            let pull = if metrics.real_assets < amount {
+            let mut pull = if metrics.real_assets < amount {
                 metrics.real_assets
             } else {
                 amount
             };
+            if !is_winddown_or_overutil {
+                let deficit = target_buffer.saturating_sub(idle);
+                pull = pull.min(deficit);
+            }
             if pull <= 0 {
                 return Err(RouterError::InsufficientLiquidity);
             }
@@ -5215,6 +5265,7 @@ impl VaneRouter {
     pub fn accept_upgrade(env: Env) -> Result<(), RouterError> {
         let roles = Self::roles(&env)?;
         roles.owner.require_auth();
+        Self::assert_not_abdicated(&env, Symbol::new(&env, "upgrade"))?;
         let pending: PendingUpgrade = env
             .storage()
             .instance()

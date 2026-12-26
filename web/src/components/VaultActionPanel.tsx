@@ -1001,14 +1001,20 @@ export function VaultActionPanel({
                         <span className="text-[10px] text-[var(--muted)]">({s.exitProfile})</span>
                       </span>
                       <span className={s.drawnUsd > 0 ? "text-[var(--accent)] font-medium" : "text-[var(--muted)]"}>
-                        {s.drawnUsd > 0 ? `-$${s.drawnUsd.toFixed(2)}` : `$${s.availableUsd.toFixed(0)} avail`}
+                        {s.drawnUsd > 0
+                          ? `-${activeVault.unitPrefix}${s.drawnUsd.toFixed(2)}${activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}`
+                          : `${activeVault.unitPrefix}${s.availableUsd.toFixed(0)}${activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`} avail`}
                       </span>
                     </div>
                   ))}
                   {withdrawQueueSteps.asyncRemainderUsd > 0 && (
                     <div className="flex items-center justify-between border-t border-[var(--border)] pt-1 font-mono text-[11px] text-[var(--warning)] tabular-nums">
                       <span>Async Queue Remainder</span>
-                      <span>${withdrawQueueSteps.asyncRemainderUsd.toFixed(2)}</span>
+                      <span>
+                        {activeVault.unitPrefix}
+                        {withdrawQueueSteps.asyncRemainderUsd.toFixed(2)}
+                        {activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -1032,7 +1038,8 @@ export function VaultActionPanel({
                   <NumberTicker
                     value={amountNum * sharePriceRatio}
                     decimals={2}
-                    prefix="$"
+                    prefix={activeVault.unitPrefix}
+                    suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
                     startOnView={false}
                   />
                 </span>
@@ -1060,7 +1067,9 @@ export function VaultActionPanel({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--muted)]">Exchange Rate</span>
                       <span className="font-mono text-[var(--fg)] tabular-nums">
-                        1 {activeVault.shareSymbol} = ${sharePriceRatio.toFixed(4)}
+                        1 {activeVault.shareSymbol} = {activeVault.unitPrefix}
+                        {sharePriceRatio.toFixed(4)}
+                        {activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -1101,7 +1110,7 @@ export function VaultActionPanel({
                           ? `${minSharesOut.toFixed(4)} ${activeVault.shareSymbol}`
                           : tab === "withdraw" && withdrawUnit === "assets"
                             ? `${(estSharesBurned * (1 + slippageBps / 10_000)).toFixed(4)} ${activeVault.shareSymbol}`
-                            : `$${minAssetsOut.toFixed(2)} ${activeVault.assetSymbol}`}
+                            : `${activeVault.unitPrefix}${minAssetsOut.toFixed(2)} ${activeVault.assetSymbol}`}
                       </span>
                     </div>
                     {partnerId > 0 && (

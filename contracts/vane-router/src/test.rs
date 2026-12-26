@@ -575,6 +575,7 @@ fn test_e2e_10_adapter_full_orbit_lifecycle() {
 
     env.ledger().with_mut(|li| {
         li.timestamp += 90 * 86_400;
+        li.sequence_number += 1;
     });
 
     let realized = router.harvest_and_accrue();
@@ -2729,15 +2730,21 @@ fn test_sep41_burn_and_burn_from() {
     let shares = h.router.deposit(&user, &200_0000000);
     assert_eq!(h.router.balance(&user), shares);
 
-    // Direct burn
-    h.router.burn(&user, &50_0000000);
-    assert_eq!(h.router.balance(&user), shares - 50_0000000);
+    // Direct burn within 5% price anchor limit (2.5% of supply)
+    h.router.burn(&user, &5_0000000);
+    assert_eq!(h.router.balance(&user), shares - 5_0000000);
 
-    // Approved burn_from
+    // Large burn (>5% price spike) is blocked by PriceDeviationExceeded anti-DoS guard
+    assert_eq!(
+        h.router.try_burn(&user, &50_0000000),
+        Err(Ok(RouterError::PriceDeviationExceeded))
+    );
+
+    // Approved burn_from within anchor limit
     let exp_ledger = h.env.ledger().sequence() + 100;
-    h.router.approve(&user, &spender, &30_0000000, &exp_ledger);
-    h.router.burn_from(&spender, &user, &30_0000000);
-    assert_eq!(h.router.balance(&user), shares - 80_0000000);
+    h.router.approve(&user, &spender, &3_0000000, &exp_ledger);
+    h.router.burn_from(&spender, &user, &3_0000000);
+    assert_eq!(h.router.balance(&user), shares - 8_0000000);
     assert_eq!(h.router.allowance(&user, &spender), 0);
 }
 
@@ -3372,13 +3379,19 @@ fn test_uat_special_max_rate_plus_profit_unlock_and_abdicate_matrix() {
     h.router.set_profit_unlock_period(&21_600u64);
     h.router.set_max_rate_bps(&1_500u32);
 
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &200_0000000);
+    h.blend.fund_yield(&funder, &200_0000000);
     let t0 = h.env.ledger().timestamp();
-    h.env.ledger().with_mut(|li| li.timestamp = t0 + 30);
-    h.token_admin.mint(&h.router_id, &200_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp = t0 + 30;
+        li.sequence_number += 1;
+    });
     let before = h.router.get_vault_state();
-    h.router.harvest_and_accrue();
+    let realized = h.router.harvest_and_accrue();
+    assert!(realized > 0);
     let after = h.router.get_vault_state();
-    assert!(after.total_assets <= before.total_assets + 100);
+    assert!(after.total_assets <= before.total_assets + 100_0000);
 
     // Abdicate every sensitive governance selector and verify permanent lock
     let selectors = [
@@ -3514,14 +3527,89 @@ fn test_uat_exploit_multi_user_sandwich_plus_flash_cap_plus_donation_combo() {
     let attacker_shares = h.router.deposit(&attacker, &1_000_0000000);
     assert!(h.spectra.real_assets() <= spectra_cap_before + 1);
 
-    // Stage C: Attacker tries to sandwich a 200-unit yield harvest with ProfitUnlock + maxRate
+    // Stage C: Attacker tries to sandwich a 200-unit real adapter yield harvest with ProfitUnlock + maxRate
     h.router.set_profit_unlock_period(&21_600u64);
     h.router.set_max_rate_bps(&1_000u32);
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &200_0000000);
+    h.blend.fund_yield(&funder, &200_0000000);
     let t0 = h.env.ledger().timestamp();
-    h.env.ledger().with_mut(|li| li.timestamp = t0 + 10);
-    h.token_admin.mint(&h.router_id, &200_0000000);
-    h.router.harvest_and_accrue();
+    h.env.ledger().with_mut(|li| {
+        li.timestamp = t0 + 10;
+        li.sequence_number += 1;
+    });
+    let realized = h.router.harvest_and_accrue();
+    assert!(realized > 0);
 
     let attacker_out = h.router.withdraw(&attacker, &attacker_shares);
     assert!(attacker_out <= 1_000_1000000);
+}
+
+#[test]
+fn test_audit_fixes_regression_suite() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.token_admin.mint(&bob, &1_000_0000000);
+
+    // 1. FirstTotalAssets persists across calls within the same ledger sequence
+    let s_alice = h.router.deposit(&alice, &200_0000000);
+    let anchored = h.router.first_total_assets();
+    assert_eq!(anchored, 200_0000000);
+    h.router.deposit(&bob, &200_0000000);
+    assert_eq!(h.router.first_total_assets(), 200_0000000);
+
+    // 2. Next ledger rolls FirstTotalAssets cleanly
+    h.env.ledger().with_mut(|li| {
+        li.sequence_number += 1;
+        li.timestamp += 60;
+    });
+    h.router.harvest_and_accrue();
+    assert_eq!(h.router.first_total_assets(), 400_0000000);
+
+    // 3. No double-counted yield on harvest (realized matches funded yield, not 2x)
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &20_0000000);
+    h.blend.fund_yield(&funder, &20_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.sequence_number += 1;
+        li.timestamp += 30 * 86_400;
+    });
+    let realized = h.router.harvest_and_accrue();
+    assert!(realized <= 20_0000000);
+
+    // 4. force_deallocate on healthy active adapter: blocked when idle >= target_buffer,
+    //    and when idle < target_buffer caps pull strictly to (target_buffer - idle)
+    assert_eq!(
+        h.router.try_force_deallocate(&alice, &h.blend_id, &i128::MAX),
+        Err(Ok(RouterError::DeallocateNotPermitted))
+    );
+    h.router.withdraw(&bob, &(h.router.balance(&bob) / 2));
+    let st_before_dealloc = h.router.get_vault_state();
+    let target_buf = (st_before_dealloc.total_assets * 1_000) / 10_000;
+    if st_before_dealloc.idle_assets < target_buf {
+        let pulled = h.router.force_deallocate(&alice, &h.blend_id, &i128::MAX);
+        assert!(pulled <= target_buf - st_before_dealloc.idle_assets);
+    }
+
+    // 5. burn() cannot drain or spike share price past 5% anchor
+    let total_user = h.router.balance(&alice) + h.router.balance(&bob);
+    assert!(total_user > 0);
+    h.router.withdraw(&bob, &h.router.balance(&bob));
+    assert!(h.router.try_burn(&alice, &s_alice).is_err());
+
+    // 6. check_price_anchor roll cooldown (1h) prevents gradual 4.9% step drain
+    h.router.set_max_price_deviation_bps(&500u32);
+    assert!(h.router.check_price_anchor());
+    // Immediately calling check_price_anchor again does not roll anchor within 3600s
+    assert!(h.router.check_price_anchor());
+
+    // 7. abdicate("upgrade") blocks already-pending accept_upgrade
+    h.router.submit_upgrade(&soroban_sdk::BytesN::from_array(&h.env, &[9u8; 32]));
+    h.router.abdicate(&Symbol::new(&h.env, "upgrade"));
+    assert_eq!(
+        h.router.try_accept_upgrade(),
+        Err(Ok(RouterError::SelectorAbdicated))
+    );
 }

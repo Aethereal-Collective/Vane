@@ -133,7 +133,7 @@ export function computeDynamicCapBps(
 export function getTierWeight(riskTier: number): number {
   if (riskTier === 1) return 1.0;
   if (riskTier === 2) return 0.85;
-  return 0.65;
+  return 0.70;
 }
 
 export function shortVenueName(name: string): string {

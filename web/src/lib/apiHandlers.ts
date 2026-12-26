@@ -291,8 +291,11 @@ export interface LiveExposurePayload {
   latestLedger: number;
   protocolVersion: number;
   paused: boolean;
+  totalAssets?: number;
+  idleAssets?: number;
   totalAssetsUsd: number;
   idleAssetsUsd: number;
+  usdPerUnit?: number;
   idleBufferPct: number;
   sharePrice: number;
   highWaterMark: number;
@@ -311,8 +314,10 @@ export interface LiveExposurePayload {
     backstopBps: number;
     allocationPct: number;
     capPct: number;
+    realAssets?: number;
     realAssetsUsd: number;
     poolTvlUsd: number | null;
+    mainnetReferenceTvlUsd?: number | null;
     adapterId: string;
   }>;
 }
@@ -340,8 +345,29 @@ export async function fetchLiveOnChainExposure(
 
     const totalAssetsRaw = Number(rawState.total_assets || 0);
     const idleAssetsRaw = Number(rawState.idle_assets || 0);
-    const totalAssetsUsd = Number((totalAssetsRaw / STROOPS).toFixed(4));
-    const idleAssetsUsd = Number((idleAssetsRaw / STROOPS).toFixed(4));
+    const totalAssets = Number((totalAssetsRaw / STROOPS).toFixed(4));
+    const idleAssets = Number((idleAssetsRaw / STROOPS).toFixed(4));
+
+    let usdPerUnit = 1;
+    if (resolvedVault.id === "xlm" || resolvedVault.id === "eur") {
+      try {
+        const sym = resolvedVault.id === "xlm" ? "XLM" : "EURC";
+        const assetVal = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Other"), xdr.ScVal.scvSymbol(sym)]);
+        const [dec, spot] = await Promise.all([
+          simulateSorobanRead<number>(rpcUrl, REFLECTOR_ORACLE_ID, "decimals").catch(() => 14),
+          simulateSorobanRead<{ price?: bigint | number } | null>(rpcUrl, REFLECTOR_ORACLE_ID, "lastprice", [assetVal]).catch(() => null),
+        ]);
+        if (spot?.price != null) {
+          const p = Number(spot.price) / Math.pow(10, Number(dec || 14));
+          if (Number.isFinite(p) && p > 0) usdPerUnit = p;
+        }
+      } catch {
+        usdPerUnit = resolvedVault.id === "eur" ? 1.08 : 0.11;
+      }
+    }
+
+    const totalAssetsUsd = Number((totalAssets * usdPerUnit).toFixed(2));
+    const idleAssetsUsd = Number((idleAssets * usdPerUnit).toFixed(2));
     const sharePrice = Number(rawState.share_price || STROOPS) / STROOPS;
     const highWaterMark = Number(rawState.high_water_mark || STROOPS) / STROOPS;
 
@@ -355,7 +381,8 @@ export async function fetchLiveOnChainExposure(
         );
         const tag = String(m.protocol_tag || "stellar").toLowerCase();
         const realAssetsRaw = Number(m.real_assets || 0);
-        const realAssetsUsd = Number((realAssetsRaw / STROOPS).toFixed(4));
+        const realAssets = Number((realAssetsRaw / STROOPS).toFixed(4));
+        const realAssetsUsd = Number((realAssets * usdPerUnit).toFixed(2));
         const allocationPct =
           totalAssetsRaw > 0
             ? Number(((realAssetsRaw / totalAssetsRaw) * 100).toFixed(2))
@@ -364,7 +391,8 @@ export async function fetchLiveOnChainExposure(
         const utilizationBps = Number(m.utilization_bps || 0);
         const backstopBps = Number(m.backstop_bps || 0);
         const status = parseStatus(cfg.status);
-        const poolTvlUsd = tvlMap[tag] ?? null;
+        const mainnetReferenceTvlUsd = tvlMap[tag] ?? null;
+        const poolTvlUsd = tag === "soroswap" ? null : mainnetReferenceTvlUsd;
         const liveProfile = buildLiveRiskProfile({
           protocolTag: tag,
           name: String(m.name || adapterId.slice(0, 10)),
@@ -398,8 +426,10 @@ export async function fetchLiveOnChainExposure(
           backstopBps,
           allocationPct,
           capPct: Number(cfg.max_allocation_bps || 0) / 100,
+          realAssets,
           realAssetsUsd,
           poolTvlUsd,
+          mainnetReferenceTvlUsd,
           adapterId,
         };
       })
@@ -425,8 +455,11 @@ export async function fetchLiveOnChainExposure(
         latestLedger: latest.sequence,
         protocolVersion: Number(latest.protocolVersion),
         paused: Boolean(rawState.paused),
+        totalAssets,
+        idleAssets,
         totalAssetsUsd,
         idleAssetsUsd,
+        usdPerUnit,
         idleBufferPct:
           totalAssetsRaw > 0
             ? Number(((idleAssetsRaw / totalAssetsRaw) * 100).toFixed(2))
@@ -459,7 +492,8 @@ export interface RiskGraphDeps {
   spentSet?: Set<string>;
   replayStore?: ReplayStore;
   loadExposureFn?: (
-    env: Record<string, string | undefined>
+    env: Record<string, string | undefined>,
+    vaultParam?: string
   ) => Promise<
     | { status: 200; body: LiveExposurePayload }
     | { status: 503; body: { error: string; detail: string; routerId: string } }
@@ -513,9 +547,10 @@ interface HorizonOp {
 export async function handleRiskGraphRequest(
   paymentHeader: string | null | undefined,
   env: Record<string, string | undefined> = {},
-  deps: RiskGraphDeps = {}
+  deps: RiskGraphDeps = {},
+  vaultParam?: string
 ) {
-  const routerId = env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
+  const routerId = vaultParam ? resolveVaultParam(vaultParam, env).routerId : (env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID);
   const payTo = env.X402_PAY_TO || DEFAULT_X402_PAY_TO;
   const usdcIssuer = env.X402_USDC_ISSUER || DEFAULT_TESTNET_USDC_ISSUER;
   const horizonUrl = (env.STELLAR_HORIZON_URL || DEFAULT_HORIZON_URL).replace(/\/+$/, "");
@@ -601,6 +636,20 @@ export async function handleRiskGraphRequest(
         },
       };
     }
+    if (txData.created_at) {
+      const txAgeMs = Date.now() - Date.parse(txData.created_at);
+      if (Number.isFinite(txAgeMs) && txAgeMs > 86_400_000) {
+        return {
+          status: 402,
+          headers: { "X-Payment-Required": JSON.stringify(challenge) },
+          body: {
+            ...challenge,
+            txHash,
+            error: "Payment transaction is older than 24 hours.",
+          },
+        };
+      }
+    }
 
     const opsRes = await fetchFn(`${horizonUrl}/transactions/${txHash}/operations?limit=20`);
     if (!opsRes.ok) {
@@ -625,11 +674,9 @@ export async function handleRiskGraphRequest(
         op.type === "path_payment_strict_send";
       if (!isPay || op.to !== payTo) return false;
       const amt = Number(op.amount ?? 0);
-      if (!Number.isFinite(amt) || amt < 0.001) return false;
-      return (
-        op.asset_type === "native" ||
-        (op.asset_code === "USDC" && op.asset_issuer === usdcIssuer)
-      );
+      if (!Number.isFinite(amt)) return false;
+      if (op.asset_type === "native") return amt >= 0.01;
+      return op.asset_code === "USDC" && op.asset_issuer === usdcIssuer && amt >= 0.001;
     });
 
     if (!matchingOp) {
@@ -639,13 +686,13 @@ export async function handleRiskGraphRequest(
         body: {
           ...challenge,
           txHash,
-          error: `Transaction does not contain a qualifying >= 0.001 USDC/XLM payment operation to ${payTo}.`,
+          error: `Transaction does not contain a qualifying >= 0.001 USDC or >= 0.01 XLM payment operation to ${payTo}.`,
         },
       };
     }
 
     await replayStore.add(txHash);
-    const exposureRes = await loadExposureFn(env);
+    const exposureRes = await loadExposureFn(env, vaultParam);
     const profiles: Record<string, ProtocolRiskProfile> = {};
     if (exposureRes.status === 200) {
       for (const exp of exposureRes.body.exposures) {
@@ -737,7 +784,7 @@ export async function fetchLiveVaultHistory(
       Number(healthRes?.result?.oldestLedger ?? Math.max(1, latest.sequence - 10_000)) + 25
     );
 
-    const events: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string }> = [];
+    const events: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string; topic?: unknown[]; value?: unknown }> = [];
     const seenEventIds = new Set<string>();
     for (const back of [10_000, 20_000, 30_000]) {
       const startLedger = Math.max(oldestAllowed, latest.sequence - back);
@@ -759,7 +806,7 @@ export async function fetchLiveVaultHistory(
         if (!evRes.ok) continue;
         const evJson = (await evRes.json()) as {
           error?: unknown;
-          result?: { events?: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string }> };
+          result?: { events?: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string; topic?: unknown[]; value?: unknown }> };
         };
         if (!evJson.error && Array.isArray(evJson.result?.events)) {
           for (const item of evJson.result.events) {
@@ -769,40 +816,10 @@ export async function fetchLiveVaultHistory(
               events.push(item);
             }
           }
-          if (events.length >= 25 || startLedger <= oldestAllowed) break;
+          if (events.length >= 40 || startLedger <= oldestAllowed) break;
         }
       } catch {
         // continue to next window
-      }
-    }
-
-    if (days === 0 || days > 7) {
-      try {
-        const hRes = await fetch(
-          `${horizonUrl}/accounts/${DEFAULT_X402_PAY_TO}/operations?limit=60&order=desc`
-        );
-        if (hRes.ok) {
-          const hJson = (await hRes.json()) as {
-            _embedded?: {
-              records?: Array<{ id?: string; created_at?: string; type?: string }>;
-            };
-          };
-          for (const rec of hJson._embedded?.records ?? []) {
-            if (rec.type === "invoke_host_function" && rec.created_at) {
-              const id = `horizon-${rec.id ?? rec.created_at}`;
-              if (!seenEventIds.has(id)) {
-                seenEventIds.add(id);
-                events.push({
-                  id,
-                  ledger: Math.max(1, latest.sequence - 25_000),
-                  ledgerClosedAt: rec.created_at,
-                });
-              }
-            }
-          }
-        }
-      } catch {
-        // Horizon optional fallback
       }
     }
 
@@ -822,6 +839,25 @@ export async function fetchLiveVaultHistory(
         return Number(a.ledger ?? 0) - Number(b.ledger ?? 0);
       });
 
+    const decodeEventPrice = (ev: { topic?: unknown[]; value?: unknown }): { price: number | null; label: string } => {
+      try {
+        const topic0 = ev.topic?.[0];
+        const tName = typeof topic0 === "string" ? String(scValToNative(xdr.ScVal.fromXDR(topic0, "base64"))) : "";
+        if (typeof ev.value === "string") {
+          const val = scValToNative(xdr.ScVal.fromXDR(ev.value, "base64"));
+          if (val && typeof val === "object" && "new_share_price" in val) {
+            const p = Number((val as { new_share_price?: number | bigint }).new_share_price) / STROOPS;
+            if (Number.isFinite(p) && p > 0) {
+              return { price: Number(p.toFixed(6)), label: tName || "Harvested" };
+            }
+          }
+        }
+      } catch {
+        // ignore decode error
+      }
+      return { price: null, label: "Event" };
+    };
+
     if (orderedEvents.length > 0) {
       const first = orderedEvents[0];
       const firstLedger = Number(first.ledger ?? Math.max(1, latest.sequence - 100));
@@ -838,26 +874,23 @@ export async function fetchLiveVaultHistory(
         label: "Genesis Par",
       });
 
-      const step = Math.max(1, Math.floor(orderedEvents.length / 10));
-      for (let i = step; i < orderedEvents.length; i += step) {
-        const ev = orderedEvents[i];
+      for (const ev of orderedEvents) {
+        const { price, label } = decodeEventPrice(ev);
+        if (price === null) continue;
         const l = Number(ev.ledger ?? 0);
         const ts = ev.ledgerClosedAt
           ? Math.floor(new Date(ev.ledgerClosedAt).getTime() / 1000)
           : firstTs;
-        const keyLedger = l || firstLedger + i;
+        const keyLedger = l || firstLedger;
         if (seenLedgers.has(keyLedger)) continue;
         seenLedgers.add(keyLedger);
-        const progress = orderedEvents.length > 1 ? i / (orderedEvents.length - 1) : 1;
-        const interpPrice = Number((1 + (sharePrice - 1) * progress).toFixed(6));
-        const interpHwm = Number((1 + (highWaterMark - 1) * progress).toFixed(6));
         points.push({
           ts,
           ledger: keyLedger,
           day: `${new Date(ts * 1000).toISOString().slice(5, 10)} ${new Date(ts * 1000).toISOString().slice(11, 16)}`,
-          sharePrice: interpPrice,
-          highWaterMark: interpHwm,
-          label: "On-Chain Event",
+          sharePrice: price,
+          highWaterMark: Math.max(1, price),
+          label: `On-Chain ${label}`,
         });
       }
     } else {
@@ -1083,7 +1116,9 @@ export function buildSafetyAlertsReport(input: {
     mainnetReadiness: {
       roleMultisigSeparated: allRolesSeparated,
       externalAuditCompleted: false,
-      keeperHeartbeatActive: input.latestLedger > 0,
+      keeperHeartbeatActive:
+        input.lastRebalanceTs > 0 &&
+        Math.floor(Date.now() / 1000) - input.lastRebalanceTs <= 86_400,
     },
     alerts,
   };

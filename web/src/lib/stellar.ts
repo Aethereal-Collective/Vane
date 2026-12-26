@@ -1298,22 +1298,26 @@ export interface VaultActivityEvent {
   amountUsd?: number;
 }
 
-function fmtUsdStroops(raw: unknown): string {
+function fmtVaultStroops(raw: unknown, prefix: string, sym: string): string {
   const n = Number(raw ?? 0);
-  if (!Number.isFinite(n)) return "$0.00";
-  return `$${(n / 10_000_000).toLocaleString("en-US", {
+  const val = Number.isFinite(n) ? n / 10_000_000 : 0;
+  const formatted = val.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })}`;
+  });
+  return prefix ? `${prefix}${formatted} ${sym}` : `${formatted} ${sym}`;
 }
 
-const ACTIVITY_STORAGE_KEY = "vane-activity-history-v1";
+function activityStorageKey(vaultId: VaultId): string {
+  return `vane-activity-history-v2-${vaultId}`;
+}
+
 const HISTORY_STORAGE_KEY = "vane-history-cache-v1";
 
-function loadStoredActivity(): VaultActivityEvent[] {
+function loadStoredActivity(vaultId: VaultId): VaultActivityEvent[] {
   try {
     if (typeof localStorage === "undefined") return [];
-    const raw = localStorage.getItem(ACTIVITY_STORAGE_KEY);
+    const raw = localStorage.getItem(activityStorageKey(vaultId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as VaultActivityEvent[]) : [];
@@ -1322,10 +1326,10 @@ function loadStoredActivity(): VaultActivityEvent[] {
   }
 }
 
-function saveStoredActivity(events: VaultActivityEvent[]) {
+function saveStoredActivity(vaultId: VaultId, events: VaultActivityEvent[]) {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(ACTIVITY_STORAGE_KEY, JSON.stringify(events.slice(0, 250)));
+    localStorage.setItem(activityStorageKey(vaultId), JSON.stringify(events.slice(0, 250)));
   } catch {
     // ignore storage quota errors
   }
@@ -1441,35 +1445,50 @@ export async function fetchVaultActivity(
       const lower = topicName.toLowerCase();
       let label = topicName;
       let summary = "Contract state updated";
+      const pfx = activeVault.unitPrefix;
+      const sym = activeVault.assetSymbol;
 
       if (lower === "deposited") {
         label = "Deposited";
-        summary = `${fmtUsdStroops(valObj.assets)} USDC deposited (${valObj.routed_adapter_count ?? 0} venues)`;
+        const vc = Number(valObj.routed_adapter_count ?? 0);
+        summary = `${fmtVaultStroops(valObj.assets, pfx, sym)} deposited (${vc} ${vc === 1 ? "venue" : "venues"})`;
       } else if (lower === "partner_deposit") {
         label = "Partner Deposit";
         let partnerStr = "";
         try {
-          if (topicArr[2]) partnerStr = ` via Partner #${String(scValToNative(topicArr[2] as xdr.ScVal))}`;
+          if (topicArr[2]) {
+            const rawPid =
+              typeof topicArr[2] === "string"
+                ? scValToNative(xdr.ScVal.fromXDR(topicArr[2], "base64"))
+                : scValToNative(topicArr[2] as xdr.ScVal);
+            const pidNum = Number(rawPid);
+            if (Number.isFinite(pidNum) && pidNum > 0) {
+              partnerStr = ` via Partner #${pidNum}`;
+            }
+          }
         } catch {
           partnerStr = "";
         }
-        summary = `${fmtUsdStroops(valObj.assets)} USDC deposited${partnerStr}`;
+        summary = `${fmtVaultStroops(valObj.assets, pfx, sym)} deposited${partnerStr}`;
       } else if (lower === "withdrawn" || lower === "partner_withdraw") {
         label = lower === "partner_withdraw" ? "Partner Withdraw" : "Withdrawn";
-        summary = `${fmtUsdStroops(valObj.assets)} USDC redeemed`;
+        summary = `${fmtVaultStroops(valObj.assets, pfx, sym)} redeemed`;
+      } else if (lower === "transferred" || lower === "transfer") {
+        label = "Shares Transferred";
+        summary = `${fmtVaultStroops(valObj.amount ?? valObj.shares, "", activeVault.shareSymbol)} transferred`;
       } else if (lower === "rebalanced") {
         label = "Rebalanced";
-        summary = `${fmtUsdStroops(valObj.amount)} USDC rebalanced across adapters`;
+        summary = `${fmtVaultStroops(valObj.amount, pfx, sym)} rebalanced across adapters`;
       } else if (lower === "harvested") {
         label = "Harvested";
-        summary = `${fmtUsdStroops(valObj.realized_yield)} yield accrued`;
+        summary = `${fmtVaultStroops(valObj.realized_yield, pfx, sym)} yield accrued`;
       } else if (lower === "adapter_configured") {
         label = "Adapter Configured";
         const bps = Number(valObj.max_allocation_bps ?? 0) / 100;
         summary = `Venue cap set to ${bps.toFixed(1)}%`;
       } else if (lower === "adapter_impaired") {
         label = "Adapter Impaired";
-        summary = `Emergency unwind recovered ${fmtUsdStroops(valObj.recovered_assets)}`;
+        summary = `Emergency unwind recovered ${fmtVaultStroops(valObj.recovered_assets, pfx, sym)}`;
       } else if (lower === "paused_toggled") {
         label = "Pause Toggled";
         summary = valObj.paused ? "Vault paused by Guardian" : "Vault unpaused";
@@ -1494,17 +1513,17 @@ export async function fetchVaultActivity(
     });
 
     const mergedMap = new Map<string, VaultActivityEvent>();
-    for (const oldEv of loadStoredActivity()) {
+    for (const oldEv of loadStoredActivity(activeVault.id)) {
       mergedMap.set(oldEv.id, oldEv);
     }
     for (const freshEv of parsed) {
       mergedMap.set(freshEv.id, freshEv);
     }
     const merged = Array.from(mergedMap.values()).sort((a, b) => b.ledger - a.ledger);
-    saveStoredActivity(merged);
+    saveStoredActivity(activeVault.id, merged);
     return merged;
   } catch {
-    return loadStoredActivity();
+    return loadStoredActivity(activeVault.id);
   }
 }
 
@@ -1517,21 +1536,22 @@ export interface VaultRoles {
   protocolTreasury: string;
 }
 
-let cachedVaultRoles: VaultRoles | null = null;
+const cachedVaultRolesByRouter: Record<string, VaultRoles> = {};
 
 function rolesCacheKey(): string {
   return `vane_roles_v1_${getActiveVault().routerId || "default"}`;
 }
 
 export function readCachedVaultRoles(): VaultRoles | null {
-  if (cachedVaultRoles) return cachedVaultRoles;
+  const rid = getActiveVault().routerId || "default";
+  if (cachedVaultRolesByRouter[rid]) return cachedVaultRolesByRouter[rid];
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(rolesCacheKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw) as VaultRoles;
     if (parsed?.owner && parsed?.guardian) {
-      cachedVaultRoles = parsed;
+      cachedVaultRolesByRouter[rid] = parsed;
       return parsed;
     }
   } catch {
@@ -1541,7 +1561,8 @@ export function readCachedVaultRoles(): VaultRoles | null {
 }
 
 function writeCachedVaultRoles(roles: VaultRoles): void {
-  cachedVaultRoles = roles;
+  const rid = getActiveVault().routerId || "default";
+  cachedVaultRolesByRouter[rid] = roles;
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(rolesCacheKey(), JSON.stringify(roles));
@@ -1572,7 +1593,7 @@ export async function fetchVaultRoles(): Promise<VaultRoles | null> {
     return resolved;
   } catch {
     try {
-      const res = await fetch("/api/v1/alerts/check");
+      const res = await fetch(`/api/v1/alerts/check?vault=${getActiveVault().id}`);
       if (res.ok) {
         const json = (await res.json()) as {
           roleSeparation?: {
@@ -2028,15 +2049,60 @@ export interface Protocol30Status {
   muxedVolumeUsd: number;
 }
 
+function crc16Xmodem(buf: Uint8Array): number {
+  let crc = 0;
+  for (const byte of buf) {
+    crc ^= byte << 8;
+    for (let i = 0; i < 8; i++) {
+      crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc;
+}
+
+function base32Encode(buf: Uint8Array): string {
+  const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const b of buf) {
+    value = (value << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      out += alpha[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += alpha[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function encodeMuxedContractAddress(contractId: string, muxedId: number): string {
+  const rawContract = StrKey.decodeContract(contractId);
+  const idBytes = new Uint8Array(8);
+  new DataView(idBytes.buffer).setBigUint64(0, BigInt(muxedId), false);
+  const payload = new Uint8Array(1 + rawContract.length + 8);
+  payload[0] = 22 << 3;
+  payload.set(rawContract, 1);
+  payload.set(idBytes, 1 + rawContract.length);
+  const crc = crc16Xmodem(payload);
+  const full = new Uint8Array(payload.length + 2);
+  full.set(payload, 0);
+  full[payload.length] = crc & 0xff;
+  full[payload.length + 1] = (crc >> 8) & 0xff;
+  return base32Encode(full);
+}
+
 export async function fetchProtocol30Status(
   network: NetworkMode
 ): Promise<Protocol30Status | null> {
-  if (network !== "testnet" || !getActiveVault().routerId) return null;
+  const routerId = getActiveVault().routerId;
+  if (network !== "testnet" || !routerId) return null;
   try {
     const [pqKey, pqNonce, muxedVol] = await Promise.all([
-      simulateRead<unknown>(network, getActiveVault().routerId, "guardian_pq_key"),
-      simulateRead<number | bigint>(network, getActiveVault().routerId, "guardian_pq_nonce"),
-      simulateRead<number | bigint>(network, getActiveVault().routerId, "muxed_volume", [
+      simulateRead<unknown>(network, routerId, "guardian_pq_key"),
+      simulateRead<number | bigint>(network, routerId, "guardian_pq_nonce"),
+      simulateRead<number | bigint>(network, routerId, "muxed_volume", [
         nativeToScVal(1042, { type: "u64" }),
       ]),
     ]);
@@ -2044,7 +2110,7 @@ export async function fetchProtocol30Status(
       pqKeyConfigured: pqKey !== null && pqKey !== undefined,
       pqNonce: Number(pqNonce ?? 0),
       muxedId: 1042,
-      muxedAddress: "WCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNCAAAAAAAAAAECKT2U",
+      muxedAddress: encodeMuxedContractAddress(routerId, 1042),
       muxedVolumeUsd: Number(muxedVol ?? 0) / 10_000_000,
     };
   } catch {
@@ -2271,7 +2337,11 @@ export async function runLiveOnChainAttackLab(
         nativeToScVal(BigInt(nowSec), { type: "u64" }),
         nativeToScVal(forgedSig, { type: "bytes" }),
       ]);
-      const passed = !r.ok;
+      const passed =
+        !r.ok &&
+        (r.rawOutcome.includes("#28") ||
+          r.rawOutcome.includes("#29") ||
+          r.rawOutcome.includes("Error(Crypto"));
       return {
         id: "cap87-pq",
         title: "CAP-87 Forged ML-DSA-65 PQ Pause",
@@ -2300,18 +2370,17 @@ export async function runLiveOnChainAttackLab(
       };
     })(),
     (async (): Promise<LiveAttackProbeResult> => {
-      const usdcSoroAdapter = "CD4CIPW7IA2C4CYZNKKX5DABK3VVITP4Q5J3YM4K2CUGO6OGFN667DLK";
-      const r = await simulateRawProbe(network, usdcRouter, "force_deallocate", [
+      const r = await simulateRawProbe(network, xlmRouter, "force_deallocate", [
         new Address(DUMMY_SOURCE).toScVal(),
-        new Address(usdcSoroAdapter).toScVal(),
+        new Address(defindexAdapter).toScVal(),
         nativeToScVal(10_000_000n, { type: "i128" }),
       ]);
       const passed = !r.ok && r.rawOutcome.includes("#32");
       return {
         id: "force-deallocate-grief",
         title: "Permissionless Force-Deallocate on Healthy Pool",
-        target: "vUSDC Router",
-        contractId: usdcRouter,
+        target: "vXLM Router",
+        contractId: xlmRouter,
         expectedGuard: "Revert DeallocateNotPermitted (#32)",
         passed,
         latencyMs: r.latencyMs,
@@ -2336,7 +2405,11 @@ export async function runLiveOnChainAttackLab(
       const r = await simulateRawProbe(network, usdcRouter, "set_max_rate_bps", [
         nativeToScVal(25_000, { type: "u32" }),
       ]);
-      const passed = !r.ok;
+      const passed =
+        !r.ok &&
+        (r.rawOutcome.includes("#5") ||
+          r.rawOutcome.includes("#2") ||
+          r.rawOutcome.includes("Error(Auth"));
       return {
         id: "max-rate-ceiling",
         title: "Max Rate > 200% APR Ceiling",

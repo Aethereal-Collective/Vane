@@ -624,6 +624,8 @@ impl VaneSoroswapAdapter {
         let mut had_full_coverage = available_idle >= amount;
 
         if available_idle < amount {
+            let (_, _, _, r_asset, r_other) = Self::pair_tokens_and_reserves(&env)?;
+            Self::assert_reserves_fair(&env, r_asset, r_other)?;
             let shortfall = amount - available_idle;
             let (my_lp, lp_val) = Self::query_lp_value(&env)?;
             if my_lp <= 0 || lp_val <= 0 {
@@ -921,10 +923,9 @@ impl VaneSoroswapAdapter {
         let lp = pair_client.balance(&env.current_contract_address());
         let ts = pair_client.total_supply();
         let utilization_bps = if ts > 0 && lp > 0 {
-            let share_bps = (lp * 10_000 / ts) as u32;
-            share_bps.clamp(3_800, 8_500)
+            ((lp * 10_000 / ts) as u32).min(10_000)
         } else {
-            stored_util
+            stored_util.min(10_000)
         };
 
         let real_assets = Self::query_live_assets(&env)?;

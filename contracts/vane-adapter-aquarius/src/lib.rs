@@ -590,6 +590,12 @@ impl VaneAquariusAdapter {
     pub fn accrue_yield(env: Env) -> Result<i128, AquariusAdapterError> {
         let router = Self::router(&env)?;
         router.require_auth();
+        let prev_cached: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::CachedPoolAssets)
+            .unwrap_or(0);
+        Self::refresh_cached_pool_assets(&env, prev_cached);
         let current = Self::query_live_assets(&env)?;
         let last: i128 = env
             .storage()
@@ -708,6 +714,12 @@ impl VaneAquariusAdapter {
     }
 
     pub fn real_assets(env: Env) -> Result<i128, AquariusAdapterError> {
+        let prev_cached: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::CachedPoolAssets)
+            .unwrap_or(0);
+        Self::refresh_cached_pool_assets(&env, prev_cached);
         Self::query_live_assets(&env)
     }
 
@@ -755,6 +767,12 @@ impl VaneAquariusAdapter {
         } else {
             stored_util
         };
+        let prev_cached: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::CachedPoolAssets)
+            .unwrap_or(0);
+        Self::refresh_cached_pool_assets(&env, prev_cached);
         let real_assets = Self::query_live_assets(&env)?;
 
         Ok(VenueMetrics {

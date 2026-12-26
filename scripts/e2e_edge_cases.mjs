@@ -806,7 +806,8 @@ async function main() {
       StellarSdk.nativeToScVal(sharesForFulfill, { type: "i128" }),
     ]);
     await page.click('button[aria-label="Refresh vault balances"]');
-    await page.waitForSelector('button:has-text("Fulfill")', { timeout: 20000 });
+    await page.waitForSelector('button:has-text("Cancel Queue")', { timeout: 20000 });
+    const fulfillHiddenForNonAllocator = (await page.locator('button:has-text("Fulfill")').count()) === 0;
     const nonCuratorFulfill = await simulateMustFail(pk1, VAULT_ROUTERS.xlm, "fulfill_redeem", [
       new StellarSdk.Address(pk1).toScVal(),
     ]);
@@ -814,9 +815,9 @@ async function main() {
     const cleanupCancel = await waitTxResult(page, "Queue canceled", "Cancel failed");
     const pendingAfterFulfill = await readPendingRedeem(VAULT_ROUTERS.xlm, pk1);
     record(
-      "Cat 5: Curator-only fulfill_redeem blocks non-curator & Cancel Queue cleans up",
-      nonCuratorFulfill.rejected && cleanupCancel.ok && pendingAfterFulfill === 0n,
-      `nonCuratorRejected=${nonCuratorFulfill.rejected} pending=${pendingAfterFulfill.toString()}`
+      "Cat 5: Allocator-only fulfill_redeem hidden for non-allocator & Cancel Queue cleans up",
+      fulfillHiddenForNonAllocator && nonCuratorFulfill.rejected && cleanupCancel.ok && pendingAfterFulfill === 0n,
+      `fulfillHidden=${fulfillHiddenForNonAllocator} nonAllocatorRejected=${nonCuratorFulfill.rejected} pending=${pendingAfterFulfill.toString()}`
     );
     await waitIdle(page);
 

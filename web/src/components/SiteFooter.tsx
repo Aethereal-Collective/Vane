@@ -1,5 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import { NETWORK_CONFIG, VANE_CONTRACTS, type NetworkMode } from "../lib/config";
+import { getActiveVault } from "../lib/stellar";
 import type { DocChapterId } from "./DocsPortal";
 import type { LegalDocId } from "./LegalPortal";
 import { VaneLogo } from "./VaneLogo";
@@ -19,7 +20,7 @@ export function SiteFooter({
   onOpenLegal,
   onJumpSection,
 }: SiteFooterProps) {
-  const routerId = VANE_CONTRACTS.routerId;
+  const routerId = getActiveVault().routerId || VANE_CONTRACTS.routerId;
   const explorerContractBase = NETWORK_CONFIG[network].explorerContractBase;
 
   return (

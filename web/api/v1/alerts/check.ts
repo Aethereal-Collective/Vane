@@ -28,15 +28,19 @@ export async function GET(req?: Request): Promise<Response> {
 export async function POST(req: Request): Promise<Response> {
   const env =
     typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {};
-  if (env.ALERT_CRON_SECRET) {
-    const auth = req.headers.get("authorization") || req.headers.get("x-cron-secret") || "";
-    const token = auth.replace(/^Bearer\s+/i, "").trim();
-    if (token !== env.ALERT_CRON_SECRET) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
+  if (!env.ALERT_CRON_SECRET) {
+    return new Response(JSON.stringify({ error: "Alert webhook secret not configured" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  const auth = req.headers.get("authorization") || req.headers.get("x-cron-secret") || "";
+  const token = auth.replace(/^Bearer\s+/i, "").trim();
+  if (token !== env.ALERT_CRON_SECRET) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 
   const out = await fetchLiveSafetyAlerts(env);

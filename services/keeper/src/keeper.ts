@@ -66,14 +66,28 @@ async function simulateRead<T>(
     .addOperation(contract.call(method, ...args))
     .setTimeout(30)
     .build();
-  const sim = await server.simulateTransaction(tx);
-  if (SorobanRpc.Api.isSimulationError(sim)) {
-    throw new Error(sim.error);
-  }
-  if (!sim.result) {
+  const rpcUrl = (server as unknown as { serverURL?: { toString(): string } }).serverURL?.toString() || "https://soroban-testnet.stellar.org";
+  const res = await fetch(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: { transaction: tx.toXDR() },
+    }),
+  });
+  const json = (await res.json()) as {
+    error?: { message?: string };
+    result?: { error?: string; results?: Array<{ xdr?: string }> };
+  };
+  if (json.error) throw new Error(json.error.message || `RPC error for ${method}`);
+  if (json.result?.error) throw new Error(json.result.error);
+  const retXdr = json.result?.results?.[0]?.xdr;
+  if (!retXdr) {
     throw new Error(`No simulation result for ${method}`);
   }
-  return scValToNative(sim.result.retval) as T;
+  return scValToNative(xdr.ScVal.fromXDR(retXdr, "base64")) as T;
 }
 
 async function submitSignedCall(

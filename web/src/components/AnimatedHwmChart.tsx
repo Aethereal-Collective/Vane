@@ -23,6 +23,9 @@ interface AnimatedHwmChartProps {
   hwmRatio?: number;
   totalFeesMinted?: number;
   historyPoints?: HwmPoint[] | null;
+  unitPrefix?: string;
+  assetSymbol?: string;
+  shareSymbol?: string;
 }
 
 export function AnimatedHwmChart({
@@ -31,6 +34,9 @@ export function AnimatedHwmChart({
   hwmRatio: propHwmRatio,
   totalFeesMinted: propTotalFeesMinted,
   historyPoints,
+  unitPrefix = "$",
+  assetSymbol = "",
+  shareSymbol = VAULT_META.shareSymbol,
 }: AnimatedHwmChartProps) {
   const sharePriceRatio =
     propSharePriceRatio ?? (vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1);
@@ -38,7 +44,10 @@ export function AnimatedHwmChart({
     propHwmRatio ?? (vault && vault.highWaterMark > 0 ? vault.highWaterMark / 10_000_000 : 1);
   const totalFeesMinted = propTotalFeesMinted ?? vault?.totalFeesMinted ?? 0;
   const spread = sharePriceRatio - hwmRatio;
+  const spreadPct = hwmRatio > 0 ? (spread / hwmRatio) * 100 : 0;
   const aboveHwm = spread > 0.00005;
+  const fmtRate = (v: number, dec = 4) =>
+    unitPrefix ? `${unitPrefix}${v.toFixed(dec)}` : `${v.toFixed(dec)}${assetSymbol ? ` ${assetSymbol}` : ""}`;
   const rawSeries =
     historyPoints && historyPoints.length > 0
       ? historyPoints
@@ -78,13 +87,13 @@ export function AnimatedHwmChart({
           <div className="p-4">
             <div className="text-[11px] text-[var(--muted)]">Share Price</div>
             <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-              ${sharePriceRatio.toFixed(4)}
+              {fmtRate(sharePriceRatio, 4)}
             </div>
           </div>
           <div className="p-4">
             <div className="text-[11px] text-[var(--muted)]">High-Water Mark</div>
             <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-              ${hwmRatio.toFixed(4)}
+              {fmtRate(hwmRatio, 4)}
             </div>
           </div>
           <div className="p-4">
@@ -94,21 +103,21 @@ export function AnimatedHwmChart({
                 aboveHwm ? "text-[var(--accent)]" : "text-[var(--fg-body)]"
               }`}
             >
-              {spread >= 0 ? "+" : ""}
-              {(spread * 100).toFixed(3)}%
+              {spreadPct >= 0 ? "+" : ""}
+              {spreadPct.toFixed(3)}%
             </div>
           </div>
           <div className="p-4">
             <div className="text-[11px] text-[var(--muted)]">Fees Minted</div>
             <div className="mt-1 text-sm font-semibold text-[var(--fg)]">
-              {(totalFeesMinted / 10_000_000).toFixed(2)} {VAULT_META.shareSymbol}
+              {(totalFeesMinted / 10_000_000).toFixed(2)} {shareSymbol}
             </div>
           </div>
         </div>
 
         <div className="h-[190px] w-full px-3 pt-4 pb-2">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={chartData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
+            <AreaChart data={chartData} margin={{ top: 6, right: 20, left: -12, bottom: 0 }}>
               <defs>
                 <linearGradient id="vanePriceGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#E4F222" stopOpacity={0.28} />
@@ -128,7 +137,7 @@ export function AnimatedHwmChart({
                 tick={{ fill: "var(--muted)", fontSize: 10, fontFamily: "JetBrains Mono, monospace" }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(v: number) => `$${v.toFixed(3)}`}
+                tickFormatter={(v: number) => unitPrefix ? `${unitPrefix}${v.toFixed(3)}` : v.toFixed(3)}
                 width={56}
               />
               <Tooltip
@@ -142,7 +151,7 @@ export function AnimatedHwmChart({
                   boxShadow: "0 10px 30px rgba(0, 0, 0, 0.35)",
                 }}
                 formatter={(val: unknown, name: unknown) => [
-                  `$${Number(val).toFixed(5)}`,
+                  fmtRate(Number(val), 5),
                   name === "price" ? "Share Price" : "HWM",
                 ]}
               />

@@ -35,7 +35,7 @@ Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar 
   - `first_total_assets` intra-transaction flash-loan cap anchor.
   - `abdicate(selector)` irreversible governance lock.
   - `set_max_rate_bps` yield velocity cap locking excess spikes into `LockedProfit`.
-- **Smart Route Aggregator (`VaneZapper` v2):** Single-RPC atomic quoting (`quote_best_route`) across Direct, 2-Hop, and Split routes with ceiling-fee K-invariant math, exact price impact warnings, and Horizon SDEX orderbook benchmark.
+- **Smart Route Aggregator (`VaneZapper` v2 + Hybrid SDEX):** Evaluates Direct, 2-Hop, and Split Soroswap routes via `quote_best_route` (`CBNNCQSF47VCBXU672TW6TZOBQQWM5I55JU33IY7NDMOZSAJDPXQBO2U`) alongside Horizon SDEX orderbook paths with parallel Soroban preflight simulation across all 6 cross-asset pairs.
 - **x402 Agent Risk Graph + 14-Tool MCP Server (`@vane/mcp`):** HTTP 402 payment-gated `/api/v1/agent/risk-graph` settled on Stellar Horizon, paired with Streamable HTTP `/api/mcp` (`14` tools, `3` resources) and standalone `@vane/mcp` stdio connector for Claude Desktop, Cursor, and Antigravity.
 
 ### 3. Market Fit & Utility (25 Points)
@@ -46,10 +46,11 @@ Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar 
 - **Live Auto-Isolation Proven on Testnet:** When Blend V2 pool `CCEBVD...4HGF` hit `97.97%` utilization on Testnet, Vane's on-chain utilization guard automatically isolated it into `WindDown` (`0%` cap) while keeping user principal safe across DeFindex, Soroswap, and Aquarius.
 
 ### 4. Code Quality & Verification (20 Points)
-- **114/114 Rust Contract Tests (`cargo test`):** `91` `vane-router` + `11` `vane-zapper` + `12` adapter unit, invariant, and adversarial tests.
-- **10/10 Mutation Testing (`scripts/mutation_test.mjs`):** Automated fault-injection suite killing 10/10 security-critical mutants (which caught and fixed a real `current_locked_profit` edge case when `ProfitUnlockPeriod == 0`).
+- **105/105 Rust Contract Tests (`cargo test`):** `92` `vane-router` + `4` `vane-adapter-blend` + `4` `vane-adapter-soroswap` + `3` `vane-adapter-defindex` + `2` `vane-adapter-aquarius` unit, invariant, and adversarial tests.
+- **10/10 Mutation Testing (`scripts/mutation_test.mjs`):** Automated fault-injection suite killing 10/10 security-critical mutants.
 - **29/29 Live Stellar Testnet UAT (`npm run uat:live`):** Live RPC verification across normal, edge, special, unwanted, hack, and exploit categories plus `quote_best_route`.
-- **32/32 Web Vitest (`6/6` files) + `3/3` `@vane/mcp` + `4/4` `@vane/sdk` + `2/2` `@vane/cli` + `npm run build` (`0` errors).**
+- **65 Live Browser E2E Scenarios (`35/35` `e2e_ui_live.mjs` + `30/30` `e2e_edge_cases.mjs`):** Real Chrome + Stellar Testnet verification across all 3 vaults, all 6 Zap directions, and 16 live on-chain exploit probes (`0` console/page errors).
+- **36/36 Web Vitest (`6/6` files) + `3/3` `@vane/mcp` + `4/4` `@vane/sdk` + `2/2` `@vane/cli` + `npm run build` (`0` errors).**
 
 ---
 

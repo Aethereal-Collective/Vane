@@ -204,7 +204,7 @@ describe("Vane Live x402 & Horizon Verification Handlers", () => {
           JSON.stringify({
             successful: true,
             ledger: 6265001,
-            created_at: "2026-12-17T03:00:00Z",
+            created_at: new Date().toISOString(),
             source_account: "GABC123",
           }),
           { status: 200 }

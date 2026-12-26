@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, FileText, RotateCcw, SearchCheck, ShieldAlert,
 import { AnimatePresence, motion } from "motion/react";
 import { StatusIcon } from "@/components/motion/status-icon";
 import { SPRING_SWAP } from "@/lib/ease";
-import { VANE_CONTRACTS } from "../lib/config";
+import { VANE_CONTRACTS, VANE_ZAPPER_ID, VAULT_LIST } from "../lib/config";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -74,6 +74,11 @@ export function LegalPortal({
       VANE_CONTRACTS.routerId,
       VANE_CONTRACTS.assetId,
       ...Object.values(VANE_CONTRACTS.adapters),
+      ...VAULT_LIST.flatMap((v) => [v.routerId, v.assetId]),
+      "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
+      "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
+      "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
+      VANE_ZAPPER_ID,
     ]
       .filter(Boolean)
       .map((s) => s.toLowerCase());

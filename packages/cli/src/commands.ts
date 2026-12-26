@@ -172,6 +172,27 @@ export function buildCommandCall(parsed: ParsedCommand): PreparedCall {
 
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
+async function simulateRawRpc(rpcUrl: string, txXdr: string): Promise<unknown> {
+  const res = await fetch(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      params: { transaction: txXdr },
+    }),
+  });
+  const json = (await res.json()) as {
+    error?: { message?: string };
+    result?: { error?: string; results?: Array<{ xdr?: string }> };
+  };
+  if (json.error) throw new Error(json.error.message || "RPC error");
+  if (json.result?.error) throw new Error(json.result.error);
+  const retXdr = json.result?.results?.[0]?.xdr;
+  return retXdr ? scValToNative(xdr.ScVal.fromXDR(retXdr, "base64")) : null;
+}
+
 export async function executeCli(parsed: ParsedCommand, cfg: CliConfig): Promise<unknown> {
   const call = buildCommandCall(parsed);
   const server = new SorobanRpc.Server(cfg.rpcUrl);
@@ -183,11 +204,7 @@ export async function executeCli(parsed: ParsedCommand, cfg: CliConfig): Promise
       .addOperation(contract.call(call.method, ...call.args))
       .setTimeout(30)
       .build();
-    const sim = await server.simulateTransaction(tx);
-    if (SorobanRpc.Api.isSimulationError(sim)) {
-      throw new Error(sim.error);
-    }
-    const decoded = sim.result ? scValToNative(sim.result.retval) : null;
+    const decoded = await simulateRawRpc(cfg.rpcUrl, tx.toXDR());
     return {
       mode: call.readOnly ? "read" : "dry-run",
       method: call.method,

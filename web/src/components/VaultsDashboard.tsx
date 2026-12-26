@@ -80,7 +80,7 @@ interface VaultsDashboardProps {
     minSharesOut: number;
   }) => Promise<void>;
   onRequestRedeem: () => void;
-  onFulfillRedeem: () => void;
+  onFulfillRedeem?: () => void;
   onCancelRedeem: () => void;
   onTransferShares: (opts?: { isMax?: boolean }) => void;
   onHarvest: () => void;
@@ -223,14 +223,16 @@ export function VaultsDashboard({
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={onFulfillRedeem}
-                className="rounded-lg bg-[var(--btn)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--btn-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                Fulfill Redeem
-              </button>
+              {onFulfillRedeem && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={onFulfillRedeem}
+                  className="rounded-lg bg-[var(--btn)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--btn-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  Fulfill Redeem
+                </button>
+              )}
               <button
                 type="button"
                 disabled={submitting}
