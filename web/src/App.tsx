@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StrKey } from "@stellar/stellar-sdk";
+
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "string" && err.trim()) return err;
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim()) return msg;
+  }
+  return fallback;
+}
 import { forgetShapes } from "skullet";
 import { Skeleton, SkulletProvider } from "skullet/react";
 import { AlertTriangle, ArrowRight, Menu, Moon, Search, Sun, X } from "lucide-react";
@@ -588,8 +598,8 @@ export default function App() {
         );
       }
     } catch (e) {
-      if (e instanceof Error && e.message !== "Wallet modal closed") {
-        const msg = e instanceof Error ? e.message : "Wallet error";
+      const msg = extractErrorMessage(e, "Wallet error");
+      if (msg !== "Wallet modal closed") {
         setErrorMsg(msg);
         pushToast({ status: "error", title: "Wallet connection failed", detail: msg });
       }
@@ -765,7 +775,7 @@ export default function App() {
       await loadSnapshot();
       await loadActivity();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Zap deposit failed";
+      const msg = extractErrorMessage(e, "Zap deposit failed");
       setErrorMsg(msg);
       updateToast(toastId, {
         status: "error",
@@ -893,7 +903,7 @@ export default function App() {
       await loadSnapshot();
       await loadActivity();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Transaction failed";
+      const msg = extractErrorMessage(e, "Transaction failed");
       setErrorMsg(msg);
       updateToast(toastId, {
         status: "error",
@@ -946,7 +956,7 @@ export default function App() {
       });
       await loadSnapshot();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Async redeem request failed";
+      const msg = extractErrorMessage(e, "Async redeem request failed");
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Redeem request failed", detail: msg });
     } finally {
@@ -980,7 +990,7 @@ export default function App() {
       updateToast(toastId, { status: "success", title: "Redemption fulfilled", txHash: hash });
       await loadSnapshot();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Fulfill redeem failed";
+      const msg = extractErrorMessage(e, "Fulfill redeem failed");
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Fulfill failed", detail: msg });
     } finally {
@@ -1007,7 +1017,7 @@ export default function App() {
       updateToast(toastId, { status: "success", title: "Queue canceled", txHash: hash });
       await loadSnapshot();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Cancel redeem failed";
+      const msg = extractErrorMessage(e, "Cancel redeem failed");
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Cancel failed", detail: msg });
     } finally {
@@ -1064,7 +1074,7 @@ export default function App() {
       await loadSnapshot();
       await loadActivity();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : `Transfer ${activeVault.shareSymbol} failed`;
+      const msg = extractErrorMessage(e, `Transfer ${activeVault.shareSymbol} failed`);
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Transfer failed", detail: msg });
     } finally {
@@ -1091,7 +1101,7 @@ export default function App() {
       updateToast(toastId, { status: "success", title: "Yield harvested", txHash: hash });
       await loadSnapshot();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Harvest failed";
+      const msg = extractErrorMessage(e, "Harvest failed");
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Harvest failed", detail: msg });
     } finally {
