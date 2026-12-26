@@ -686,7 +686,7 @@ async function fetchSdexBenchmark(
     params.set("source_asset_issuer", src.issuer);
   }
   const ctrl = new AbortController();
-  const timer = window.setTimeout(() => ctrl.abort(), 3000);
+  const timer = window.setTimeout(() => ctrl.abort(), 6000);
   try {
     const res = await fetch(`${NETWORK_CONFIG[network].horizonUrl}/paths/strict-send?${params.toString()}`, {
       signal: ctrl.signal,
@@ -732,14 +732,15 @@ async function fetchSdexBenchmark(
 }
 
 function isRouteUnexecutableError(errText: string): boolean {
-  return /Error\(Budget,\s*ExceededLimit\)|Error\(Contract,\s*#(16|114|3|5)\)/i.test(errText);
+  return /Error\(Budget,\s*ExceededLimit\)|Error\(Contract,\s*#(16|114|117|3|5|9)\)/i.test(errText);
 }
 
 async function preflightZapRouteOk(
   network: NetworkMode,
   walletAddr: string,
   method: string,
-  args: xdr.ScVal[]
+  args: xdr.ScVal[],
+  hasSufficientBalance = false
 ): Promise<boolean> {
   try {
     const rpcUrl = NETWORK_CONFIG[network].rpcUrl;
@@ -763,8 +764,10 @@ async function preflightZapRouteOk(
     });
     if (!res.ok) return true;
     const json = (await res.json()) as { result?: { error?: string } };
-    if (json.result?.error && isRouteUnexecutableError(json.result.error)) {
-      return false;
+    if (json.result?.error) {
+      if (hasSufficientBalance || isRouteUnexecutableError(json.result.error)) {
+        return false;
+      }
     }
     return true;
   } catch {
@@ -778,7 +781,8 @@ export async function fetchSmartZapRoutes(
   toVaultId: VaultId,
   amountStroops: number,
   slippageBps: number,
-  walletAddr?: string
+  walletAddr?: string,
+  hasSufficientBalance = false
 ): Promise<SmartRouteBundle | null> {
   if (network !== "testnet" || !VANE_ZAPPER_ID || amountStroops <= 0) return null;
   const topology = getRouteTopology(fromVaultId, toVaultId);
@@ -817,43 +821,61 @@ export async function fetchSmartZapRoutes(
 
       const [directOk, multiOk, splitOk] = await Promise.all([
         directAmountOut > 0
-          ? preflightZapRouteOk(network, walletAddr, "zap_deposit", [
-              userVal,
-              fromVal,
-              amtVal,
-              routerVal,
-              new Address(topology.directPair).toScVal(),
-              minOne,
-              minOne,
-            ])
+          ? preflightZapRouteOk(
+              network,
+              walletAddr,
+              "zap_deposit",
+              [
+                userVal,
+                fromVal,
+                amtVal,
+                routerVal,
+                new Address(topology.directPair).toScVal(),
+                minOne,
+                minOne,
+              ],
+              hasSufficientBalance
+            )
           : Promise.resolve(false),
         multiHopAmountOut > 0
-          ? preflightZapRouteOk(network, walletAddr, "zap_deposit_multi_hop", [
-              userVal,
-              fromVal,
-              amtVal,
-              routerVal,
-              new Address(topology.pairA).toScVal(),
-              new Address(midVault.assetId).toScVal(),
-              new Address(topology.pairB).toScVal(),
-              minOne,
-              minOne,
-            ])
+          ? preflightZapRouteOk(
+              network,
+              walletAddr,
+              "zap_deposit_multi_hop",
+              [
+                userVal,
+                fromVal,
+                amtVal,
+                routerVal,
+                new Address(topology.pairA).toScVal(),
+                new Address(midVault.assetId).toScVal(),
+                new Address(topology.pairB).toScVal(),
+                minOne,
+                minOne,
+              ],
+              hasSufficientBalance
+            )
           : Promise.resolve(false),
         splitAmountOut > 0 && splitDirectBps > 0 && splitDirectBps < 10_000
-          ? preflightZapRouteOk(network, walletAddr, "zap_deposit_split", [
-              userVal,
-              fromVal,
-              amtVal,
-              nativeToScVal(splitDirectBps, { type: "u32" }),
-              routerVal,
-              new Address(topology.directPair).toScVal(),
-              new Address(topology.pairA).toScVal(),
-              new Address(midVault.assetId).toScVal(),
-              new Address(topology.pairB).toScVal(),
-              minOne,
-              minOne,
-            ])
+          ? preflightZapRouteOk(
+              network,
+              walletAddr,
+              "zap_deposit_split",
+              [
+                userVal,
+                fromVal,
+                amtVal,
+                nativeToScVal(splitDirectBps, { type: "u32" }),
+                routerVal,
+                new Address(topology.directPair).toScVal(),
+                new Address(topology.pairA).toScVal(),
+                new Address(midVault.assetId).toScVal(),
+                new Address(topology.pairB).toScVal(),
+                minOne,
+                minOne,
+              ],
+              hasSufficientBalance
+            )
           : Promise.resolve(false),
       ]);
 
@@ -862,13 +884,48 @@ export async function fetchSmartZapRoutes(
       if (!splitOk) splitAmountOut = 0;
     }
 
+    const rawBestAmountOut = Number(raw.best_amount_out ?? 0);
+    const rawBestShares = Number(raw.best_estimated_shares ?? 0);
+    const sdexWithShares =
+      sdexBenchmark && sdexBenchmark.amountOutStroops > 0
+        ? {
+            ...sdexBenchmark,
+            estimatedShares:
+              sdexBenchmark.estimatedShares && sdexBenchmark.estimatedShares > 0
+                ? sdexBenchmark.estimatedShares
+                : rawBestAmountOut > 0 && rawBestShares > 0
+                  ? Math.floor((sdexBenchmark.amountOutStroops * rawBestShares) / rawBestAmountOut)
+                  : sdexBenchmark.amountOutStroops,
+          }
+        : sdexBenchmark;
+
+    const survivingCandidates = [
+      {
+        out: directAmountOut,
+        shares: Number(raw.direct_estimated_shares ?? 0),
+        impact: Number(raw.direct_price_impact_bps ?? 0),
+      },
+      {
+        out: multiHopAmountOut,
+        shares: Number(raw.multi_hop_estimated_shares ?? 0),
+        impact: Number(raw.multi_hop_price_impact_bps ?? 0),
+      },
+      {
+        out: splitAmountOut,
+        shares: Number(raw.split_estimated_shares ?? 0),
+        impact: Number(raw.split_price_impact_bps ?? 0),
+      },
+    ].filter((c) => c.out > 0);
+    survivingCandidates.sort((a, b) => b.out - a.out);
+    const bestSurviving = survivingCandidates[0];
+
     return rankSmartRoutes(
       {
         bestKind: Number(raw.best_kind ?? 0),
         bestDirectBps: Number(raw.best_direct_bps ?? 10_000),
-        bestAmountOut: Number(raw.best_amount_out ?? 0),
-        bestEstimatedShares: Number(raw.best_estimated_shares ?? 0),
-        bestPriceImpactBps: Number(raw.best_price_impact_bps ?? 0),
+        bestAmountOut: bestSurviving ? bestSurviving.out : 0,
+        bestEstimatedShares: bestSurviving ? bestSurviving.shares : 0,
+        bestPriceImpactBps: bestSurviving ? bestSurviving.impact : 0,
         directAmountOut,
         directEstimatedShares: Number(raw.direct_estimated_shares ?? 0),
         directPriceImpactBps: Number(raw.direct_price_impact_bps ?? 0),
@@ -882,7 +939,7 @@ export async function fetchSmartZapRoutes(
       },
       topology,
       slippageBps,
-      sdexBenchmark
+      sdexWithShares
     );
   } catch {
     return null;
