@@ -49,8 +49,8 @@ Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar 
 - **Smart Contracts (`cargo test`):** `121/121` (`97` `vane-router` + `11` `vane-zapper` + `4` `vane-adapter-blend` + `4` `vane-adapter-soroswap` + `3` `vane-adapter-defindex` + `2` `vane-adapter-aquarius`) unit, invariant, and adversarial tests.
 - **10/10 Mutation Testing (`scripts/mutation_test.mjs`):** Automated fault-injection suite killing 10/10 security-critical mutants.
 - **29/29 Live Stellar Testnet UAT (`npm run uat:live`):** Live RPC verification across normal, edge, special, unwanted, hack, and exploit categories plus `quote_best_route`.
-- **65 Live Browser E2E Scenarios (`35/35` `e2e_ui_live.mjs` + `30/30` `e2e_edge_cases.mjs`):** Real Chrome + Stellar Testnet verification across all 3 vaults, all 6 Zap directions, and 16 live on-chain exploit probes (`0` console/page errors).
-- **37/37 Web Vitest (`6/6` files) + `3/3` `@vane/mcp` + `4/4` `@vane/sdk` + `2/2` `@vane/cli` + `npm run build` (`0` errors).**
+- **94 Live Browser E2E Scenarios (`35/35` `e2e_ui_live.mjs` + `30/30` `e2e_edge_cases.mjs` + `29/29` `e2e_full_features_ui.mjs`):** Real Chrome + Stellar Testnet verification across all 3 vaults, all 6 Zap directions, 16 live on-chain exploit probes, Attack Lab, Simulator, Command Palette, 166-Currency FX, Faucet, Harvest, x402 payment, Ops Console, Docs MCP Playground, `/verify`, and Partner Widget (`0` console/page errors).
+- **46/46 Web Vitest (`7/7` files) + `3/3` `@vane/mcp` + `4/4` `@vane/sdk` + `2/2` `@vane/cli` + `npm run build` (`0` errors).**
 
 ---
 

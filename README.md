@@ -65,8 +65,8 @@
 - **Smart Contracts (`cargo test`):** `121/121 PASSED` (`97` `vane-router` + `11` `vane-zapper` + `4` `vane-adapter-blend` + `4` `vane-adapter-soroswap` + `3` `vane-adapter-defindex` + `2` `vane-adapter-aquarius`).
 - **Mutation Testing (`scripts/mutation_test.mjs`):** `10/10 KILLED (0 SURVIVED)` across 10 targeted security/accounting faults.
 - **Live Stellar Testnet UAT (`npm run uat:live`):** `29/29 PASSED` real `simulateTransaction` checks across `vUSDC`, `vXLM`, `vEUR`, and live `quote_best_route` on `VaneZapper` v2.
-- **Live Browser E2E Suites (`scripts/e2e_ui_live.mjs` & `scripts/e2e_edge_cases.mjs`):** `35/35 PASSED` live UI E2E + `30/30 PASSED` edge-case, 6-way Zap, and 16-probe exploit resistance E2E (`0` console/page errors).
-- **Frontend & Packages:** `37/37` Web Vitest (`6/6` files), `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
+- **Live Browser E2E Suites (`scripts/e2e_ui_live.mjs`, `scripts/e2e_edge_cases.mjs`, `scripts/e2e_full_features_ui.mjs`):** `35/35 PASSED` core UI E2E + `30/30 PASSED` edge-case, 6-way Zap, and 16-probe exploit resistance E2E + `29/29 PASSED` full-feature UI E2E (`94/94` total, `0` console/page errors).
+- **Frontend & Packages:** `46/46` Web Vitest (`7/7` files), `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
 
 ## Honest Limits
 

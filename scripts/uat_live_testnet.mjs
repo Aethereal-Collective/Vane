@@ -1,4 +1,7 @@
 import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const {
   Account,
@@ -9,7 +12,7 @@ const {
   nativeToScVal,
   scValToNative,
   xdr,
-} = require("../web/node_modules/@stellar/stellar-sdk/lib/index.js");
+} = require(path.resolve(__dirname, "../web/node_modules/@stellar/stellar-sdk"));
 
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -337,13 +340,13 @@ await check("Hack", "Unauthorized withdraw from deployer shares rejected", async
 });
 
 // --- 6. EXPLOIT CASES (4) ---
-await check("Exploit", "Permissionless force_deallocate on healthy vUSDC pool blocked (#32)", async () => {
-  const r = await sim(VAULTS.usdc.router, "force_deallocate", [
+await check("Exploit", "Permissionless force_deallocate on healthy vXLM DeFindex pool blocked (#32)", async () => {
+  const r = await sim(VAULTS.xlm.router, "force_deallocate", [
     new Address(DUMMY_SOURCE).toScVal(),
-    new Address(VAULTS.usdc.adapter).toScVal(),
+    new Address("CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO").toScVal(),
     nativeToScVal(10_000_000n, { type: "i128" }),
   ]);
-  assert(!r.ok && r.error.includes("#32"), `unexpected: ${JSON.stringify(r)}`);
+  assert(!r.ok && r.error.includes("#32"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 

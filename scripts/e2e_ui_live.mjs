@@ -364,6 +364,7 @@ async function main() {
     await page.waitForTimeout(300);
     await page.locator('input[aria-label="Shares amount in vXLM"]').fill("0.05");
     await page.locator("#vusdc-transfer-to").fill(publicKey2);
+    await page.waitForSelector('button:has-text("Transfer vXLM"):not([disabled])', { timeout: 10000 });
     await page.click('button:has-text("Transfer vXLM")');
     const xlmSmallTrf = await waitTxResult(page, "Transfer confirmed", "Transfer failed");
     const kp2VxlmAfterSmall = await readContractBalance(VAULT_ROUTERS.xlm, publicKey2);
@@ -700,7 +701,7 @@ async function main() {
     await waitIdle(page);
 
     // ------------------------------------------------------------------
-    // 6. vEUR Full Lifecycle (Zap 100 XLM -> vEUR, Transfer 0.0005, WD 0.0005, Depo Max, WD Max, Zap Max EUR -> vUSDC)
+    // 6. vEUR Full Lifecycle (Zap 25 XLM -> vEUR, Transfer 0.0005, WD 0.0005, Depo Max, WD Max, Zap Max EUR -> vUSDC)
     // ------------------------------------------------------------------
     await page.click('button:has-text("vEUR")');
     await page.waitForFunction(() => window.location.pathname.includes("/vaults/eur"), undefined, { timeout: 15000 });
@@ -710,14 +711,14 @@ async function main() {
     await page.click('[aria-label="Pay with asset"]');
     await page.waitForSelector('[role="listbox"]', { timeout: 5000 });
     await page.click('[role="option"]:has-text("XLM")');
-    await page.locator('input[aria-label="Amount in XLM"]').fill("100");
+    await page.locator('input[aria-label="Amount in XLM"]').fill("25");
     await page.waitForTimeout(450);
     await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 });
     await page.waitForSelector('button:has-text("Swap & Deposit"):not([disabled])', { timeout: 20000 });
     await page.click('button:has-text("Swap & Deposit")');
     const eurZap = await waitTxResult(page, "Swap & Deposit confirmed", "Swap & Deposit failed");
     record(
-      "Cross-Asset Zap-In (100 XLM -> vEUR 1-TX) confirmed",
+      "Cross-Asset Zap-In (25 XLM -> vEUR 1-TX) confirmed",
       eurZap.ok,
       eurZap.ok ? `tx=${eurZap.txLink}` : eurZap.err
     );

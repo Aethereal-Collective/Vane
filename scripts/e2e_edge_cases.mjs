@@ -568,6 +568,16 @@ async function main() {
     await page.click('[role="tab"]:has-text("Deposit")');
     await page.waitForTimeout(250);
     await page.locator('input[aria-label="Amount in EUR"]').fill("0.0001");
+    await page.waitForFunction(
+      () => {
+        const btn = Array.from(document.querySelectorAll("button")).find((b) =>
+          (b.textContent || "").includes("Deposit EUR")
+        );
+        return Boolean(btn && !btn.disabled);
+      },
+      undefined,
+      { timeout: 10000 }
+    );
     await page.click('button:has-text("Deposit EUR")');
     const dustEurDep = await waitTxResult(page, "Deposit confirmed", "Transaction failed");
     await waitIdle(page);
@@ -629,8 +639,8 @@ async function main() {
       `uiBal=${payBalUiText} expected=${expectedUiBal} tx=${zap3.txLink}`
     );
 
-    // 4) USDC -> vEUR (0.2 USDC)
-    const zap4 = await runZapAndWait(page, "0.2", "USDC", "Vane EUR Vault", "vEUR");
+    // 4) USDC -> vEUR (0.05 USDC — stays inside thin Testnet EURC/USDC pool's +/-5% PriceAnchor)
+    const zap4 = await runZapAndWait(page, "0.05", "USDC", "Vane EUR Vault", "vEUR");
     record("Cat 4 (4/6): Zap USDC -> vEUR confirmed", zap4.ok, zap4.ok ? zap4.txLink : zap4.err);
 
     // 5) EUR -> vUSDC (0.0005 EUR)
