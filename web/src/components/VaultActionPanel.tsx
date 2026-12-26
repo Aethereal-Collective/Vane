@@ -247,13 +247,21 @@ export function VaultActionPanel({
     setHighImpactConfirmed(false);
   }, [amountNum, payVaultId, selectedRouteId]);
 
+  const prevPayKeyRef = useRef<string>("");
+
   useEffect(() => {
-    setPayAssetBalance(0);
     if (!walletAddr || !isZapMode) {
+      prevPayKeyRef.current = "";
+      setPayAssetBalance(0);
       setPayBalLoading(false);
       return;
     }
-    setPayBalLoading(true);
+    const payKey = `${walletAddr}:${payVault.assetId}`;
+    if (prevPayKeyRef.current !== payKey) {
+      prevPayKeyRef.current = payKey;
+      setPayAssetBalance(0);
+      setPayBalLoading(true);
+    }
     let cancelled = false;
     fetchSacBalance(walletAddr, payVault.assetId)
       .then((bal) => {
@@ -268,7 +276,7 @@ export function VaultActionPanel({
     return () => {
       cancelled = true;
     };
-  }, [walletAddr, isZapMode, payVault.assetId]);
+  }, [walletAddr, isZapMode, payVault.assetId, userShares, userAssetBal, vault?.totalAssets]);
 
   useEffect(() => {
     setRouteBundle(null);
@@ -311,7 +319,6 @@ export function VaultActionPanel({
 
   function applyPercent(pct: number) {
     if (!walletAddr) return;
-    setIsMaxSelected(pct === 100);
     const rawUsdOrShares =
       tab === "deposit"
         ? (isZapMode ? payAssetBalance : userAssetBal) / 10_000_000
@@ -325,6 +332,7 @@ export function VaultActionPanel({
         ? Math.max(0, rawUsdOrShares - 2)
         : rawUsdOrShares;
     const val = (usable * pct) / 100;
+    setIsMaxSelected(pct === 100 && val > 0);
     if (val <= 0) {
       setAmountInput("0");
       return;

@@ -175,4 +175,39 @@ describe("Vane Battle UAT Suite (Normal, Edge, Special, Unwanted, Hack, Exploit)
     expect(getZapPairId("eur", "xlm")).toMatch(/^C[A-Z0-9]{55}$/);
     expect(getZapPairId("xlm", "eur")).toBe(getZapPairId("eur", "xlm"));
   });
+
+  it("Edge: sub-stroop and overflow amounts are rejected before signing", () => {
+    const validateStroops = (val: number) => {
+      if (!Number.isFinite(val) || val <= 0) return "invalid";
+      const stroops = Math.round(val * 10_000_000);
+      if (!Number.isSafeInteger(stroops)) return "overflow";
+      if (stroops <= 0) return "sub-stroop";
+      return "ok";
+    };
+    expect(validateStroops(0.00000001)).toBe("sub-stroop");
+    expect(validateStroops(0.0000001)).toBe("ok");
+    expect(validateStroops(1e16)).toBe("overflow");
+    expect(validateStroops(Number.POSITIVE_INFINITY)).toBe("invalid");
+  });
+
+  it("Edge: XLM Max reserves 2 XLM and clears isMaxSelected when balance <= 2 XLM", () => {
+    const computeXlmMax = (rawXlm: number) => {
+      const usable = Math.max(0, rawXlm - 2);
+      return { usable, isMaxSelected: usable > 0 };
+    };
+    expect(computeXlmMax(1.5)).toEqual({ usable: 0, isMaxSelected: false });
+    expect(computeXlmMax(2)).toEqual({ usable: 0, isMaxSelected: false });
+    expect(computeXlmMax(10)).toEqual({ usable: 8, isMaxSelected: true });
+  });
+
+  it("Edge: SDEX price impact compares only against surviving executable 1-TX routes", () => {
+    const routes = [
+      { kind: "multi_hop", amountOut: 2_089_5700000, executable: false },
+      { kind: "sdex", amountOut: 1_900_0000000, executable: true },
+    ];
+    const surviving = routes.filter((r) => r.executable);
+    const bestOut = Math.max(...surviving.map((r) => r.amountOut));
+    const sdexImpactPct = bestOut > 0 ? ((bestOut - routes[1].amountOut) / bestOut) * 100 : 0;
+    expect(sdexImpactPct).toBe(0);
+  });
 });

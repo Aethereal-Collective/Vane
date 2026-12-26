@@ -678,6 +678,14 @@ export default function App() {
       setErrorMsg("Cross-asset route is unavailable.");
       return;
     }
+    if (!Number.isSafeInteger(params.amountStroops)) {
+      setErrorMsg("Amount is too large.");
+      return;
+    }
+    if (params.amountStroops <= 0) {
+      setErrorMsg("Amount is below the minimum 0.0000001 Stellar unit.");
+      return;
+    }
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
@@ -783,6 +791,27 @@ export default function App() {
       setErrorMsg("Enter a valid positive amount.");
       return;
     }
+    const rawStroops = Math.round(val * 10_000_000);
+    if (!Number.isSafeInteger(rawStroops)) {
+      setErrorMsg("Amount is too large.");
+      return;
+    }
+    if (!opts?.isMax && rawStroops <= 0) {
+      setErrorMsg("Amount is below the minimum 0.0000001 Stellar unit.");
+      return;
+    }
+    if (opts?.isMax && tab === "deposit" && activeVault.id === "xlm" && userAssetBal <= 20_000_000) {
+      setErrorMsg("Keep at least 2 XLM in your wallet for Stellar network reserve.");
+      return;
+    }
+    if (opts?.isMax && tab === "deposit" && userAssetBal <= 0) {
+      setErrorMsg("Wallet balance is empty.");
+      return;
+    }
+    if (opts?.isMax && tab === "withdraw" && userShares <= 0) {
+      setErrorMsg("No vault shares available to withdraw.");
+      return;
+    }
 
     const fmtActionAmt = (n: number) => (n < 0.01 ? n.toFixed(4) : n.toFixed(2));
     setSubmitting(true);
@@ -886,6 +915,19 @@ export default function App() {
       setErrorMsg("Enter a valid positive share amount.");
       return;
     }
+    const spRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
+    const rawQueueStroops = Math.round(
+      (withdrawUnit === "assets" && spRatio > 0 ? val / spRatio : val) * 10_000_000
+    );
+    const sharesStroops = userShares > 0 ? Math.min(userShares, rawQueueStroops) : rawQueueStroops;
+    if (!Number.isSafeInteger(sharesStroops)) {
+      setErrorMsg("Amount is too large.");
+      return;
+    }
+    if (sharesStroops <= 0) {
+      setErrorMsg("Amount is below the minimum 0.0000001 Stellar unit.");
+      return;
+    }
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
@@ -895,10 +937,7 @@ export default function App() {
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
-      const spRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
-      const sharesToQueue =
-        withdrawUnit === "assets" && spRatio > 0 ? val / spRatio : val;
-      const hash = await executeRequestRedeem(walletAddr, sharesToQueue * 10_000_000);
+      const hash = await executeRequestRedeem(walletAddr, sharesStroops);
       setTxHash(hash);
       updateToast(toastId, {
         status: "success",
@@ -995,6 +1034,20 @@ export default function App() {
       setErrorMsg("Recipient address must be different from your connected wallet.");
       return;
     }
+    const sharesStroops =
+      opts?.isMax && userShares > 0
+        ? userShares
+        : userShares > 0
+          ? Math.min(userShares, Math.round(val * 10_000_000))
+          : Math.round(val * 10_000_000);
+    if (!Number.isSafeInteger(sharesStroops)) {
+      setErrorMsg("Amount is too large.");
+      return;
+    }
+    if (sharesStroops <= 0) {
+      setErrorMsg("Amount is below the minimum 0.0000001 Stellar unit.");
+      return;
+    }
     const fmtAmt = val < 0.01 ? val.toFixed(4) : val.toFixed(2);
     setSubmitting(true);
     setErrorMsg("");
@@ -1005,12 +1058,6 @@ export default function App() {
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
-      const sharesStroops =
-        opts?.isMax && userShares > 0
-          ? userShares
-          : userShares > 0
-            ? Math.min(userShares, Math.round(val * 10_000_000))
-            : Math.round(val * 10_000_000);
       const hash = await executeTransferShares(walletAddr, dest, sharesStroops);
       setTxHash(hash);
       updateToast(toastId, { status: "success", title: "Transfer confirmed", txHash: hash });
