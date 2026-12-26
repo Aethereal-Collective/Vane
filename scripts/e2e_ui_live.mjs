@@ -85,6 +85,11 @@ async function waitIdle(page) {
     undefined,
     { timeout: 30000 }
   );
+  await page.evaluate(() => {
+    document
+      .querySelectorAll('button[aria-label="Dismiss notification"]')
+      .forEach((btn) => btn.click());
+  });
   await page.waitForTimeout(350);
 }
 
@@ -562,11 +567,11 @@ async function main() {
     await page.click('[role="tab"]:has-text("Deposit")');
     await page.waitForTimeout(600);
 
-    // Zap-In 20 XLM -> vUSDC (Direct Pool 1-TX)
+    // Zap-In 230 XLM -> vUSDC (Direct Pool 1-TX) -> gives ~101 USDC
     await page.click('[aria-label="Pay with asset"]');
     await page.waitForSelector('[role="listbox"]', { timeout: 5000 });
     await page.click('[role="option"]:has-text("XLM")');
-    await page.locator('input[aria-label="Amount in XLM"]').fill("20");
+    await page.locator('input[aria-label="Amount in XLM"]').fill("230");
     await page.waitForSelector('button:has-text("Compare")', { timeout: 20000 });
     await page.click('button:has-text("Compare")');
     await page.waitForSelector('button:has-text("Direct Pool")', { timeout: 10000 });
@@ -575,7 +580,7 @@ async function main() {
     await page.click('button:has-text("Swap & Deposit")');
     const usdcZap = await waitTxResult(page, "Swap & Deposit confirmed", "Swap & Deposit failed");
     record(
-      "Cross-Asset Zap-In (20 XLM -> vUSDC 1-TX) confirmed",
+      "Cross-Asset Zap-In (300 XLM -> vUSDC 1-TX) confirmed",
       usdcZap.ok,
       usdcZap.ok ? `tx=${usdcZap.txLink}` : usdcZap.err
     );
@@ -666,7 +671,7 @@ async function main() {
     );
     await waitIdle(page);
 
-    // Cross-asset Zap-In: USDC (Max ALL) -> vXLM!
+    // Cross-asset Zap-In: ~100 USDC (Max ALL, auto-selected Best Route via preflight) -> vXLM!
     await page.click('button:has-text("vXLM")');
     await page.waitForFunction(() => window.location.pathname.includes("/vaults/xlm"), undefined, { timeout: 15000 });
     await page.click('[role="tab"]:has-text("Deposit")');
@@ -676,14 +681,21 @@ async function main() {
     await page.click('[role="option"]:has-text("USDC")');
     await page.waitForTimeout(400);
     await page.click('button:has-text("Max")');
-    await page.waitForSelector('button:has-text("Swap & Deposit"):not([disabled])', { timeout: 20000 });
+    await page.waitForTimeout(450);
+    await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 });
+    await page.waitForTimeout(300);
+    const impactCheckboxUsdc = page.locator('text="I understand the high price impact on this route"');
+    if (await impactCheckboxUsdc.isVisible().catch(() => false)) {
+      await impactCheckboxUsdc.click();
+    }
+    await page.waitForSelector('button:has-text("Swap & Deposit"):not([disabled])', { timeout: 25000 });
     await page.click('button:has-text("Swap & Deposit")');
     const usdcToXlmZap = await waitTxResult(page, "Swap & Deposit confirmed", "Swap & Deposit failed");
     const kp1UsdcAfterZapAll = await readContractBalance(VAULT_ASSETS.usdc, publicKey);
     record(
-      "Cross-Asset Zap-In (Max ALL USDC -> vXLM) confirmed",
+      "Cross-Asset Zap-In (~100 USDC Max ALL -> vXLM auto Best Route) confirmed",
       usdcToXlmZap.ok && kp1UsdcAfterZapAll === 0n,
-      `wallet_USDC=${kp1UsdcAfterZapAll.toString()}, tx=${usdcToXlmZap.txLink}`
+      usdcToXlmZap.ok ? `wallet_USDC=${kp1UsdcAfterZapAll.toString()}, tx=${usdcToXlmZap.txLink}` : `wallet_USDC=${kp1UsdcAfterZapAll.toString()}, err=${usdcToXlmZap.err}`
     );
     await waitIdle(page);
 
@@ -699,6 +711,8 @@ async function main() {
     await page.waitForSelector('[role="listbox"]', { timeout: 5000 });
     await page.click('[role="option"]:has-text("XLM")');
     await page.locator('input[aria-label="Amount in XLM"]').fill("100");
+    await page.waitForTimeout(450);
+    await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 });
     await page.waitForSelector('button:has-text("Swap & Deposit"):not([disabled])', { timeout: 20000 });
     await page.click('button:has-text("Swap & Deposit")');
     const eurZap = await waitTxResult(page, "Swap & Deposit confirmed", "Swap & Deposit failed");
@@ -743,16 +757,16 @@ async function main() {
     await page.click('[aria-label="Pay with asset"]');
     await page.waitForSelector('[role="listbox"]', { timeout: 5000 });
     await page.click('[role="option"]:has-text("EUR")');
-    await page.waitForTimeout(400);
+    await page.waitForFunction(() => /Balance:\s*€0\.0005/.test(document.body.innerText), { timeout: 10000 }).catch(() => {});
     await page.click('button:has-text("Max")');
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(250);
     await page.click('button:has-text("Deposit EUR")');
     const eurDepoAll = await waitTxResult(page, "Deposit confirmed", "Transaction failed");
     const kp1EurAfterDepoAll = await readContractBalance(VAULT_ASSETS.eur, publicKey);
     record(
       "vEUR Direct Depo ALL (Max EUR -> vEUR) leaves 0 EURC in wallet",
       eurDepoAll.ok && kp1EurAfterDepoAll === 0n,
-      `wallet_EUR=${kp1EurAfterDepoAll.toString()}, tx=${eurDepoAll.txLink}`
+      eurDepoAll.ok ? `wallet_EUR=${kp1EurAfterDepoAll.toString()}, tx=${eurDepoAll.txLink}` : `wallet_EUR=${kp1EurAfterDepoAll.toString()}, err=${eurDepoAll.err}`
     );
     await waitIdle(page);
 
