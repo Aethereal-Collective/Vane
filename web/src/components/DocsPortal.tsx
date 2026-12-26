@@ -503,13 +503,11 @@ const riskGraph = await paid.json();`;
         </aside>
 
         {/* Right Content Canvas */}
-        <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={activeChapter}
-          initial={{ opacity: 0, y: 8, filter: "blur(2px)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0.4, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
           className="space-y-6 lg:col-span-9"
         >
           {activeChapter === "overview" && (
@@ -525,7 +523,7 @@ const riskGraph = await paid.json();`;
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                     {[
-                      { step: "01. Deposit", detail: "User deposits USDC into VaneRouter and receives virtual-offset vault shares." },
+                      { step: "01. Deposit", detail: "User deposits USDC, XLM, or EURC into its isolated VaneRouter and receives virtual-offset vault shares." },
                       {
                         step: "02. Buffer",
                         detail: `${vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "Target share"} remains liquid in the Idle Buffer for instant 1-ledger redemptions.`,
@@ -1927,7 +1925,6 @@ const riskGraph = await paid.json();`;
             )}
           </div>
         </motion.div>
-        </AnimatePresence>
       </div>
     </main>
   );

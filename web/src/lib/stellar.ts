@@ -206,7 +206,7 @@ export async function fetchFastExposureSnapshot(): Promise<{
 } | null> {
   if (currentVaultId !== "xlm") return null;
   try {
-    const res = await fetch("/api/v1/vault/exposure");
+    const res = await fetch("/api/v1/vault/exposure", { cache: "no-store" });
     if (!res.ok) return null;
     const body = (await res.json()) as {
       latestLedger?: number;

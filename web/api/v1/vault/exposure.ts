@@ -18,7 +18,7 @@ export async function GET(req?: Request): Promise<Response> {
     headers: {
       "Content-Type": "application/json",
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": out.status === 200 ? "s-maxage=20, stale-while-revalidate=120" : "no-store",
+      "Cache-Control": out.status === 200 ? "public, s-maxage=5, stale-while-revalidate=5" : "no-store",
     },
   });
 }

@@ -2101,6 +2101,7 @@ export default function App() {
                 />
 
                 <VenueRiskTable
+                  activeVault={activeVault}
                   vault={vault}
                   venues={venues}
                   explorerContractBase={explorerContractBase}

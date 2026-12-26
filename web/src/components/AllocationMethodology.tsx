@@ -72,6 +72,26 @@ export function AllocationMethodology({
     ] as const;
 
     const list: Array<{ label: string; pct: number; usd: number }> = [];
+    if (onSimAmountChange) {
+      for (const d of defs) {
+        const group = waterFill.entries.filter((e) => e.venue.riskTier === d.tier);
+        if (group.length === 0) continue;
+        const sumAmount = group.reduce((acc, e) => acc + e.allocatedUsd, 0);
+        const sumPct = group.reduce((acc, e) => acc + e.allocatedPct, 0);
+        list.push({
+          label: d.label,
+          pct: sumPct,
+          usd: Math.round(sumAmount * 10_000_000),
+        });
+      }
+      list.push({
+        label: "Idle Buffer",
+        pct: waterFill.idlePct,
+        usd: Math.round(waterFill.idleUsd * 10_000_000),
+      });
+      return list;
+    }
+
     for (const d of defs) {
       const group = venues.filter((v) => v.riskTier === d.tier);
       if (group.length === 0) continue;
@@ -88,7 +108,7 @@ export function AllocationMethodology({
       usd: idleAssets,
     });
     return list;
-  }, [venues, totalAssets, idleAssets]);
+  }, [venues, totalAssets, idleAssets, onSimAmountChange, waterFill]);
 
   const bucketGridCols =
     tierBuckets.length <= 2
