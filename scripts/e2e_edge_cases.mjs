@@ -633,14 +633,14 @@ async function main() {
     const zap4 = await runZapAndWait(page, "0.2", "USDC", "Vane EUR Vault", "vEUR");
     record("Cat 4 (4/6): Zap USDC -> vEUR confirmed", zap4.ok, zap4.ok ? zap4.txLink : zap4.err);
 
-    // 5) EUR -> vUSDC (0.001 EUR)
+    // 5) EUR -> vUSDC (0.0005 EUR)
     const eurBeforeZap5 = await readContractBalance(VAULT_ASSETS.eur, pk1);
     console.log(`EUR balance before Zap 5/6: ${eurBeforeZap5.toString()} stroops`);
-    const zap5 = await runZapAndWait(page, "0.001", "EUR", "Vane USDC Vault", "vUSDC");
+    const zap5 = await runZapAndWait(page, "0.0005", "EUR", "Vane USDC Vault", "vUSDC");
     record("Cat 4 (5/6): Zap EUR -> vUSDC confirmed", zap5.ok, zap5.ok ? zap5.txLink : zap5.err);
 
-    // 6) EUR -> vXLM (0.001 EUR)
-    const zap6 = await runZapAndWait(page, "0.001", "EUR", "Vane XLM Vault", "vXLM");
+    // 6) EUR -> vXLM (0.0005 EUR)
+    const zap6 = await runZapAndWait(page, "0.0005", "EUR", "Vane XLM Vault", "vXLM");
     record("Cat 4 (6/6): Zap EUR -> vXLM confirmed", zap6.ok, zap6.ok ? zap6.txLink : zap6.err);
 
     // ==================================================================
