@@ -79,6 +79,7 @@ import {
   fetchUserPosition,
   fetchVaultActivity,
   fetchVaultSnapshot,
+  fetchLiveQuote,
   fundTestnetAccount,
   readCachedSnapshot,
   setActiveVaultId,
@@ -680,7 +681,8 @@ export default function App() {
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
-    const amtLabel = (params.amountStroops / 10_000_000).toFixed(2);
+    const amtNum = params.amountStroops / 10_000_000;
+    const amtLabel = amtNum < 0.01 ? amtNum.toFixed(4) : amtNum.toFixed(2);
     const toastId = pushToast({
       status: "syncing",
       title: `Routing ${amtLabel} ${payVault.assetSymbol} -> ${activeVault.shareSymbol}`,
@@ -767,7 +769,7 @@ export default function App() {
     }
   }
 
-  async function handleSubmitAction() {
+  async function handleSubmitAction(opts?: { isMax?: boolean }) {
     if (!walletAddr) {
       await handleConnect();
       return;
@@ -782,15 +784,16 @@ export default function App() {
       return;
     }
 
+    const fmtActionAmt = (n: number) => (n < 0.01 ? n.toFixed(4) : n.toFixed(2));
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
     const actionLabel =
       tab === "deposit"
-        ? `Depositing ${val.toFixed(2)} ${activeVault.assetSymbol}`
+        ? `Depositing ${fmtActionAmt(val)} ${activeVault.assetSymbol}`
         : withdrawUnit === "assets"
-          ? `Withdrawing ${val.toFixed(2)} ${activeVault.assetSymbol}`
-          : `Withdrawing ${val.toFixed(2)} ${activeVault.shareSymbol}`;
+          ? `Withdrawing ${fmtActionAmt(val)} ${activeVault.assetSymbol}`
+          : `Withdrawing ${fmtActionAmt(val)} ${activeVault.shareSymbol}`;
     const toastId = pushToast({
       status: "syncing",
       title: actionLabel,
@@ -808,38 +811,54 @@ export default function App() {
       }
       const spRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
       const slipFactor = 1 - slippageBps / 10_000;
-      const hash =
-        tab === "deposit"
-          ? await executeDepositWithPartner(
-              walletAddr,
-              val * 10_000_000,
-              Math.max(1, Math.floor((val / spRatio) * slipFactor * 10_000_000)),
-              partnerId
-            )
-          : withdrawUnit === "assets"
-            ? userShares > 0 && val * 10_000_000 >= userShares * spRatio * 0.999
-              ? await executeWithdrawMin(
-                  walletAddr,
-                  userShares,
-                  Math.max(1, Math.floor(userShares * spRatio * slipFactor)),
-                  partnerId
-                )
-              : await executeWithdrawAssets(
-                  walletAddr,
-                  val * 10_000_000,
-                  Math.max(1, Math.ceil((val / spRatio) * (1 + slippageBps / 10_000) * 10_000_000))
-                )
-            : await executeWithdrawMin(
-                walletAddr,
-                val * 10_000_000,
-                Math.max(1, Math.floor(val * spRatio * slipFactor * 10_000_000)),
-                partnerId
-              );
+      let hash: string;
+      if (tab === "deposit") {
+        const depositStroops = opts?.isMax
+          ? activeVault.id === "xlm"
+            ? Math.max(0, userAssetBal - 20_000_000)
+            : userAssetBal
+          : userAssetBal > 0
+            ? Math.min(userAssetBal, Math.round(val * 10_000_000))
+            : Math.round(val * 10_000_000);
+        const expectedShares =
+          (await fetchLiveQuote("testnet", "deposit", depositStroops, activeVault.id).catch(() => null)) ??
+          depositStroops / spRatio;
+        const minSharesOut = Math.max(1, Math.floor(expectedShares * slipFactor));
+        hash = await executeDepositWithPartner(walletAddr, depositStroops, minSharesOut, partnerId);
+      } else {
+        const isFullWithdraw =
+          userShares > 0 &&
+          (opts?.isMax || (withdrawUnit === "assets" && val * 10_000_000 >= userShares * spRatio * 0.999));
+        if (isFullWithdraw) {
+          const expectedAssets =
+            (await fetchLiveQuote("testnet", "redeem_shares", userShares, activeVault.id).catch(() => null)) ??
+            userShares * spRatio;
+          const minAssetsOut = Math.max(1, Math.floor(expectedAssets * slipFactor));
+          hash = await executeWithdrawMin(walletAddr, userShares, minAssetsOut, partnerId);
+        } else if (withdrawUnit === "assets") {
+          const assetsStroops = Math.round(val * 10_000_000);
+          const expectedShares =
+            (await fetchLiveQuote("testnet", "withdraw_assets", assetsStroops, activeVault.id).catch(() => null)) ??
+            assetsStroops / spRatio;
+          const maxSharesIn = Math.max(1, Math.ceil(expectedShares * (1 + slippageBps / 10_000)));
+          hash = await executeWithdrawAssets(walletAddr, assetsStroops, maxSharesIn);
+        } else {
+          const sharesStroops =
+            userShares > 0
+              ? Math.min(userShares, Math.round(val * 10_000_000))
+              : Math.round(val * 10_000_000);
+          const expectedAssets =
+            (await fetchLiveQuote("testnet", "redeem_shares", sharesStroops, activeVault.id).catch(() => null)) ??
+            sharesStroops * spRatio;
+          const minAssetsOut = Math.max(1, Math.floor(expectedAssets * slipFactor));
+          hash = await executeWithdrawMin(walletAddr, sharesStroops, minAssetsOut, partnerId);
+        }
+      }
       setTxHash(hash);
       updateToast(toastId, {
         status: "success",
         title: tab === "deposit" ? "Deposit confirmed" : "Withdrawal confirmed",
-        detail: `${val.toFixed(2)} ${tab === "deposit" || withdrawUnit === "assets" ? activeVault.assetSymbol : activeVault.shareSymbol} settled on Stellar`,
+        detail: `${fmtActionAmt(val)} ${tab === "deposit" || withdrawUnit === "assets" ? activeVault.assetSymbol : activeVault.shareSymbol} settled on Stellar`,
         txHash: hash,
       });
       await loadSnapshot();
@@ -957,7 +976,7 @@ export default function App() {
     }
   }
 
-  async function handleTransferShares() {
+  async function handleTransferShares(opts?: { isMax?: boolean }) {
     if (!walletAddr) {
       await handleConnect();
       return;
@@ -976,23 +995,27 @@ export default function App() {
       setErrorMsg("Recipient address must be different from your connected wallet.");
       return;
     }
+    const fmtAmt = val < 0.01 ? val.toFixed(4) : val.toFixed(2);
     setSubmitting(true);
     setErrorMsg("");
     setTxHash("");
     const toastId = pushToast({
       status: "syncing",
-      title: `Transferring ${val.toFixed(2)} ${activeVault.shareSymbol}`,
+      title: `Transferring ${fmtAmt} ${activeVault.shareSymbol}`,
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
-      const hash = await executeTransferShares(
-        walletAddr,
-        dest,
-        val * 10_000_000
-      );
+      const sharesStroops =
+        opts?.isMax && userShares > 0
+          ? userShares
+          : userShares > 0
+            ? Math.min(userShares, Math.round(val * 10_000_000))
+            : Math.round(val * 10_000_000);
+      const hash = await executeTransferShares(walletAddr, dest, sharesStroops);
       setTxHash(hash);
       updateToast(toastId, { status: "success", title: "Transfer confirmed", txHash: hash });
       await loadSnapshot();
+      await loadActivity();
     } catch (e) {
       const msg = e instanceof Error ? e.message : `Transfer ${activeVault.shareSymbol} failed`;
       setErrorMsg(msg);
@@ -1396,12 +1419,12 @@ export default function App() {
                   void loadSnapshot();
                   void loadActivity();
                 }}
-                onSubmit={() => void handleSubmitAction()}
+                onSubmit={(opts) => void handleSubmitAction(opts)}
                 onZapSubmit={handleZapDeposit}
                 onRequestRedeem={() => void handleRequestRedeem()}
                 onFulfillRedeem={() => void handleFulfillRedeem()}
                 onCancelRedeem={() => void handleCancelRedeem()}
-                onTransferShares={() => void handleTransferShares()}
+                onTransferShares={(opts) => void handleTransferShares(opts)}
                 onHarvest={() => void handleHarvest()}
                 slippageBps={slippageBps}
                 setSlippageBps={setSlippageBps}
@@ -2084,12 +2107,12 @@ export default function App() {
                   void loadSnapshot();
                   void loadActivity();
                 }}
-                onSubmit={() => void handleSubmitAction()}
+                onSubmit={(opts) => void handleSubmitAction(opts)}
                 onZapSubmit={handleZapDeposit}
                 onRequestRedeem={() => void handleRequestRedeem()}
                 onFulfillRedeem={() => void handleFulfillRedeem()}
                 onCancelRedeem={() => void handleCancelRedeem()}
-                onTransferShares={() => void handleTransferShares()}
+                onTransferShares={(opts) => void handleTransferShares(opts)}
                 onHarvest={() => void handleHarvest()}
                 activityEvents={activityEvents}
                 activityLoading={activityLoading}

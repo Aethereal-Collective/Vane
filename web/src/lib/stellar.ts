@@ -636,7 +636,7 @@ export async function fetchZapDepositQuote(
       "preview_zap_deposit",
       [
         new Address(tokenIn).toScVal(),
-        nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+        nativeToScVal(BigInt(Math.round(amountStroops)), { type: "i128" }),
         new Address(targetRouterId).toScVal(),
         new Address(pairId).toScVal(),
       ]
@@ -750,7 +750,7 @@ export async function fetchSmartZapRoutes(
     const [raw, sdexBenchmark] = await Promise.all([
       simulateRead<Record<string, unknown>>(network, VANE_ZAPPER_ID, "quote_best_route", [
         new Address(fromVault.assetId).toScVal(),
-        nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+        nativeToScVal(BigInt(Math.round(amountStroops)), { type: "i128" }),
         new Address(toVault.routerId).toScVal(),
         new Address(topology.directPair).toScVal(),
         new Address(topology.pairA).toScVal(),
@@ -888,7 +888,7 @@ export async function executeZapDeposit(
   return submitContractCall(userAddress, VANE_ZAPPER_ID, "zap_deposit", [
     new Address(userAddress).toScVal(),
     new Address(tokenIn).toScVal(),
-    nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+    nativeToScVal(BigInt(Math.round(amountStroops)), { type: "i128" }),
     new Address(targetRouterId).toScVal(),
     new Address(pairId).toScVal(),
     nativeToScVal(BigInt(Math.max(1, Math.floor(minSwappedOut))), { type: "i128" }),
@@ -910,7 +910,7 @@ export async function executeZapDepositMultiHop(
   return submitContractCall(userAddress, VANE_ZAPPER_ID, "zap_deposit_multi_hop", [
     new Address(userAddress).toScVal(),
     new Address(tokenIn).toScVal(),
-    nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+    nativeToScVal(BigInt(Math.round(amountStroops)), { type: "i128" }),
     new Address(targetRouterId).toScVal(),
     new Address(pairA).toScVal(),
     new Address(midToken).toScVal(),
@@ -936,7 +936,7 @@ export async function executeZapDepositSplit(
   return submitContractCall(userAddress, VANE_ZAPPER_ID, "zap_deposit_split", [
     new Address(userAddress).toScVal(),
     new Address(tokenIn).toScVal(),
-    nativeToScVal(BigInt(Math.floor(amountStroops)), { type: "i128" }),
+    nativeToScVal(BigInt(Math.round(amountStroops)), { type: "i128" }),
     nativeToScVal(Math.max(1, Math.min(9999, Math.floor(directBps))), { type: "u32" }),
     new Address(targetRouterId).toScVal(),
     new Address(directPair).toScVal(),
@@ -998,7 +998,7 @@ export async function ensureVaultAssetTrustline(
 }
 
 export async function executeWithdraw(userAddress: string, sharesRaw: number): Promise<string> {
-  const shares = BigInt(Math.floor(sharesRaw));
+  const shares = BigInt(Math.round(sharesRaw));
   return submitContractCall(userAddress, getActiveVault().routerId, "withdraw", [
     new Address(userAddress).toScVal(),
     nativeToScVal(shares, { type: "i128" }),
@@ -1010,7 +1010,7 @@ export async function executeHarvest(userAddress: string): Promise<string> {
 }
 
 export async function executeRequestRedeem(userAddress: string, sharesRaw: number): Promise<string> {
-  const shares = BigInt(Math.floor(sharesRaw));
+  const shares = BigInt(Math.round(sharesRaw));
   return submitContractCall(userAddress, getActiveVault().routerId, "request_redeem", [
     new Address(userAddress).toScVal(),
     nativeToScVal(shares, { type: "i128" }),
@@ -1034,7 +1034,7 @@ export async function executeTransferShares(
   toAddress: string,
   sharesRaw: number
 ): Promise<string> {
-  const shares = BigInt(Math.floor(sharesRaw));
+  const shares = BigInt(Math.round(sharesRaw));
   return submitContractCall(fromAddress, getActiveVault().routerId, "transfer", [
     new Address(fromAddress).toScVal(),
     new Address(toAddress).toScVal(),
@@ -1081,7 +1081,7 @@ export async function executeDepositWithPartner(
   minSharesOut: number,
   partnerId: number
 ): Promise<string> {
-  const amt = BigInt(Math.floor(amountStroops));
+  const amt = BigInt(Math.round(amountStroops));
   const minOut = BigInt(Math.max(1, Math.floor(minSharesOut)));
   return submitContractCall(userAddress, getActiveVault().routerId, "deposit_with_partner", [
     new Address(userAddress).toScVal(),
@@ -1097,7 +1097,7 @@ export async function executeWithdrawMin(
   minAssetsOut: number,
   partnerId: number
 ): Promise<string> {
-  const shares = BigInt(Math.floor(sharesRaw));
+  const shares = BigInt(Math.round(sharesRaw));
   const minOut = BigInt(Math.max(1, Math.floor(minAssetsOut)));
   return submitContractCall(userAddress, getActiveVault().routerId, "withdraw_min", [
     new Address(userAddress).toScVal(),
@@ -1112,7 +1112,7 @@ export async function executeWithdrawAssets(
   assetsRaw: number,
   maxSharesInRaw?: number
 ): Promise<string> {
-  const assets = BigInt(Math.floor(assetsRaw));
+  const assets = BigInt(Math.round(assetsRaw));
   const maxSharesIn = BigInt(
     maxSharesInRaw && maxSharesInRaw > 0
       ? Math.ceil(maxSharesInRaw)

@@ -71,7 +71,7 @@ interface VaultsDashboardProps {
   explorerContractBase: string;
   explorerTxBase: string;
   onSync: () => void;
-  onSubmit: () => void;
+  onSubmit: (opts?: { isMax?: boolean }) => void;
   onZapSubmit?: (params: {
     payVaultId: VaultId;
     amountStroops: number;
@@ -82,7 +82,7 @@ interface VaultsDashboardProps {
   onRequestRedeem: () => void;
   onFulfillRedeem: () => void;
   onCancelRedeem: () => void;
-  onTransferShares: () => void;
+  onTransferShares: (opts?: { isMax?: boolean }) => void;
   onHarvest: () => void;
   activityEvents: VaultActivityEvent[];
   activityLoading: boolean;

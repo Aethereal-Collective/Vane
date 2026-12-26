@@ -59,11 +59,11 @@ interface VaultActionPanelProps {
   userLoading?: boolean;
   errorMsg: string;
   onSync: () => void;
-  onSubmit: () => void;
+  onSubmit: (opts?: { isMax?: boolean }) => void;
   onRequestRedeem?: () => void;
   onFulfillRedeem?: () => void;
   onCancelRedeem?: () => void;
-  onTransferShares?: () => void;
+  onTransferShares?: (opts?: { isMax?: boolean }) => void;
   onHarvest: () => void;
   slippageBps?: number;
   setSlippageBps?: (bps: number) => void;
@@ -139,6 +139,7 @@ export function VaultActionPanel({
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [showRoutes, setShowRoutes] = useState(false);
   const [highImpactConfirmed, setHighImpactConfirmed] = useState(false);
+  const [isMaxSelected, setIsMaxSelected] = useState(false);
   const payVault = VAULTS[payVaultId] ?? activeVault;
   const isZapMode = tab === "deposit" && payVault.id !== activeVault.id;
   const activeRoute = useMemo<SmartRouteCandidate | null>(() => {
@@ -172,6 +173,16 @@ export function VaultActionPanel({
   const amountNum = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
   const sharePriceRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
   const isAssetInput = tab === "deposit" || (tab === "withdraw" && withdrawUnit === "assets");
+  const zapAmountStroops =
+    isMaxSelected && isZapMode
+      ? payVault.id === "xlm"
+        ? Math.max(0, payAssetBalance - 20_000_000)
+        : payAssetBalance
+      : Math.round(amountNum * 10_000_000);
+
+  useEffect(() => {
+    setIsMaxSelected(false);
+  }, [tab, withdrawUnit, activeVault.id, payVaultId]);
 
   useEffect(() => {
     setLiveQuoteOut(null);
@@ -260,21 +271,19 @@ export function VaultActionPanel({
   }, [walletAddr, isZapMode, payVault.assetId]);
 
   useEffect(() => {
-    if (!isZapMode || network !== "testnet" || amountNum <= 0) {
-      setRouteBundle(null);
+    setRouteBundle(null);
+    if (!isZapMode || network !== "testnet" || zapAmountStroops <= 0) {
       setRoutesLoading(false);
       return;
     }
-    const stroops = Math.round(amountNum * 10_000_000);
-    if (!Number.isFinite(stroops) || stroops <= 0) {
-      setRouteBundle(null);
+    if (!Number.isFinite(zapAmountStroops) || zapAmountStroops <= 0) {
       setRoutesLoading(false);
       return;
     }
     setRoutesLoading(true);
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      fetchSmartZapRoutes(network, payVault.id, activeVault.id, stroops, slippageBps)
+      fetchSmartZapRoutes(network, payVault.id, activeVault.id, zapAmountStroops, slippageBps)
         .then((bundle) => {
           if (!cancelled) {
             setRouteBundle(bundle);
@@ -289,10 +298,11 @@ export function VaultActionPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isZapMode, network, amountNum, payVault.id, activeVault.id, slippageBps]);
+  }, [isZapMode, network, zapAmountStroops, payVault.id, activeVault.id, slippageBps]);
 
   function applyPercent(pct: number) {
     if (!walletAddr) return;
+    setIsMaxSelected(pct === 100);
     const rawUsdOrShares =
       tab === "deposit"
         ? (isZapMode ? payAssetBalance : userAssetBal) / 10_000_000
@@ -310,9 +320,18 @@ export function VaultActionPanel({
       setAmountInput("0");
       return;
     }
-    const scale = val < 1 ? 10_000 : 100;
-    const floored = Math.floor(val * scale) / scale;
-    setAmountInput(scale === 10_000 ? floored.toFixed(4) : floored.toFixed(2));
+    if (val < 0.001) {
+      const floored = Math.floor(val * 10_000_000) / 10_000_000;
+      setAmountInput(floored.toFixed(7).replace(/\.?0+$/, ""));
+      return;
+    }
+    if (val < 1) {
+      const floored = Math.floor(val * 1_000_000) / 1_000_000;
+      setAmountInput(floored.toFixed(6).replace(/\.?0+$/, ""));
+      return;
+    }
+    const floored = Math.floor(val * 100) / 100;
+    setAmountInput(floored.toFixed(2));
   }
 
   const withdrawAssetsUsd =
@@ -407,7 +426,7 @@ export function VaultActionPanel({
 
   function handleWithdrawClick() {
     if (isSyncWithdraw || !onRequestRedeem) {
-      onSubmit();
+      onSubmit({ isMax: isMaxSelected });
     } else {
       onRequestRedeem();
     }
@@ -537,6 +556,7 @@ export function VaultActionPanel({
             }
             value={amountInput}
             onChange={(e) => {
+              setIsMaxSelected(false);
               const cleaned = e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, "");
               const [head, ...rest] = cleaned.split(".");
               setAmountInput(rest.length > 0 ? `${head}.${rest.join("")}` : head);
@@ -1103,27 +1123,28 @@ export function VaultActionPanel({
             depositPaused ||
             (isZapMode &&
               Boolean(walletAddr) &&
-              (!activeRoute ||
+              (routesLoading ||
+                !activeRoute ||
                 activeRoute.amountOut <= 0 ||
                 (activeRoute.impactSeverity === "critical" && !highImpactConfirmed)))
           }
           onClick={
             !walletAddr
-              ? onConnect ?? onSubmit
+              ? () => (onConnect ? onConnect() : onSubmit())
               : tab === "transfer"
-                ? onTransferShares ?? onSubmit
+                ? () => (onTransferShares ? onTransferShares({ isMax: isMaxSelected }) : onSubmit({ isMax: isMaxSelected }))
                 : tab === "withdraw"
                   ? handleWithdrawClick
                   : isZapMode && onZapSubmit && activeRoute
                     ? () =>
                         void onZapSubmit({
                           payVaultId: payVault.id,
-                          amountStroops: Math.round(amountNum * 10_000_000),
+                          amountStroops: zapAmountStroops,
                           route: activeRoute,
                           minSwappedOut: activeRoute.minSwappedOut,
                           minSharesOut: activeRoute.minSharesOut,
                         })
-                    : onSubmit
+                    : () => onSubmit({ isMax: isMaxSelected })
           }
           className="mt-5 w-full"
         >
