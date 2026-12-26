@@ -283,7 +283,7 @@ export function VaultActionPanel({
     setRoutesLoading(true);
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      fetchSmartZapRoutes(network, payVault.id, activeVault.id, zapAmountStroops, slippageBps)
+      fetchSmartZapRoutes(network, payVault.id, activeVault.id, zapAmountStroops, slippageBps, walletAddr)
         .then((bundle) => {
           if (!cancelled) {
             setRouteBundle(bundle);
@@ -298,7 +298,7 @@ export function VaultActionPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isZapMode, network, zapAmountStroops, payVault.id, activeVault.id, slippageBps]);
+  }, [isZapMode, network, zapAmountStroops, payVault.id, activeVault.id, slippageBps, walletAddr]);
 
   function applyPercent(pct: number) {
     if (!walletAddr) return;

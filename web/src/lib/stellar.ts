@@ -731,12 +731,54 @@ async function fetchSdexBenchmark(
   }
 }
 
+function isRouteUnexecutableError(errText: string): boolean {
+  return /Error\(Budget,\s*ExceededLimit\)|Error\(Contract,\s*#(16|114|3|5)\)/i.test(errText);
+}
+
+async function preflightZapRouteOk(
+  network: NetworkMode,
+  walletAddr: string,
+  method: string,
+  args: xdr.ScVal[]
+): Promise<boolean> {
+  try {
+    const rpcUrl = NETWORK_CONFIG[network].rpcUrl;
+    const contract = new Contract(VANE_ZAPPER_ID);
+    const tx = new TransactionBuilder(new Account(walletAddr, "0"), {
+      fee: "100",
+      networkPassphrase: NETWORK_CONFIG[network].networkPassphrase,
+    })
+      .addOperation(contract.call(method, ...args))
+      .setTimeout(30)
+      .build();
+    const res = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "simulateTransaction",
+        params: { transaction: tx.toXDR() },
+      }),
+    });
+    if (!res.ok) return true;
+    const json = (await res.json()) as { result?: { error?: string } };
+    if (json.result?.error && isRouteUnexecutableError(json.result.error)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 export async function fetchSmartZapRoutes(
   network: NetworkMode,
   fromVaultId: VaultId,
   toVaultId: VaultId,
   amountStroops: number,
-  slippageBps: number
+  slippageBps: number,
+  walletAddr?: string
 ): Promise<SmartRouteBundle | null> {
   if (network !== "testnet" || !VANE_ZAPPER_ID || amountStroops <= 0) return null;
   const topology = getRouteTopology(fromVaultId, toVaultId);
@@ -747,10 +789,11 @@ export async function fetchSmartZapRoutes(
   const toVault = VAULTS[toVaultId];
 
   try {
+    const roundedAmt = BigInt(Math.round(amountStroops));
     const [raw, sdexBenchmark] = await Promise.all([
       simulateRead<Record<string, unknown>>(network, VANE_ZAPPER_ID, "quote_best_route", [
         new Address(fromVault.assetId).toScVal(),
-        nativeToScVal(BigInt(Math.round(amountStroops)), { type: "i128" }),
+        nativeToScVal(roundedAmt, { type: "i128" }),
         new Address(toVault.routerId).toScVal(),
         new Address(topology.directPair).toScVal(),
         new Address(topology.pairA).toScVal(),
@@ -760,6 +803,65 @@ export async function fetchSmartZapRoutes(
       fetchSdexBenchmark(network, fromVaultId, toVaultId, amountStroops),
     ]);
 
+    let directAmountOut = Number(raw.direct_amount_out ?? 0);
+    let multiHopAmountOut = Number(raw.multi_hop_amount_out ?? 0);
+    let splitAmountOut = Number(raw.split_amount_out ?? 0);
+    const splitDirectBps = Number(raw.split_direct_bps ?? 0);
+
+    if (walletAddr && StrKey.isValidEd25519PublicKey(walletAddr)) {
+      const userVal = new Address(walletAddr).toScVal();
+      const fromVal = new Address(fromVault.assetId).toScVal();
+      const amtVal = nativeToScVal(roundedAmt, { type: "i128" });
+      const routerVal = new Address(toVault.routerId).toScVal();
+      const minOne = nativeToScVal(1n, { type: "i128" });
+
+      const [directOk, multiOk, splitOk] = await Promise.all([
+        directAmountOut > 0
+          ? preflightZapRouteOk(network, walletAddr, "zap_deposit", [
+              userVal,
+              fromVal,
+              amtVal,
+              routerVal,
+              new Address(topology.directPair).toScVal(),
+              minOne,
+              minOne,
+            ])
+          : Promise.resolve(false),
+        multiHopAmountOut > 0
+          ? preflightZapRouteOk(network, walletAddr, "zap_deposit_multi_hop", [
+              userVal,
+              fromVal,
+              amtVal,
+              routerVal,
+              new Address(topology.pairA).toScVal(),
+              new Address(midVault.assetId).toScVal(),
+              new Address(topology.pairB).toScVal(),
+              minOne,
+              minOne,
+            ])
+          : Promise.resolve(false),
+        splitAmountOut > 0 && splitDirectBps > 0 && splitDirectBps < 10_000
+          ? preflightZapRouteOk(network, walletAddr, "zap_deposit_split", [
+              userVal,
+              fromVal,
+              amtVal,
+              nativeToScVal(splitDirectBps, { type: "u32" }),
+              routerVal,
+              new Address(topology.directPair).toScVal(),
+              new Address(topology.pairA).toScVal(),
+              new Address(midVault.assetId).toScVal(),
+              new Address(topology.pairB).toScVal(),
+              minOne,
+              minOne,
+            ])
+          : Promise.resolve(false),
+      ]);
+
+      if (!directOk) directAmountOut = 0;
+      if (!multiOk) multiHopAmountOut = 0;
+      if (!splitOk) splitAmountOut = 0;
+    }
+
     return rankSmartRoutes(
       {
         bestKind: Number(raw.best_kind ?? 0),
@@ -767,15 +869,15 @@ export async function fetchSmartZapRoutes(
         bestAmountOut: Number(raw.best_amount_out ?? 0),
         bestEstimatedShares: Number(raw.best_estimated_shares ?? 0),
         bestPriceImpactBps: Number(raw.best_price_impact_bps ?? 0),
-        directAmountOut: Number(raw.direct_amount_out ?? 0),
+        directAmountOut,
         directEstimatedShares: Number(raw.direct_estimated_shares ?? 0),
         directPriceImpactBps: Number(raw.direct_price_impact_bps ?? 0),
-        multiHopAmountOut: Number(raw.multi_hop_amount_out ?? 0),
+        multiHopAmountOut,
         multiHopEstimatedShares: Number(raw.multi_hop_estimated_shares ?? 0),
         multiHopPriceImpactBps: Number(raw.multi_hop_price_impact_bps ?? 0),
-        splitAmountOut: Number(raw.split_amount_out ?? 0),
+        splitAmountOut,
         splitEstimatedShares: Number(raw.split_estimated_shares ?? 0),
-        splitDirectBps: Number(raw.split_direct_bps ?? 0),
+        splitDirectBps,
         splitPriceImpactBps: Number(raw.split_price_impact_bps ?? 0),
       },
       topology,
@@ -867,7 +969,10 @@ export async function executeSdexSwapAndDeposit(params: {
 
   const afterBal = await fetchSacBalance(userAddress, toVault.assetId).catch(() => 0);
   const swappedDelta = afterBal > beforeBal ? afterBal - beforeBal : 0;
-  const depositStroops = swappedDelta > 0 ? swappedDelta : Math.max(1, Math.floor(minSwappedOut));
+  let depositStroops = swappedDelta > 0 ? swappedDelta : Math.max(1, Math.floor(minSwappedOut));
+  if (toVaultId === "xlm" && afterBal > 20_000_000) {
+    depositStroops = Math.min(depositStroops, afterBal - 20_000_000);
+  }
 
   onProgress?.("Step 2/2: Approve vault deposit in your wallet...");
   return submitContractCall(userAddress, toVault.routerId, "deposit", [
