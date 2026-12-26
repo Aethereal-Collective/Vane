@@ -41,15 +41,15 @@ export function FaqSection({
     return [
       {
         id: "vusdc",
-        question: "What do I receive when I deposit USDC?",
+        question: "What do I receive when I deposit USDC, XLM, or EURC?",
         answer:
-          "You get vUSDC in your wallet. Each vUSDC token represents your share of the vault and grows in USDC value as the pools earn interest.",
+          "You receive matching SEP-41 vault shares (vUSDC, vXLM, or vEUR) in your wallet. Each share represents your portion of that isolated vault and grows in underlying value as its pools earn interest.",
       },
       {
         id: "yield-routing",
-        question: "How does Vane pick where my USDC goes?",
+        question: "How does Vane pick where my deposit goes?",
         answer:
-          "Vane spreads your deposit across vetted Stellar pools based on real yield and pool depth. No single pool can take more than its safety limit.",
+          "Vane spreads each vault's deposits across vetted Stellar pools based on real yield and pool depth. No single pool can exceed its on-chain safety limit.",
       },
       {
         id: "withdrawals",

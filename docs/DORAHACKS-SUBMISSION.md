@@ -46,11 +46,11 @@ Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar 
 - **Live Auto-Isolation Proven on Testnet:** When Blend V2 pool `CCEBVD...4HGF` hit `97.97%` utilization on Testnet, Vane's on-chain utilization guard automatically isolated it into `WindDown` (`0%` cap) while keeping user principal safe across DeFindex, Soroswap, and Aquarius.
 
 ### 4. Code Quality & Verification (20 Points)
-- **105/105 Rust Contract Tests (`cargo test`):** `92` `vane-router` + `4` `vane-adapter-blend` + `4` `vane-adapter-soroswap` + `3` `vane-adapter-defindex` + `2` `vane-adapter-aquarius` unit, invariant, and adversarial tests.
+- **Smart Contracts (`cargo test`):** `121/121` (`97` `vane-router` + `11` `vane-zapper` + `4` `vane-adapter-blend` + `4` `vane-adapter-soroswap` + `3` `vane-adapter-defindex` + `2` `vane-adapter-aquarius`) unit, invariant, and adversarial tests.
 - **10/10 Mutation Testing (`scripts/mutation_test.mjs`):** Automated fault-injection suite killing 10/10 security-critical mutants.
 - **29/29 Live Stellar Testnet UAT (`npm run uat:live`):** Live RPC verification across normal, edge, special, unwanted, hack, and exploit categories plus `quote_best_route`.
 - **65 Live Browser E2E Scenarios (`35/35` `e2e_ui_live.mjs` + `30/30` `e2e_edge_cases.mjs`):** Real Chrome + Stellar Testnet verification across all 3 vaults, all 6 Zap directions, and 16 live on-chain exploit probes (`0` console/page errors).
-- **36/36 Web Vitest (`6/6` files) + `3/3` `@vane/mcp` + `4/4` `@vane/sdk` + `2/2` `@vane/cli` + `npm run build` (`0` errors).**
+- **37/37 Web Vitest (`6/6` files) + `3/3` `@vane/mcp` + `4/4` `@vane/sdk` + `2/2` `@vane/cli` + `npm run build` (`0` errors).**
 
 ---
 
@@ -58,9 +58,9 @@ Isolated single-asset curated yield vaults (`vUSDC`, `vXLM`, `vEUR`) on Stellar 
 1. **0:00 - 0:15 (Hook & Live On-Chain Proof):** Open `https://vane.aethereal.top/`, click `Run Live On-Chain Attack Lab`, and show 5/5 real Soroban exploit probes blocked on-chain in real time with no wallet.
 2. **0:15 - 0:45 (Multi-Vault Switching & Live CPI Routing):** Switch across `vUSDC`, `vXLM`, and `vEUR`, showing isolated SAC assets, live Net APY, and Blend V2 auto-isolated at `WindDown (0% cap)` due to `97.97%` utilization.
 3. **0:45 - 1:15 (Deposit, Breakdown & P&L):** Open `/vaults/usdc`, preview shares, show `Breakdown` (`By Venue` / `By Risk Tier`) and `Position & P&L` with `formatVaultAmount` per-asset formatting.
-4. **1:15 - 1:45 (Protocol 30 + Smart Route + MCP + Code Quality):** Show `/risk` Protocol 30 `CAP-84`/`CAP-87` proofs, test `/api/v1/vault/exposure?vault=usdc` (`200`), `/api/v1/agent/risk-graph` (`402`), and `/api/mcp` (`14` tools) in `/docs`, and show `114/114` Rust + `10/10` Mutation tests.
+4. **1:15 - 1:45 (Protocol 30 + Smart Route + MCP + Code Quality):** Show `/risk` Protocol 30 `CAP-84`/`CAP-87` proofs, test `/api/v1/vault/exposure?vault=usdc` (`200`), `/api/v1/agent/risk-graph` (`402`), and `/api/mcp` (`14` tools) in `/docs`, and show `121/121` Rust + `10/10` Mutation tests.
 
 ## Honest Limits
 - **Testnet Pool Depth:** Testnet Soroswap pairs (`EURC/XLM`, `EURC/USDC`) have thin liquidity compared to Mainnet, so Testnet Soroswap adapters use `500 bps` max slippage (`5%`) and small seed deposits (`100 USDC`, `0.50 EURC`).
 - **Single-Deployer Seed Liquidity:** Initial TVL across `vUSDC`, `vXLM`, and `vEUR` is seeded by the project deployer on Stellar Testnet rather than external organic LPs.
-- **Security Audit Status:** Verified by `114` Rust tests, `10/10` mutation tests, and `29/29` live Testnet UAT checks, but not yet formally audited by an external security firm.
+- **Security Audit Status:** Verified by `121` Rust tests, `10/10` mutation tests, and `29/29` live Testnet UAT checks, but not yet formally audited by an external security firm.

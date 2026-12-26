@@ -193,8 +193,8 @@ export function VaultBreakdownPanel({
                     data={slices}
                     dataKey="assets"
                     nameKey="label"
-                    innerRadius={58}
-                    outerRadius={86}
+                    innerRadius={62}
+                    outerRadius={88}
                     paddingAngle={2}
                     stroke="none"
                     isAnimationActive={true}
@@ -232,11 +232,11 @@ export function VaultBreakdownPanel({
                   />
                 </PieChart>
               </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--muted)]">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 leading-none">
+                <div className="font-mono text-[10px] tracking-wider text-[var(--muted)]">
                   Net APY
                 </div>
-                <div className="font-mono text-lg font-semibold text-[var(--fg)]">
+                <div className="font-mono text-base font-semibold text-[var(--fg)]">
                   <NumberTicker
                     value={blendedApyBps / 100}
                     decimals={2}

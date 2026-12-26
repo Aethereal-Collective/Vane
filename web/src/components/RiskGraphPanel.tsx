@@ -545,7 +545,7 @@ export function RiskGraphPanel({
               CAP-84 Muxed Contract Sub-Accounts (W...)
             </span>
             <Badge variant="positive" className="font-mono text-xs">
-              {p30Status ? `$${p30Status.muxedVolumeUsd.toFixed(2)} Routed` : "Live RPC"}
+              {p30Status ? `${p30Status.muxedVolumeUsd.toFixed(2)} XLM Routed` : "Live RPC"}
             </Badge>
           </div>
           <p className="font-mono text-xs text-[var(--muted)] break-all">

@@ -221,6 +221,10 @@ export const MCP_TOOLS = [
           enum: ["usdc", "xlm", "eur"],
           description: "Target vault ID (defaults to xlm).",
         },
+        paymentTxHash: {
+          type: "string",
+          description: "Optional 64-hex Stellar Testnet TX hash proving 0.01 XLM x402 payment.",
+        },
       },
       additionalProperties: false,
     },
@@ -403,6 +407,10 @@ export const MCP_TOOLS = [
         minAssetsOut: {
           type: "number",
           description: "Optional minimum underlying asset amount out (slippage protection).",
+        },
+        partnerId: {
+          type: "number",
+          description: "Optional partner attribution ID (uint32).",
         },
       },
       required: ["userAddress", "shares"],
@@ -986,7 +994,8 @@ export async function handleMcpRpcRequest(
         network: "testnet",
         timelockSeconds: Number(timelockSeconds),
         cap87PqGuardianNonce: Number(pqNonce),
-        cap84Muxed1042VolumeUsdc: Number(muxed1042Vol) / STROOPS,
+        cap84Muxed1042Volume: Number(muxed1042Vol) / STROOPS,
+        assetSymbol: "XLM",
         onChainOracleGuard: onChainOracle
           ? {
               healthy: Boolean(onChainOracle.healthy),
@@ -1035,7 +1044,11 @@ export async function handleMcpRpcRequest(
       const contract = new Contract(activeRouterId);
       const userSc = new Address(userAddress).toScVal();
       const hasMuxed = args.muxedId != null && Number.isFinite(Number(args.muxedId));
-      const methodName = hasMuxed ? "deposit_muxed" : "deposit";
+      const methodName = hasMuxed
+        ? "deposit_muxed"
+        : minSharesStroops > 0n
+          ? "deposit_with_partner"
+          : "deposit";
       const opArgs = hasMuxed
         ? [
             userSc,
@@ -1043,7 +1056,14 @@ export async function handleMcpRpcRequest(
             nativeToScVal(stroops, { type: "i128" }),
             nativeToScVal(minSharesStroops, { type: "i128" }),
           ]
-        : [userSc, nativeToScVal(stroops, { type: "i128" })];
+        : minSharesStroops > 0n
+          ? [
+              userSc,
+              nativeToScVal(stroops, { type: "i128" }),
+              nativeToScVal(minSharesStroops, { type: "i128" }),
+              nativeToScVal(0, { type: "u32" }),
+            ]
+          : [userSc, nativeToScVal(stroops, { type: "i128" })];
 
       const built = new TransactionBuilder(account, {
         fee: "100000",

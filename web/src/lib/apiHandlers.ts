@@ -874,9 +874,11 @@ export async function fetchLiveVaultHistory(
         label: "Genesis Par",
       });
 
+      let runningHwm = 1;
       for (const ev of orderedEvents) {
         const { price, label } = decodeEventPrice(ev);
         if (price === null) continue;
+        runningHwm = Math.max(runningHwm, price);
         const l = Number(ev.ledger ?? 0);
         const ts = ev.ledgerClosedAt
           ? Math.floor(new Date(ev.ledgerClosedAt).getTime() / 1000)
@@ -889,7 +891,7 @@ export async function fetchLiveVaultHistory(
           ledger: keyLedger,
           day: `${new Date(ts * 1000).toISOString().slice(5, 10)} ${new Date(ts * 1000).toISOString().slice(11, 16)}`,
           sharePrice: price,
-          highWaterMark: Math.max(1, price),
+          highWaterMark: runningHwm,
           label: `On-Chain ${label}`,
         });
       }

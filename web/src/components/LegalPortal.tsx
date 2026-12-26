@@ -78,6 +78,10 @@ export function LegalPortal({
       "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
       "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
       "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
+      "CD4CIPW7IA2C4CYZNKKX5DABK3VVITP4Q5J3YM4K2CUGO6OGFN667DLK",
+      "CCUSWBQ4V4HQTMJXQEA66TK3TKA4VWZFJGPN7UQMYSUAM2BBWGCTUXG3",
+      "CAZEILBOTAPTQ4UOVJ446GEK6TDISUSXRTQTSYFP3BOGOFEP5UJ72YGZ",
+      "CDGDBPHGONHM6EH2DMY2O5A4VH2BTFCFZDLJW3RX4A452EXLQB7J4OK7",
       VANE_ZAPPER_ID,
     ]
       .filter(Boolean)
@@ -247,7 +251,7 @@ export function LegalPortal({
                     blockchain state and construct unsigned Soroban transactions for interaction with
                     autonomous smart contracts. Vane is not a bank, broker, investment adviser, custodian, or
                     fiduciary. At no point do the interface maintainers take custody, possession, or unilateral
-                    control over your USDC or vUSDC vault shares.
+                    control over your USDC, XLM, EURC, or vault shares (`vUSDC`, `vXLM`, `vEUR`).
                   </p>
                 </section>
 
@@ -266,14 +270,14 @@ export function LegalPortal({
 
                 <section className="space-y-2">
                   <h3 className="text-base font-semibold text-[var(--fg)]">
-                    3. Vault Shares (vUSDC) & Performance Fees
+                    3. Vault Shares (vUSDC, vXLM, vEUR) &amp; Performance Fees
                   </h3>
                   <p>
-                    Depositing USDC into the Vane Router mints proportional SEP-41 vUSDC shares representing a
-                    pro-rata claim on the vault's underlying net asset value. When share price exceeds its
-                    historical High-Water Mark (HWM), a 10% performance fee is minted on new net gains only (70%
-                    Curator, 30% Protocol Treasury). There are no deposit fees, management fees, or withdrawal
-                    fees charged by the router.
+                    Depositing USDC, XLM, or EURC into the isolated Vane Routers mints proportional SEP-41
+                    vault shares (vUSDC, vXLM, or vEUR) representing a pro-rata claim on that vault's
+                    underlying net asset value. When share price exceeds its historical High-Water Mark (HWM),
+                    a 10% performance fee is minted on new net gains only (70% Curator, 30% Protocol Treasury).
+                    There are no deposit fees, management fees, or withdrawal fees charged by the router.
                   </p>
                 </section>
 
@@ -346,9 +350,10 @@ export function LegalPortal({
                     3. Stablecoin Peg & Issuer Risk
                   </h3>
                   <p>
-                    Vane operates exclusively on Circle USDC on Stellar, and selected liquidity venues expose
-                    pools containing EURC or USDT0. Depegging, reserve impairment, or issuer freeze/clawback
-                    actions on any underlying stablecoin could impair vault redemptions or reduce USD value.
+                    Each Vane vault isolates a single base asset (USDC in vUSDC, XLM in vXLM, or EURC in vEUR)
+                    across vetted Soroban pools. Depegging, reserve impairment, or issuer freeze/clawback
+                    actions on an underlying stablecoin or pool pair asset could impair vault redemptions or
+                    reduce fiat value.
                   </p>
                 </section>
 

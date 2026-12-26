@@ -160,4 +160,11 @@ describe("Vane Hosted MCP Server", () => {
     });
     expect((badWithdraw.result as { isError: boolean }).isError).toBe(true);
   });
+
+  it("exposes paymentTxHash on get_risk_graph and partnerId on build_withdraw_xdr schemas", () => {
+    const riskGraphTool = MCP_TOOLS.find((t) => t.name === "get_risk_graph");
+    expect(riskGraphTool?.inputSchema.properties).toHaveProperty("paymentTxHash");
+    const withdrawTool = MCP_TOOLS.find((t) => t.name === "build_withdraw_xdr");
+    expect(withdrawTool?.inputSchema.properties).toHaveProperty("partnerId");
+  });
 });

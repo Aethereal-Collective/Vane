@@ -3613,3 +3613,140 @@ fn test_audit_fixes_regression_suite() {
         Err(Ok(RouterError::SelectorAbdicated))
     );
 }
+
+#[test]
+fn test_accept_guardian_clears_pq_key() {
+    let h = setup();
+    let pq_pk = soroban_sdk::BytesN::from_array(&h.env, &[0x42u8; 1952]);
+    h.router.set_guardian_pq_key(&pq_pk);
+    assert!(h.router.guardian_pq_key().is_some());
+
+    let new_guardian = Address::generate(&h.env);
+    h.router.submit_guardian(&new_guardian);
+    let t0 = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| li.timestamp = t0 + 86_401);
+    h.router.accept_guardian();
+
+    assert!(h.router.guardian_pq_key().is_none());
+}
+
+#[test]
+fn test_zero_yield_deposit_does_not_reset_rate_accrual_timer() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.token_admin.mint(&bob, &100_0000000);
+
+    h.router.deposit(&alice, &1_000_0000000);
+    h.router.set_max_rate_bps(&2_000u32); // 20% APR max
+
+    // Advance 30 days and have Bob do a zero-yield deposit
+    let t0 = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| {
+        li.timestamp = t0 + 30 * 86_400;
+        li.sequence_number += 1;
+    });
+    h.router.deposit(&bob, &100_0000000);
+
+    // 1% yield arrives 1 second later; because the 30-day accrual window was preserved,
+    // 1% over 30 days (~12% APR) is within 20% APR and should NOT lock excess profit.
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &10_0000000);
+    h.blend.fund_yield(&funder, &10_0000000);
+    h.env.ledger().with_mut(|li| {
+        li.timestamp = t0 + 30 * 86_400 + 1;
+        li.sequence_number += 1;
+    });
+    h.router.harvest_and_accrue();
+    assert_eq!(h.router.locked_profit(), 0);
+}
+
+#[test]
+fn test_full_vault_exit_settles_hwm_fee_on_locked_profit() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+
+    let shares = h.router.deposit(&alice, &1_000_0000000);
+    h.router.set_profit_unlock_period(&21_600u64);
+
+    // Fund 100 USDC yield into Blend, then harvest so profit is locked
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &100_0000000);
+    h.blend.fund_yield(&funder, &100_0000000);
+    let t0 = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| {
+        li.timestamp = t0 + 30 * 86_400;
+        li.sequence_number += 1;
+    });
+    h.router.harvest_and_accrue();
+    assert!(h.router.locked_profit() > 0);
+
+    let roles = h.router.get_roles();
+    let fee_bal_before = h.token.balance(&roles.fee_receiver);
+    let tre_bal_before = h.token.balance(&roles.protocol_treasury);
+
+    // Sole user exits 100% of vault immediately while profit is still locked
+    let user_out = h.router.withdraw(&alice, &shares);
+    let fee_bal_after = h.token.balance(&roles.fee_receiver);
+    let tre_bal_after = h.token.balance(&roles.protocol_treasury);
+
+    // 10% of the accrued gain must be settled to curator + treasury, not dodged
+    let total_fee_paid = (fee_bal_after - fee_bal_before) + (tre_bal_after - tre_bal_before);
+    let gross_gain = user_out + total_fee_paid - 1_000_0000000;
+    assert!(gross_gain > 1_0000000);
+    let expected_fee = gross_gain / 10;
+    assert!(
+        total_fee_paid + 1_000 >= expected_fee && total_fee_paid <= expected_fee + 1_000,
+        "total_fee_paid={}, expected_fee={}",
+        total_fee_paid,
+        expected_fee
+    );
+    assert_eq!(h.router.total_shares(), 0);
+}
+
+#[test]
+fn test_burn_with_locked_profit_does_not_bump_hwm_above_effective_nav() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+
+    h.router.deposit(&alice, &1_000_0000000);
+    h.router.set_profit_unlock_period(&21_600u64);
+
+    let funder = Address::generate(&h.env);
+    h.token_admin.mint(&funder, &100_0000000);
+    h.blend.fund_yield(&funder, &100_0000000);
+    let t0 = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| {
+        li.timestamp = t0 + 30 * 86_400;
+        li.sequence_number += 1;
+    });
+    h.router.harvest_and_accrue();
+    let hwm_before = h.router.get_vault_state().high_water_mark;
+
+    // Burning 1 stroop while profit is locked uses effective_total_assets, not raw_total_assets
+    h.router.burn(&alice, &1i128);
+    let hwm_after = h.router.get_vault_state().high_water_mark;
+    assert_eq!(hwm_before, hwm_after);
+}
+
+#[test]
+fn test_internal_harvest_uses_net_nav_not_phantom_gross_yield() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+    h.router.deposit(&alice, &1_000_0000000);
+
+    // Even if an adapter's APY metric is bumped, if no net underlying balance entered the vault,
+    // realized_yield on harvest_and_accrue must be 0 (net NAV delta).
+    h.blend.update_metrics(&15_000u32, &6_400u32, &1_850u32);
+    let t0 = h.env.ledger().timestamp();
+    h.env.ledger().with_mut(|li| {
+        li.timestamp = t0 + 30 * 86_400;
+        li.sequence_number += 1;
+    });
+    let realized = h.router.harvest_and_accrue();
+    assert_eq!(realized, 0);
+}

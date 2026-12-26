@@ -1819,11 +1819,8 @@ impl VaneRouter {
         } else {
             0
         };
-        let realized_total = if nav_delta > reported_yield {
-            nav_delta
-        } else {
-            reported_yield
-        };
+        let _ = reported_yield;
+        let realized_total = nav_delta;
         Self::set_last_accounted(env, raw_total_assets);
 
         // Morpho Vault V2 maxRate: cap yield velocity per second when enabled
@@ -1864,9 +1861,11 @@ impl VaneRouter {
                 rate_dur = needed_secs.clamp(3_600, 30 * 86_400);
             }
         }
-        env.storage()
-            .instance()
-            .set(&DataKey::LastRateAccrualTs, &now_ts);
+        if realized_total > 0 || !env.storage().instance().has(&DataKey::LastRateAccrualTs) {
+            env.storage()
+                .instance()
+                .set(&DataKey::LastRateAccrualTs, &now_ts);
+        }
 
         let period: u64 = env
             .storage()
@@ -2183,6 +2182,7 @@ impl VaneRouter {
         let prev = roles.guardian.clone();
         roles.guardian = pending.clone();
         env.storage().instance().set(&DataKey::Roles, &roles);
+        env.storage().instance().remove(&DataKey::GuardianPqKey);
         env.storage().instance().remove(&DataKey::PendingGuardian);
         env.storage()
             .instance()
@@ -2815,6 +2815,53 @@ impl VaneRouter {
         Ok(assets_out)
     }
 
+    fn compute_full_exit_fee_split(
+        env: &Env,
+        raw_total_assets: i128,
+        total_shares: i128,
+    ) -> Result<(i128, i128, i128), RouterError> {
+        if raw_total_assets <= 0 || total_shares <= 0 {
+            return Ok((raw_total_assets, 0, 0));
+        }
+        let raw_price = Self::compute_share_price(raw_total_assets, total_shares)?;
+        let hwm: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::HighWaterMark)
+            .unwrap_or(SCALE);
+        let fee_bps: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PerformanceFeeBps)
+            .unwrap_or(1_000);
+        if fee_bps == 0 || raw_price <= hwm {
+            return Ok((raw_total_assets, 0, 0));
+        }
+        let gain_per_share = raw_price - hwm;
+        let total_gain_assets = gain_per_share
+            .checked_mul(total_shares)
+            .ok_or(RouterError::Overflow)?
+            / SCALE;
+        let raw_fee = total_gain_assets
+            .checked_mul(fee_bps as i128)
+            .ok_or(RouterError::Overflow)?
+            / BPS_DENOM;
+        let max_fee = raw_total_assets.saturating_sub(1);
+        let fee_assets = if raw_fee > max_fee { max_fee } else { raw_fee };
+        if fee_assets <= 0 {
+            return Ok((raw_total_assets, 0, 0));
+        }
+        let curator_fee = fee_assets
+            .checked_mul(CURATOR_FEE_SPLIT_BPS)
+            .ok_or(RouterError::Overflow)?
+            / BPS_DENOM;
+        let protocol_fee = fee_assets - curator_fee;
+        let user_assets = raw_total_assets
+            .checked_sub(fee_assets)
+            .ok_or(RouterError::Overflow)?;
+        Ok((user_assets, curator_fee, protocol_fee))
+    }
+
     fn withdraw_core(
         env: &Env,
         user: Address,
@@ -2840,8 +2887,8 @@ impl VaneRouter {
                 .get(&DataKey::TotalShares)
                 .unwrap_or(0);
             let is_full_vault_exit = shares == total_shares && total_shares > 0;
-            let assets_out = if is_full_vault_exit {
-                raw_total_assets
+            let (assets_out, curator_fee, protocol_fee) = if is_full_vault_exit {
+                Self::compute_full_exit_fee_split(env, raw_total_assets, total_shares)?
             } else {
                 let locked_now = Self::current_locked_profit(env);
                 let total_assets = if locked_now >= raw_total_assets {
@@ -2849,8 +2896,13 @@ impl VaneRouter {
                 } else {
                     raw_total_assets - locked_now
                 };
-                Self::convert_to_assets(shares, total_assets, total_shares)?
+                (Self::convert_to_assets(shares, total_assets, total_shares)?, 0, 0)
             };
+            let total_payout = assets_out
+                .checked_add(curator_fee)
+                .ok_or(RouterError::Overflow)?
+                .checked_add(protocol_fee)
+                .ok_or(RouterError::Overflow)?;
             if assets_out <= 0 {
                 return Err(RouterError::InvalidAmount);
             }
@@ -2893,8 +2945,8 @@ impl VaneRouter {
 
             // Serve from idle buffer first, then pull shortfall from active/wind-down adapters
             let mut available = Self::idle_balance(env)?;
-            if available < assets_out {
-                let mut shortfall = assets_out - available;
+            if available < total_payout {
+                let mut shortfall = total_payout - available;
                 let list = Self::ordered_withdraw_adapters(env);
                 for i in 0..list.len() {
                     if shortfall <= 0 {
@@ -2928,16 +2980,25 @@ impl VaneRouter {
                         }
                     }
                 }
-                if available < assets_out {
+                if available < total_payout {
                     return Err(RouterError::InsufficientLiquidity);
                 }
             }
 
-            Self::sub_tracked_idle(env, assets_out)?;
-            Self::adjust_last_accounted(env, -assets_out)?;
+            Self::sub_tracked_idle(env, total_payout)?;
+            Self::adjust_last_accounted(env, -total_payout)?;
             let asset = Self::asset(env)?;
             let token_client = token::Client::new(env, &asset);
             token_client.transfer(&env.current_contract_address(), &user, &assets_out);
+            if curator_fee > 0 || protocol_fee > 0 {
+                let roles = Self::roles(env)?;
+                if curator_fee > 0 {
+                    token_client.transfer(&env.current_contract_address(), &roles.fee_receiver, &curator_fee);
+                }
+                if protocol_fee > 0 {
+                    token_client.transfer(&env.current_contract_address(), &roles.protocol_treasury, &protocol_fee);
+                }
+            }
             Self::bump_instance(env);
 
             Withdrawn {
@@ -3838,6 +3899,9 @@ impl VaneRouter {
         env.storage()
             .instance()
             .set(&DataKey::AnchorSharePrice, &price);
+        env.storage()
+            .instance()
+            .set(&DataKey::LastAnchorRollTs, &env.ledger().timestamp());
         Self::bump_instance(&env);
         PriceAnchorReset {
             guardian: roles.guardian,
@@ -3911,8 +3975,8 @@ impl VaneRouter {
                 .get(&DataKey::TotalShares)
                 .unwrap_or(0);
             let is_full_vault_exit = pending_shares == total_shares && total_shares > 0;
-            let assets_out = if is_full_vault_exit {
-                raw_total_assets
+            let (assets_out, curator_fee, protocol_fee) = if is_full_vault_exit {
+                Self::compute_full_exit_fee_split(env, raw_total_assets, total_shares)?
             } else {
                 let locked_now = Self::current_locked_profit(env);
                 let total_assets = if locked_now >= raw_total_assets {
@@ -3920,8 +3984,13 @@ impl VaneRouter {
                 } else {
                     raw_total_assets - locked_now
                 };
-                Self::convert_to_assets(pending_shares, total_assets, total_shares)?
+                (Self::convert_to_assets(pending_shares, total_assets, total_shares)?, 0, 0)
             };
+            let total_payout = assets_out
+                .checked_add(curator_fee)
+                .ok_or(RouterError::Overflow)?
+                .checked_add(protocol_fee)
+                .ok_or(RouterError::Overflow)?;
             if assets_out <= 0 {
                 return Err(RouterError::InvalidAmount);
             }
@@ -3962,8 +4031,8 @@ impl VaneRouter {
             }
 
             let mut available = Self::idle_balance(env)?;
-            if available < assets_out {
-                let mut shortfall = assets_out - available;
+            if available < total_payout {
+                let mut shortfall = total_payout - available;
                 let list = Self::ordered_withdraw_adapters(env);
                 for i in 0..list.len() {
                     if shortfall <= 0 {
@@ -3997,16 +4066,24 @@ impl VaneRouter {
                         }
                     }
                 }
-                if available < assets_out {
+                if available < total_payout {
                     return Err(RouterError::InsufficientLiquidity);
                 }
             }
 
-            Self::sub_tracked_idle(env, assets_out)?;
-            Self::adjust_last_accounted(env, -assets_out)?;
+            Self::sub_tracked_idle(env, total_payout)?;
+            Self::adjust_last_accounted(env, -total_payout)?;
             let asset = Self::asset(env)?;
             let token_client = token::Client::new(env, &asset);
             token_client.transfer(&env.current_contract_address(), &user, &assets_out);
+            if curator_fee > 0 || protocol_fee > 0 {
+                if curator_fee > 0 {
+                    token_client.transfer(&env.current_contract_address(), &roles.fee_receiver, &curator_fee);
+                }
+                if protocol_fee > 0 {
+                    token_client.transfer(&env.current_contract_address(), &roles.protocol_treasury, &protocol_fee);
+                }
+            }
             Self::bump_instance(env);
 
             RedeemFulfilled {
@@ -4770,16 +4847,18 @@ impl VaneRouter {
             .instance()
             .get(&DataKey::TotalShares)
             .unwrap_or(0);
-        let total_assets = Self::compute_total_assets(env)?;
+        let raw_total_assets = Self::compute_total_assets(env)?;
+        let locked_now = Self::current_locked_profit(env);
+        let effective_total_assets = raw_total_assets.saturating_sub(locked_now);
         let next_total_shares = total_shares
             .checked_sub(amount)
             .ok_or(RouterError::Overflow)?;
-        if next_total_shares == 0 && total_assets > 0 {
+        if next_total_shares == 0 && raw_total_assets > 0 {
             return Err(RouterError::InvalidAmount);
         }
         if next_total_shares > 0 {
-            Self::verify_price_within_anchor(env, total_assets, next_total_shares)?;
-            let new_price = Self::compute_share_price(total_assets, next_total_shares)?;
+            Self::verify_price_within_anchor(env, effective_total_assets, next_total_shares)?;
+            let new_price = Self::compute_share_price(effective_total_assets, next_total_shares)?;
             let hwm: i128 = env
                 .storage()
                 .instance()

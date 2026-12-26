@@ -62,23 +62,23 @@
 
 ## Verification & Security Testing ([UAT Matrix](docs/UAT.md) | [Security Policy](SECURITY.md))
 
-- **Smart Contracts (`cargo test`):** `105/105 PASSED` (`92` `vane-router` + `4` `vane-adapter-blend` + `4` `vane-adapter-soroswap` + `3` `vane-adapter-defindex` + `2` `vane-adapter-aquarius`).
+- **Smart Contracts (`cargo test`):** `121/121 PASSED` (`97` `vane-router` + `11` `vane-zapper` + `4` `vane-adapter-blend` + `4` `vane-adapter-soroswap` + `3` `vane-adapter-defindex` + `2` `vane-adapter-aquarius`).
 - **Mutation Testing (`scripts/mutation_test.mjs`):** `10/10 KILLED (0 SURVIVED)` across 10 targeted security/accounting faults.
 - **Live Stellar Testnet UAT (`npm run uat:live`):** `29/29 PASSED` real `simulateTransaction` checks across `vUSDC`, `vXLM`, `vEUR`, and live `quote_best_route` on `VaneZapper` v2.
 - **Live Browser E2E Suites (`scripts/e2e_ui_live.mjs` & `scripts/e2e_edge_cases.mjs`):** `35/35 PASSED` live UI E2E + `30/30 PASSED` edge-case, 6-way Zap, and 16-probe exploit resistance E2E (`0` console/page errors).
-- **Frontend & Packages:** `36/36` Web Vitest (`6/6` files), `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
+- **Frontend & Packages:** `37/37` Web Vitest (`6/6` files), `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
 
 ## Honest Limits
 
 - **Testnet Pool Depth:** Testnet Soroswap pairs (especially `EURC/XLM` and `EURC/USDC`) have thin liquidity compared to Mainnet, so Testnet Soroswap adapters currently use `500 bps` max slippage (`5%`) and small seed deposits (`100 USDC`, `0.50 EURC`).
 - **Single-Deployer Seed Liquidity:** Initial TVL across `vUSDC`, `vXLM`, and `vEUR` is seeded by the project deployer on Stellar Testnet rather than external organic LPs.
-- **Security Audit Status:** Verified by `114` Rust unit/invariant/adversarial tests, `10/10` automated mutation tests, and `29/29` live Testnet UAT checks (`0` failures), but not yet formally audited by an external security firm.
+- **Security Audit Status:** Verified by `121` Rust unit/invariant/adversarial tests, `10/10` automated mutation tests, and `29/29` live Testnet UAT checks (`0` failures), but not yet formally audited by an external security firm.
 - **Mainnet Rollout:** Mainnet Circle USDC/EURC SAC deployment and institutional custody gates are gated on formal external audit completion.
 
 ## Quick Start
 
 ```bash
-# 1. Smart contracts (114 Rust tests) + 10-mutant fault injection
+# 1. Smart contracts (121 Rust tests) + 10-mutant fault injection
 cd contracts && cargo test && stellar contract build --package vane-router
 cd ../web && node ../scripts/mutation_test.mjs
 

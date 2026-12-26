@@ -212,6 +212,8 @@ export async function fetchFastExposureSnapshot(): Promise<{
       latestLedger?: number;
       protocolVersion?: number;
       paused?: boolean;
+      totalAssets?: number;
+      idleAssets?: number;
       totalAssetsUsd?: number;
       idleAssetsUsd?: number;
       idleBufferPct?: number;
@@ -228,6 +230,7 @@ export async function fetchFastExposureSnapshot(): Promise<{
         utilizationBps: number;
         backstopBps: number;
         capPct: number;
+        realAssets?: number;
         realAssetsUsd: number;
         poolTvlUsd: number | null;
         adapterId: string;
@@ -263,7 +266,7 @@ export async function fetchFastExposureSnapshot(): Promise<{
         backstopBps: Number(e.backstopBps || 0),
         maxAllocationBps: Math.round(Number(e.capPct || 0) * 100),
         maxAbsoluteCap: 0,
-        realAssets: Math.round(Number(e.realAssetsUsd || 0) * 10_000_000),
+        realAssets: Math.round(Number(e.realAssets ?? e.realAssetsUsd ?? 0) * 10_000_000),
         riskTier: tierNum,
         exitProfile: getExitProfile(tag),
         hasClawbackFlag: false,
@@ -273,8 +276,8 @@ export async function fetchFastExposureSnapshot(): Promise<{
     if (Object.keys(tvlMap).length > 0) setLivePoolTvlMap(tvlMap);
     if (Object.keys(splitMap).length > 0) setLiveYieldSplitMap(splitMap);
 
-    const totalAssets = Math.round(Number(body.totalAssetsUsd || 0) * 10_000_000);
-    const idleAssets = Math.round(Number(body.idleAssetsUsd || 0) * 10_000_000);
+    const totalAssets = Math.round(Number(body.totalAssets ?? body.totalAssetsUsd ?? 0) * 10_000_000);
+    const idleAssets = Math.round(Number(body.idleAssets ?? body.idleAssetsUsd ?? 0) * 10_000_000);
     const sharePrice = Math.round(Number(body.sharePrice || 1) * 10_000_000);
     const highWaterMark = Math.round(Number(body.highWaterMark || 1) * 10_000_000);
 
