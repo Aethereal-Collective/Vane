@@ -12,7 +12,7 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 }
 import { forgetShapes } from "skullet";
 import { Skeleton, SkulletProvider } from "skullet/react";
-import { AlertTriangle, ArrowRight, Menu, Moon, Search, Sun, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Bot, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useScroll, useSpring } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { ScrollReveal } from "@/components/motion/scroll-reveal";
@@ -41,6 +41,7 @@ import { VaultsDashboard } from "./components/VaultsDashboard";
 import { VenueRiskTable } from "./components/VenueRiskTable";
 import { InteractiveSecurityPipeline } from "./components/VisualStages";
 import { VaneLogo } from "./components/VaneLogo";
+import { VaneAgentDrawer } from "./components/VaneAgentDrawer";
 import { VaultActionPanel, type ActionTab } from "./components/VaultActionPanel";
 import { WalletMenu } from "./components/WalletMenu";
 import { Button } from "./components/ui/button";
@@ -266,6 +267,7 @@ export default function App() {
   const [copiedId, setCopiedId] = useState<string>("");
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
+  const [agentOpen, setAgentOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
@@ -1619,6 +1621,16 @@ export default function App() {
                   </kbd>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setAgentOpen(true)}
+                  aria-label="Open Vane Agent"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)]"
+                >
+                  <Bot className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span className="hidden sm:inline">Agent</span>
+                </button>
+
                 <Button
                   type="button"
                   variant="outline"
@@ -2244,6 +2256,59 @@ export default function App() {
             open={cmdOpen}
             onOpenChange={setCmdOpen}
             items={commandItems}
+          />
+
+          {!isEmbedMode && !agentOpen && (
+            <button
+              type="button"
+              onClick={() => setAgentOpen(true)}
+              aria-label="Open Vane Agent floating button"
+              className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--fg)] shadow-lg transition-colors hover:border-[var(--accent)]"
+            >
+              <Bot className="h-4 w-4 text-[var(--accent)]" />
+              <span>Vane Agent</span>
+            </button>
+          )}
+
+          <VaneAgentDrawer
+            open={agentOpen}
+            onClose={() => setAgentOpen(false)}
+            activeVaultId={vaultId}
+            walletAddr={walletAddr}
+            onExecuteAction={(action) => {
+              if (action.kind === "connect_wallet") {
+                requestConnect();
+                return;
+              }
+              if (action.kind === "open_risk") {
+                navigateTo({ view: "risk" });
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "open_docs") {
+                openDocs("api");
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "open_vault" && action.vaultId) {
+                navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "prefill_deposit" && action.vaultId) {
+                setTab("deposit");
+                if (action.amount) setAmountInput(action.amount);
+                navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "prefill_withdraw" && action.vaultId) {
+                setTab("withdraw");
+                if (action.amount) setAmountInput(action.amount);
+                navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
+                setAgentOpen(false);
+              }
+            }}
           />
         </div>
       </TooltipProvider>

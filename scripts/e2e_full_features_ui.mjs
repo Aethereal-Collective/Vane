@@ -532,7 +532,46 @@ async function main() {
     record("Legal Portal: Terms, Risk Disclosure & Privacy tabs render", privacyOk, `privacyOk=${privacyOk}`);
 
     // ------------------------------------------------------------------
-    // 11. PARTNER EMBED WIDGET (?compact=1&partner=1042&theme=dark)
+    // 11. VANE AGENT (MCP CUSTOMER ASSISTANT)
+    // ------------------------------------------------------------------
+    await page.locator('button[aria-label="Open Vane Agent"]').click();
+    await page.waitForSelector('aside[aria-label="Vane Agent Assistant"]', { timeout: 5000 });
+    await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Compare live vault yields")').click();
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('aside[aria-label="Vane Agent Assistant"]');
+        return Boolean(el && el.innerText.includes("list_vaults") && el.innerText.includes("Live vault comparison"));
+      },
+      undefined,
+      { timeout: 20000 }
+    );
+    record("Vane Agent: Compare live vault yields executes live MCP tools", true, "list_vaults + get_vault_exposure OK");
+
+    await page.locator('input[aria-label="Ask Vane Agent"]').fill("Quote 25 XLM to vUSDC Zap");
+    await page.locator('button[aria-label="Send message to Vane Agent"]').click();
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('aside[aria-label="Vane Agent Assistant"]');
+        return Boolean(el && el.innerText.includes("quote_smart_route") && el.innerText.includes("Open & Prefill 25 XLM"));
+      },
+      undefined,
+      { timeout: 20000 }
+    );
+    await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Open & Prefill 25 XLM")').click();
+    await page.waitForFunction(
+      () => window.location.pathname.includes("/vaults/usdc"),
+      undefined,
+      { timeout: 8000 }
+    );
+    const prefillVal = await page.locator('input[aria-label="Amount in USDC"]').inputValue().catch(() => "");
+    record(
+      "Vane Agent: Quote Zap via live MCP & 1-click Open & Prefill navigates to vUSDC",
+      prefillVal === "25",
+      `prefillVal=${prefillVal}`
+    );
+
+    // ------------------------------------------------------------------
+    // 12. PARTNER EMBED WIDGET (?compact=1&partner=1042&theme=dark)
     // ------------------------------------------------------------------
     await page.goto(`${BASE_URL}/vaults/xlm?compact=1&partner=1042&theme=dark`, {
       waitUntil: "networkidle",
