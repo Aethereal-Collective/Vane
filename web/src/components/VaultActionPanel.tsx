@@ -77,6 +77,13 @@ interface VaultActionPanelProps {
   hideBalances?: boolean;
   instantFreeLiquidityUsd?: number;
   venues?: VenueRiskInput[];
+  prefillSignal?: {
+    targetVault: VaultId;
+    tab: ActionTab;
+    payAsset?: VaultId;
+    amount?: string;
+    nonce: number;
+  } | null;
   onZapSubmit?: (params: {
     payVaultId: VaultId;
     amountStroops: number;
@@ -124,6 +131,7 @@ export function VaultActionPanel({
   hideBalances = false,
   instantFreeLiquidityUsd,
   venues = [],
+  prefillSignal = null,
   onZapSubmit,
 }: VaultActionPanelProps) {
   const [showDetails, setShowDetails] = useState(partnerId > 0);
@@ -224,14 +232,37 @@ export function VaultActionPanel({
     };
   }, [network, activeVault.id, tab, withdrawUnit, amountNum]);
 
+  const lastAppliedPrefillNonceRef = useRef<number>(0);
+
   useEffect(() => {
-    setPayVaultId(activeVault.id);
+    const nextPayVault =
+      prefillSignal &&
+      prefillSignal.targetVault === activeVault.id &&
+      prefillSignal.tab === "deposit" &&
+      prefillSignal.nonce !== lastAppliedPrefillNonceRef.current
+        ? (prefillSignal.payAsset ?? activeVault.id)
+        : activeVault.id;
+    setPayVaultId(nextPayVault);
     setLiveQuoteOut(null);
     setRouteBundle(null);
     setSelectedRouteId(null);
     setShowRoutes(false);
     setHighImpactConfirmed(false);
-  }, [activeVault.id]);
+  }, [activeVault.id, prefillSignal]);
+
+  useEffect(() => {
+    if (!prefillSignal || prefillSignal.targetVault !== activeVault.id) return;
+    if (prefillSignal.nonce === lastAppliedPrefillNonceRef.current) return;
+    lastAppliedPrefillNonceRef.current = prefillSignal.nonce;
+    if (prefillSignal.amount !== undefined) {
+      tabDraftsRef.current[prefillSignal.tab] = prefillSignal.amount;
+      setAmountInput(prefillSignal.amount);
+    }
+    if (prefillSignal.tab === "deposit") {
+      setPayVaultId(prefillSignal.payAsset ?? activeVault.id);
+    }
+    setTab(prefillSignal.tab);
+  }, [prefillSignal, activeVault.id, setAmountInput, setTab]);
 
   useEffect(() => {
     if (tab !== "deposit") {

@@ -99,6 +99,13 @@ interface VaultsDashboardProps {
   onConnect: () => void;
   walletNetworkMismatch?: boolean;
   walletNetworkName?: string;
+  prefillSignal?: {
+    targetVault: VaultId;
+    tab: ActionTab;
+    payAsset?: VaultId;
+    amount?: string;
+    nonce: number;
+  } | null;
   onFundTestnet?: () => void | Promise<boolean | void>;
   hideBalances: boolean;
   compactNumbers: boolean;
@@ -158,6 +165,7 @@ export function VaultsDashboard({
   onConnect,
   walletNetworkMismatch = false,
   walletNetworkName = "",
+  prefillSignal = null,
   onFundTestnet,
   hideBalances,
   compactNumbers,
@@ -785,6 +793,7 @@ export function VaultsDashboard({
               onConnect={onConnect}
               walletNetworkMismatch={walletNetworkMismatch}
               walletNetworkName={walletNetworkName}
+              prefillSignal={prefillSignal}
               onFundTestnet={onFundTestnet}
               hideBalances={hideBalances}
               instantFreeLiquidityUsd={instantFreeLiquidityUsd}

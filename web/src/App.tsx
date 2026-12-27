@@ -268,6 +268,13 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
   const [agentOpen, setAgentOpen] = useState<boolean>(false);
+  const [agentPrefill, setAgentPrefill] = useState<{
+    targetVault: VaultId;
+    tab: ActionTab;
+    payAsset?: VaultId;
+    amount?: string;
+    nonce: number;
+  } | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
@@ -1498,6 +1505,7 @@ export default function App() {
                 onConnect={requestConnect}
                 walletNetworkMismatch={walletNetworkMismatch}
                 walletNetworkName={walletNetworkName}
+                prefillSignal={agentPrefill}
                 onFundTestnet={handleFundTestnet}
                 hideBalances={hideBalances}
                 instantFreeLiquidityUsd={(vault?.totalAssets ?? 0) / 10_000_000}
@@ -2213,6 +2221,7 @@ export default function App() {
                 onConnect={requestConnect}
                 walletNetworkMismatch={walletNetworkMismatch}
                 walletNetworkName={walletNetworkName}
+                prefillSignal={agentPrefill}
                 onFundTestnet={handleFundTestnet}
                 hideBalances={hideBalances}
                 compactNumbers={compactNumbers}
@@ -2298,6 +2307,13 @@ export default function App() {
               if (action.kind === "prefill_deposit" && action.vaultId) {
                 setTab("deposit");
                 if (action.amount) setAmountInput(action.amount);
+                setAgentPrefill({
+                  targetVault: action.vaultId,
+                  tab: "deposit",
+                  payAsset: action.payAsset ?? action.vaultId,
+                  amount: action.amount,
+                  nonce: Date.now(),
+                });
                 navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
                 setAgentOpen(false);
                 return;
@@ -2305,6 +2321,12 @@ export default function App() {
               if (action.kind === "prefill_withdraw" && action.vaultId) {
                 setTab("withdraw");
                 if (action.amount) setAmountInput(action.amount);
+                setAgentPrefill({
+                  targetVault: action.vaultId,
+                  tab: "withdraw",
+                  amount: action.amount,
+                  nonce: Date.now(),
+                });
                 navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
                 setAgentOpen(false);
               }

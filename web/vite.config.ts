@@ -8,6 +8,7 @@ import {
   fetchLiveVaultHistory,
   handleRiskGraphRequest,
 } from "./src/lib/apiHandlers";
+import { handleAgentAssistRequest } from "./src/lib/agentApiHandler";
 
 function vaneApiPlugin(env: Record<string, string>): Plugin {
   return {
@@ -50,6 +51,25 @@ function vaneApiPlugin(env: Record<string, string>): Plugin {
             if (typeof v === "string") res.setHeader(k, v);
           }
           res.end(JSON.stringify(out.body, null, 2));
+          return;
+        }
+
+        if (url === "/api/v1/agent/assist" && req.method === "POST") {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          try {
+            const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+            const out = await handleAgentAssistRequest(parsed, env);
+            res.statusCode = out.status;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify(out.body, null, 2));
+          } catch {
+            res.statusCode = 400;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ error: "Invalid JSON body" }));
+          }
           return;
         }
 

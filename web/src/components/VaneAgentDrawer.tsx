@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowRight, Bot, Send, Terminal, X } from "lucide-react";
 import {
   AGENT_STARTER_PROMPTS,
-  runVaneAgentTurn,
+  queryVaneAgentAssist,
   type AgentAction,
   type AgentToolTrace,
 } from "../lib/agentAssist";
@@ -46,12 +46,25 @@ export function VaneAgentDrawer({
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [agentMode, setAgentMode] = useState<"live-mcp" | "ai-mcp">("live-mcp");
+  const sessionIdRef = useRef<string>(
+    `ses_vane_${
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
+        : Math.random().toString(36).slice(2, 14)
+    }`
+  );
 
   if (!open) return null;
 
   async function submitPrompt(promptText: string) {
     const clean = promptText.trim();
     if (!clean || busy) return;
+
+    const history = messages
+      .filter((m) => m.id !== "welcome")
+      .slice(-6)
+      .map((m) => ({ role: m.role, text: m.text }));
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -63,10 +76,15 @@ export function VaneAgentDrawer({
     setBusy(true);
 
     try {
-      const reply = await runVaneAgentTurn(clean, {
+      const reply = await queryVaneAgentAssist(clean, {
         activeVaultId,
         walletAddr,
+        sessionId: sessionIdRef.current,
+        history,
       });
+      if (reply.mode === "llm+mcp") {
+        setAgentMode("ai-mcp");
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -104,7 +122,7 @@ export function VaneAgentDrawer({
           <Bot className="h-4 w-4 text-[var(--accent)]" />
           <span className="text-sm font-semibold text-[var(--fg)]">Vane Agent</span>
           <Badge variant="outline" className="font-mono text-[10px]">
-            Live MCP
+            {agentMode === "ai-mcp" ? "AI + MCP" : "Live MCP"}
           </Badge>
         </div>
         <Button

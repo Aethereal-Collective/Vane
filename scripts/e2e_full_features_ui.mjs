@@ -532,7 +532,7 @@ async function main() {
     record("Legal Portal: Terms, Risk Disclosure & Privacy tabs render", privacyOk, `privacyOk=${privacyOk}`);
 
     // ------------------------------------------------------------------
-    // 11. VANE AGENT (MCP CUSTOMER ASSISTANT)
+    // 11. VANE AGENT (LLM + LIVE MCP CUSTOMER ASSISTANT)
     // ------------------------------------------------------------------
     await page.locator('button[aria-label="Open Vane Agent"]').click();
     await page.waitForSelector('aside[aria-label="Vane Agent Assistant"]', { timeout: 5000 });
@@ -540,12 +540,26 @@ async function main() {
     await page.waitForFunction(
       () => {
         const el = document.querySelector('aside[aria-label="Vane Agent Assistant"]');
-        return Boolean(el && el.innerText.includes("list_vaults") && el.innerText.includes("Live vault comparison"));
+        return Boolean(
+          el &&
+            el.innerText.includes("list_vaults") &&
+            el.innerText.includes("get_vault_exposure") &&
+            el.innerText.includes("%") &&
+            el.innerText.includes("Open vXLM")
+        );
       },
       undefined,
-      { timeout: 20000 }
+      { timeout: 25000 }
     );
-    record("Vane Agent: Compare live vault yields executes live MCP tools", true, "list_vaults + get_vault_exposure OK");
+    const agentBadge = await page
+      .locator('aside[aria-label="Vane Agent Assistant"]')
+      .innerText();
+    const isAiMode = agentBadge.includes("AI + MCP");
+    record(
+      "Vane Agent: Compare live vault yields executes live MCP tools",
+      true,
+      `list_vaults + get_vault_exposure OK (${isAiMode ? "AI + MCP" : "Live MCP"})`
+    );
 
     await page.locator('input[aria-label="Ask Vane Agent"]').fill("Quote 25 XLM to vUSDC Zap");
     await page.locator('button[aria-label="Send message to Vane Agent"]').click();
@@ -555,7 +569,7 @@ async function main() {
         return Boolean(el && el.innerText.includes("quote_smart_route") && el.innerText.includes("Open & Prefill 25 XLM"));
       },
       undefined,
-      { timeout: 20000 }
+      { timeout: 25000 }
     );
     await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Open & Prefill 25 XLM")').click();
     await page.waitForFunction(
@@ -563,7 +577,8 @@ async function main() {
       undefined,
       { timeout: 8000 }
     );
-    const prefillVal = await page.locator('input[aria-label="Amount in USDC"]').inputValue().catch(() => "");
+    await page.waitForSelector('input[aria-label="Amount in XLM"]', { timeout: 8000 });
+    const prefillVal = await page.locator('input[aria-label="Amount in XLM"]').inputValue().catch(() => "");
     record(
       "Vane Agent: Quote Zap via live MCP & 1-click Open & Prefill navigates to vUSDC",
       prefillVal === "25",

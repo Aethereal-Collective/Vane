@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { AGENT_STARTER_PROMPTS, runVaneAgentTurn, type McpTransport } from "../agentAssist";
+import {
+  AGENT_STARTER_PROMPTS,
+  queryVaneAgentAssist,
+  runVaneAgentTurn,
+  type McpTransport,
+} from "../agentAssist";
+import { handleAgentAssistRequest } from "../agentApiHandler";
+import * as mcpHandler from "../mcpHandler";
 
 function createMockMcp(): McpTransport {
   return vi.fn(async (toolName: string, args: Record<string, unknown>) => {
@@ -122,5 +129,84 @@ describe("Vane Agent MCP Assistant (agentAssist.ts)", () => {
     });
     expect(help.text).toContain("14-tool Stellar MCP server");
     expect(help.text).not.toContain("—");
+  });
+
+  it("synthesizes LLM + MCP reply via OpenCode Go and strips em-dashes", async () => {
+    const spy = vi.spyOn(mcpHandler, "handleMcpRpcRequest").mockImplementation(async (req) => {
+      const name = (req.params as { name?: string })?.name;
+      const args = (req.params as { arguments?: { vault?: string } })?.arguments;
+      if (name === "list_vaults") {
+        return {
+          jsonrpc: "2.0",
+          id: 1,
+          result: { content: [{ type: "text", text: JSON.stringify({ vaults: [{ id: "usdc" }, { id: "xlm" }, { id: "eur" }] }) }] },
+        };
+      }
+      const apy = args?.vault === "eur" ? 626 : args?.vault === "xlm" ? 349 : 9;
+      return {
+        jsonrpc: "2.0",
+        id: 1,
+        result: { content: [{ type: "text", text: JSON.stringify({ blendedApyBps: apy, totalAssets: 100 }) }] },
+      };
+    });
+
+    const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>;
+      expect(headers["User-Agent"]).toBe("vane-agent/1.0");
+      expect(headers["x-opencode-session"]).toBe("ses_vane_test_123");
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "vEUR leads — 6.26% Net APY right now." } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as unknown as typeof fetch;
+
+    const out = await handleAgentAssistRequest(
+      {
+        message: "Compare live vault yields",
+        activeVaultId: "xlm",
+        sessionId: "ses_vane_test_123",
+      },
+      {
+        VANE_AGENT_API_KEY: "test-api-key-placeholder",
+        VANE_AGENT_BASE_URL: "https://opencode.ai/zen/go/v1",
+        VANE_AGENT_MODEL: "deepseek-v4.1-flash",
+      },
+      mockFetch
+    );
+
+    expect(out.status).toBe(200);
+    expect("mode" in out.body && out.body.mode).toBe("llm+mcp");
+    if ("mode" in out.body) {
+      expect(out.body.text).toBe("vEUR leads, 6.26% Net APY right now.");
+      expect(out.body.text).not.toContain("—");
+      expect(out.body.toolTraces.length).toBeGreaterThanOrEqual(4);
+      expect(out.body.actions.length).toBeGreaterThan(0);
+    }
+
+    const fallbackOut = await handleAgentAssistRequest(
+      { message: "Compare live vault yields", activeVaultId: "xlm" },
+      {},
+      mockFetch
+    );
+    expect(fallbackOut.status).toBe(200);
+    if ("mode" in fallbackOut.body) {
+      expect(fallbackOut.body.mode).toBe("mcp-fallback");
+      expect(fallbackOut.body.text).toContain("6.26%");
+    }
+
+    const clientReply = await queryVaneAgentAssist("Compare live vault yields", {
+      activeVaultId: "xlm",
+      walletAddr: "",
+      mcpCall: createMockMcp(),
+      fetchImpl: (async () => {
+        throw new Error("offline");
+      }) as unknown as typeof fetch,
+    });
+    expect(clientReply.mode).toBe("mcp-fallback");
+    expect(clientReply.text).toContain("6.26%");
+
+    spy.mockRestore();
   });
 });
