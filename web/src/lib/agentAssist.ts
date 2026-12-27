@@ -33,10 +33,19 @@ export interface AgentReply {
   model?: string;
 }
 
+export interface AgentToolEvent {
+  id: string;
+  tool: string;
+  status: "pending" | "complete" | "error";
+  summary?: string;
+  latencyMs?: number;
+}
+
 export interface AgentContext {
   activeVaultId: VaultId;
   walletAddr: string;
   mcpCall?: McpTransport;
+  onToolEvent?: (ev: AgentToolEvent) => void;
 }
 
 export interface AgentAssistQueryContext extends AgentContext {
@@ -110,32 +119,82 @@ function assetLabel(id: VaultId): string {
   return id === "usdc" ? "USDC" : id === "eur" ? "EUR" : "XLM";
 }
 
+const ROUTE_KIND_LABELS: Record<string, string> = {
+  direct: "Direct Pool",
+  multi_hop: "2-Hop Smart Route",
+  split: "Split Smart Route",
+};
+
+export function extractSmartRouteSummary(d: Record<string, unknown>): {
+  routeName: string;
+  estimatedShares: number;
+  priceImpactPct: number;
+  amountOut: number;
+} {
+  const best =
+    d.bestRoute && typeof d.bestRoute === "object" && !Array.isArray(d.bestRoute)
+      ? (d.bestRoute as Record<string, unknown>)
+      : null;
+
+  const rawKind = best ? String(best.kind || "") : "";
+  const routeName =
+    typeof d.routeLabel === "string" && d.routeLabel.trim()
+      ? d.routeLabel.trim()
+      : typeof d.bestRoute === "string" && d.bestRoute.trim()
+        ? d.bestRoute.trim()
+        : ROUTE_KIND_LABELS[rawKind] || "Smart Route";
+
+  const estimatedShares = Number(
+    best?.estimatedShares ?? d.estimatedSharesOut ?? d.estimatedShares ?? 0
+  );
+  const priceImpactPct = Number(best?.priceImpactPct ?? d.priceImpactPct ?? 0);
+  const amountOut = Number(best?.amountOut ?? d.amountOut ?? 0);
+
+  return {
+    routeName,
+    estimatedShares: Number.isFinite(estimatedShares) ? estimatedShares : 0,
+    priceImpactPct: Number.isFinite(priceImpactPct) ? priceImpactPct : 0,
+    amountOut: Number.isFinite(amountOut) ? amountOut : 0,
+  };
+}
+
+let toolSeq = 0;
+
 async function tracedCall(
   mcpCall: McpTransport,
   traces: AgentToolTrace[],
   tool: string,
   args: Record<string, unknown>,
-  summarize: (data: Record<string, unknown>) => string
+  summarize: (data: Record<string, unknown>) => string,
+  onToolEvent?: (ev: AgentToolEvent) => void
 ): Promise<Record<string, unknown> | null> {
   const t0 = Date.now();
+  const id = `tool-${++toolSeq}-${t0}`;
+  onToolEvent?.({ id, tool, status: "pending" });
   try {
     const data = await mcpCall(tool, args);
+    const latencyMs = Date.now() - t0;
+    const summary = summarize(data);
     traces.push({
       tool,
       args,
       status: "ok",
-      latencyMs: Date.now() - t0,
-      summary: summarize(data),
+      latencyMs,
+      summary,
     });
+    onToolEvent?.({ id, tool, status: "complete", summary, latencyMs });
     return data;
   } catch (err) {
+    const latencyMs = Date.now() - t0;
+    const summary = err instanceof Error ? err.message : String(err);
     traces.push({
       tool,
       args,
       status: "error",
-      latencyMs: Date.now() - t0,
-      summary: err instanceof Error ? err.message : String(err),
+      latencyMs,
+      summary,
     });
+    onToolEvent?.({ id, tool, status: "error", summary, latencyMs });
     return null;
   }
 }
@@ -147,6 +206,7 @@ export async function runVaneAgentTurn(
   const query = rawQuery.trim();
   const lower = query.toLowerCase();
   const mcpCall = context.mcpCall ?? defaultMcpCall;
+  const onToolEvent = context.onToolEvent;
   const traces: AgentToolTrace[] = [];
 
   // 1. Cross-Asset Smart Route Zap Quote (e.g. "zap 25 xlm to vusdc", "swap 10 usdc ke veur")
@@ -170,15 +230,18 @@ export async function runVaneAgentTurn(
         traces,
         "quote_smart_route",
         { fromAsset: fromVault, toVault, amount: Number(amountStr) },
-        (d) =>
-          `${String(d.routeLabel || d.bestRoute || "Best Route")} (${Number(d.estimatedSharesOut || 0).toFixed(4)} ${vaultLabel(toVault)})`
+        (d) => {
+          const s = extractSmartRouteSummary(d);
+          return `${s.routeName} (${s.estimatedShares.toFixed(4)} ${vaultLabel(toVault)})`;
+        },
+        onToolEvent
       );
       if (quote) {
-        const sharesOut = Number(quote.estimatedSharesOut || 0).toFixed(4);
-        const impact = Number(quote.priceImpactPct || 0).toFixed(2);
-        const routeName = String(quote.routeLabel || quote.bestRoute || "Smart Route");
+        const s = extractSmartRouteSummary(quote);
+        const sharesOut = s.estimatedShares.toFixed(4);
+        const impact = s.priceImpactPct.toFixed(2);
         return {
-          text: `Live Smart Route quote for ${amountStr} ${assetLabel(fromVault)} into ${vaultLabel(toVault)}: ${routeName}, est. ${sharesOut} ${vaultLabel(toVault)} (${impact}% price impact) in 1 atomic transaction.`,
+          text: `Live Smart Route quote for ${amountStr} ${assetLabel(fromVault)} into ${vaultLabel(toVault)}: ${s.routeName}, est. ${sharesOut} ${vaultLabel(toVault)} (${impact}% price impact) in 1 atomic transaction.`,
           toolTraces: traces,
           actions: [
             {
@@ -204,7 +267,8 @@ export async function runVaneAgentTurn(
       traces,
       "preview_withdraw",
       { vault: targetVault, shares: Number(amountStr) },
-      (d) => `${Number(d.estimatedAssetsOut || 0).toFixed(4)} ${assetLabel(targetVault)}`
+      (d) => `${Number(d.estimatedAssetsOut || 0).toFixed(4)} ${assetLabel(targetVault)}`,
+      onToolEvent
     );
     const outAmt = wd ? Number(wd.estimatedAssetsOut || 0).toFixed(4) : amountStr;
     return {
@@ -231,7 +295,8 @@ export async function runVaneAgentTurn(
       traces,
       "preview_deposit",
       { vault: targetVault, amountUsdc: Number(amountStr) },
-      (d) => `${Number(d.estimatedShares || 0).toFixed(4)} ${vaultLabel(targetVault)}`
+      (d) => `${Number(d.estimatedShares || 0).toFixed(4)} ${vaultLabel(targetVault)}`,
+      onToolEvent
     );
     const estShares = dep ? Number(dep.estimatedShares || 0).toFixed(4) : amountStr;
     const price = dep ? Number(dep.sharePrice || 1).toFixed(4) : "1.0000";
@@ -268,7 +333,8 @@ export async function runVaneAgentTurn(
           traces,
           "get_user_position",
           { vault: v, userAddress: context.walletAddr },
-          (d) => `${Number(d.shares || 0).toFixed(4)} ${vaultLabel(v)}`
+          (d) => `${Number(d.shares || 0).toFixed(4)} ${vaultLabel(v)}`,
+          onToolEvent
         )
       )
     );
@@ -300,14 +366,16 @@ export async function runVaneAgentTurn(
         traces,
         "get_safety_alerts",
         { vault: context.activeVaultId },
-        (d) => `${Array.isArray(d.alerts) ? d.alerts.length : 0} live alerts`
+        (d) => `${Array.isArray(d.alerts) ? d.alerts.length : 0} live alerts`,
+        onToolEvent
       ),
       tracedCall(
         mcpCall,
         traces,
         "get_protocol30_status",
         { vault: context.activeVaultId },
-        (d) => `PQ nonce #${String(d.cap87PqGuardianNonce ?? 0)}, timelock ${String(d.timelockSeconds ?? 86400)}s`
+        (d) => `PQ nonce #${String(d.cap87PqGuardianNonce ?? 0)}, timelock ${String(d.timelockSeconds ?? 86400)}s`,
+        onToolEvent
       ),
     ]);
     const alertList = Array.isArray(alerts?.alerts)
@@ -326,7 +394,14 @@ export async function runVaneAgentTurn(
 
   // 6. Compare Live Vault Yields / Best APY
   if (/\b(apy|yield|best|compare|banding|vault|terbaik|bunga)\b/.test(lower)) {
-    await tracedCall(mcpCall, traces, "list_vaults", {}, (d) => `${Array.isArray(d.vaults) ? d.vaults.length : 3} vaults`);
+    await tracedCall(
+      mcpCall,
+      traces,
+      "list_vaults",
+      {},
+      (d) => `${Array.isArray(d.vaults) ? d.vaults.length : 3} vaults`,
+      onToolEvent
+    );
     const exposures = await Promise.all(
       (["xlm", "usdc", "eur"] as VaultId[]).map((v) =>
         tracedCall(
@@ -334,7 +409,8 @@ export async function runVaneAgentTurn(
           traces,
           "get_vault_exposure",
           { vault: v },
-          (d) => `Net APY ${(Number(d.blendedApyBps || 0) / 100).toFixed(2)}%`
+          (d) => `Net APY ${(Number(d.blendedApyBps || 0) / 100).toFixed(2)}%`,
+          onToolEvent
         )
       )
     );
@@ -373,7 +449,8 @@ export async function runVaneAgentTurn(
     traces,
     "get_vault_exposure",
     { vault: context.activeVaultId },
-    (d) => `APY ${(Number(d.blendedApyBps || 0) / 100).toFixed(2)}%`
+    (d) => `APY ${(Number(d.blendedApyBps || 0) / 100).toFixed(2)}%`,
+    onToolEvent
   );
   const activeApy = snap ? (Number(snap.blendedApyBps || 0) / 100).toFixed(2) : "--";
   return {

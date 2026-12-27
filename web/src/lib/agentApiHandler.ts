@@ -154,7 +154,7 @@ export async function handleAgentAssistRequest(
       body: JSON.stringify({
         model,
         temperature: 0.2,
-        max_tokens: 260,
+        max_tokens: 800,
         messages,
       }),
       signal: AbortSignal.timeout(10000),

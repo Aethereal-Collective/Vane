@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   AGENT_STARTER_PROMPTS,
+  extractSmartRouteSummary,
   queryVaneAgentAssist,
   runVaneAgentTurn,
   type McpTransport,
 } from "../agentAssist";
 import { handleAgentAssistRequest } from "../agentApiHandler";
+import { handleVaneChatRequest } from "../vaneChatBot";
 import * as mcpHandler from "../mcpHandler";
 
 function createMockMcp(): McpTransport {
@@ -206,6 +208,83 @@ describe("Vane Agent MCP Assistant (agentAssist.ts)", () => {
     });
     expect(clientReply.mode).toBe("mcp-fallback");
     expect(clientReply.text).toContain("6.26%");
+
+    spy.mockRestore();
+  });
+
+  it("parses nested live quote_smart_route bestRoute object without [object Object]", async () => {
+    const nestedMcp: McpTransport = vi.fn(async () => ({
+      bestRoute: {
+        kind: "direct",
+        directBps: 10000,
+        amountOut: 1.95,
+        estimatedShares: 8.7412,
+        priceImpactPct: 0.38,
+      },
+    }));
+
+    const parsed = extractSmartRouteSummary({
+      bestRoute: { kind: "direct", estimatedShares: 8.7412, priceImpactPct: 0.38 },
+    });
+    expect(parsed.routeName).toBe("Direct Pool");
+    expect(parsed.estimatedShares).toBeCloseTo(8.7412, 4);
+
+    const reply = await runVaneAgentTurn("Quote 25 XLM to vUSDC Zap", {
+      activeVaultId: "xlm",
+      walletAddr: "",
+      mcpCall: nestedMcp,
+    });
+    expect(reply.text).not.toContain("[object Object]");
+    expect(reply.text).toContain("Direct Pool");
+    expect(reply.text).toContain("8.7412 vUSDC");
+    expect(reply.text).toContain("0.38%");
+    expect(reply.toolTraces[0].summary).toBe("Direct Pool (8.7412 vUSDC)");
+  });
+
+  it("streams Chat SDK SSE response with data-task, text, and data-card from handleVaneChatRequest", async () => {
+    const spy = vi.spyOn(mcpHandler, "handleMcpRpcRequest").mockImplementation(async (req) => {
+      const name = (req.params as { name?: string })?.name;
+      if (name === "list_vaults") {
+        return {
+          jsonrpc: "2.0",
+          id: 1,
+          result: { content: [{ type: "text", text: JSON.stringify({ vaults: [{ id: "usdc" }, { id: "xlm" }, { id: "eur" }] }) }] },
+        };
+      }
+      return {
+        jsonrpc: "2.0",
+        id: 1,
+        result: { content: [{ type: "text", text: JSON.stringify({ blendedApyBps: 635, totalAssets: 14600 }) }] },
+      };
+    });
+
+    const req = new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-vane-vault": "xlm",
+        "x-vane-session": "ses_vane_unit_01",
+      },
+      body: JSON.stringify({
+        id: "ses_vane_unit_01",
+        messages: [
+          {
+            id: "msg-1",
+            role: "user",
+            parts: [{ type: "text", text: "Compare live vault yields" }],
+          },
+        ],
+      }),
+    });
+
+    const res = await handleVaneChatRequest(req, {});
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const bodyText = await res.text();
+    expect(bodyText).toContain("data-task");
+    expect(bodyText).toContain("list_vaults");
+    expect(bodyText).toContain("data-card");
+    expect(bodyText).toContain("Next Actions");
 
     spy.mockRestore();
   });

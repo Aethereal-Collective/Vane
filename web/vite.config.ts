@@ -9,6 +9,7 @@ import {
   handleRiskGraphRequest,
 } from "./src/lib/apiHandlers";
 import { handleAgentAssistRequest } from "./src/lib/agentApiHandler";
+import { handleVaneChatRequest } from "./src/lib/vaneChatBot";
 
 function vaneApiPlugin(env: Record<string, string>): Plugin {
   return {
@@ -51,6 +52,36 @@ function vaneApiPlugin(env: Record<string, string>): Plugin {
             if (typeof v === "string") res.setHeader(k, v);
           }
           res.end(JSON.stringify(out.body, null, 2));
+          return;
+        }
+
+        if (url === "/api/chat" && req.method === "POST") {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const rawBody = Buffer.concat(chunks).toString("utf8");
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(req.headers)) {
+            if (typeof v === "string") headers.set(k, v);
+          }
+          const webReq = new Request("http://localhost/api/chat", {
+            method: "POST",
+            headers,
+            body: rawBody,
+          });
+          const webRes = await handleVaneChatRequest(webReq, env);
+          res.statusCode = webRes.status;
+          webRes.headers.forEach((v, k) => res.setHeader(k, v));
+          if (webRes.body) {
+            const reader = webRes.body.getReader();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              res.write(Buffer.from(value));
+            }
+          }
+          res.end();
           return;
         }
 

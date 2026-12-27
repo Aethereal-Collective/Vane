@@ -566,7 +566,12 @@ async function main() {
     await page.waitForFunction(
       () => {
         const el = document.querySelector('aside[aria-label="Vane Agent Assistant"]');
-        return Boolean(el && el.innerText.includes("quote_smart_route") && el.innerText.includes("Open & Prefill 25 XLM"));
+        return Boolean(
+          el &&
+            el.innerText.includes("quote_smart_route") &&
+            el.innerText.includes("Open & Prefill 25 XLM") &&
+            !el.innerText.includes("[object Object]")
+        );
       },
       undefined,
       { timeout: 25000 }

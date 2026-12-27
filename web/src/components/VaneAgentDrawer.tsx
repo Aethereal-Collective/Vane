@@ -1,25 +1,18 @@
-import { useRef, useState } from "react";
-import { ArrowRight, Bot, Send, Terminal, X } from "lucide-react";
-import {
-  AGENT_STARTER_PROMPTS,
-  queryVaneAgentAssist,
-  type AgentAction,
-  type AgentToolTrace,
-} from "../lib/agentAssist";
+import { useEffect, useRef, useState } from "react";
+import { useChat, type WebUIMessage } from "@chat-adapter/web/react";
+import { Bot, RotateCcw, Send, Square, X } from "lucide-react";
+import { AGENT_STARTER_PROMPTS, type AgentAction } from "../lib/agentAssist";
 import type { VaultId } from "../lib/config";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { ScrollArea } from "./ui/scroll-area";
-
-interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  toolTraces?: AgentToolTrace[];
-  actions?: AgentAction[];
-  suggestions?: string[];
-}
+import {
+  ChatCardView,
+  ChatMarkdown,
+  ChatSuggestions,
+  ChatTaskRow,
+} from "./chat/ChatSdkElements";
 
 interface VaneAgentDrawerProps {
   open: boolean;
@@ -29,6 +22,14 @@ interface VaneAgentDrawerProps {
   onExecuteAction: (action: AgentAction) => void;
 }
 
+function makeSessionId(): string {
+  const rand =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
+      : Math.random().toString(36).slice(2, 14);
+  return `ses_vane_${rand}`;
+}
+
 export function VaneAgentDrawer({
   open,
   onClose,
@@ -36,79 +37,50 @@ export function VaneAgentDrawer({
   walletAddr,
   onExecuteAction,
 }: VaneAgentDrawerProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: "welcome",
-      role: "assistant",
-      text: "Ask me to compare live vault yields, quote a cross-asset Zap, preview a deposit or withdrawal, or run a live Protocol 30 safety check.",
-      suggestions: [...AGENT_STARTER_PROMPTS],
-    },
-  ]);
   const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [agentMode, setAgentMode] = useState<"live-mcp" | "ai-mcp">("live-mcp");
-  const sessionIdRef = useRef<string>(
-    `ses_vane_${
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
-        : Math.random().toString(36).slice(2, 14)
-    }`
+  const [sessionId, setSessionId] = useState<string>(() => makeSessionId());
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const { messages, setMessages, sendMessage, status, stop, error } =
+    useChat<WebUIMessage>({
+      api: "/api/chat",
+      threadId: sessionId,
+    });
+
+  const busy = status === "submitted" || status === "streaming";
+
+  const hasAiMode = messages.some((m) =>
+    m.parts.some(
+      (p) =>
+        p.type === "data-card" &&
+        p.data.children.some(
+          (c) =>
+            c.type === "fields" &&
+            c.children.some((f) => f.label === "Mode" && f.value === "AI + MCP")
+        )
+    )
   );
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length, status]);
 
   if (!open) return null;
 
   async function submitPrompt(promptText: string) {
     const clean = promptText.trim();
     if (!clean || busy) return;
-
-    const history = messages
-      .filter((m) => m.id !== "welcome")
-      .slice(-6)
-      .map((m) => ({ role: m.role, text: m.text }));
-
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: "user",
-      text: clean,
-    };
-    setMessages((prev) => [...prev, userMsg]);
     setInput("");
-    setBusy(true);
-
-    try {
-      const reply = await queryVaneAgentAssist(clean, {
-        activeVaultId,
-        walletAddr,
-        sessionId: sessionIdRef.current,
-        history,
-      });
-      if (reply.mode === "llm+mcp") {
-        setAgentMode("ai-mcp");
+    await sendMessage(
+      { text: clean },
+      {
+        headers: {
+          "x-vane-vault": activeVaultId,
+          "x-vane-wallet": walletAddr,
+          "x-vane-session": sessionId,
+        },
       }
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: "assistant",
-          text: reply.text,
-          toolTraces: reply.toolTraces,
-          actions: reply.actions,
-          suggestions: reply.suggestions,
-        },
-      ]);
-    } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `e-${Date.now()}`,
-          role: "assistant",
-          text: `Could not reach live MCP endpoint (${err instanceof Error ? err.message : "network error"}). Try again shortly.`,
-          suggestions: [...AGENT_STARTER_PROMPTS],
-        },
-      ]);
-    } finally {
-      setBusy(false);
-    }
+    );
   }
 
   return (
@@ -122,98 +94,115 @@ export function VaneAgentDrawer({
           <Bot className="h-4 w-4 text-[var(--accent)]" />
           <span className="text-sm font-semibold text-[var(--fg)]">Vane Agent</span>
           <Badge variant="outline" className="font-mono text-[10px]">
-            {agentMode === "ai-mcp" ? "AI + MCP" : "Live MCP"}
+            {hasAiMode ? "AI + MCP" : "Chat SDK"}
           </Badge>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Close Vane Agent"
-          onClick={onClose}
-          className="h-8 w-8"
-        >
-          <X className="h-4 w-4" />
-        </Button>
+        <div className="flex items-center gap-1">
+          {messages.length > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Reset Vane Agent conversation"
+              disabled={busy}
+              onClick={() => {
+                setMessages([]);
+                setSessionId(makeSessionId());
+              }}
+              className="h-8 w-8"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Close Vane Agent"
+            onClick={onClose}
+            className="h-8 w-8"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       <ScrollArea className="flex-1 px-4 py-4">
         <div className="space-y-4">
-          {messages.map((m) => (
-            <div
-              key={m.id}
-              className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
-            >
-              <div
-                className={`max-w-[92%] rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
-                  m.role === "user"
-                    ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--fg)]"
-                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-body)]"
-                }`}
-              >
-                {m.text}
-              </div>
-
-              {m.toolTraces && m.toolTraces.length > 0 && (
-                <div className="mt-2 w-full space-y-1">
-                  {m.toolTraces.map((tr, idx) => (
-                    <div
-                      key={`${tr.tool}-${idx}`}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-2)] px-2.5 py-1.5 font-mono text-[10px]"
-                    >
-                      <span className="flex items-center gap-1.5 truncate text-[var(--fg)]">
-                        <Terminal className="h-3 w-3 shrink-0 text-[var(--accent)]" />
-                        <span className="truncate">{tr.tool}</span>
-                      </span>
-                      <span className="shrink-0 text-[var(--muted)]">
-                        {tr.summary} · {tr.latencyMs}ms
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {m.actions && m.actions.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {m.actions.map((act) => (
-                    <Button
-                      key={act.label}
-                      type="button"
-                      size="sm"
-                      variant="accent"
-                      onClick={() => onExecuteAction(act)}
-                      className="h-7 gap-1 px-2.5 font-mono text-[11px]"
-                    >
-                      {act.label}
-                      <ArrowRight className="h-3 w-3" />
-                    </Button>
-                  ))}
-                </div>
-              )}
-
-              {m.suggestions && m.suggestions.length > 0 && (
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {m.suggestions.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void submitPrompt(s)}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--bg-2)] px-2.5 py-1 text-[11px] text-[var(--fg-body)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)] disabled:opacity-50"
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              )}
+          <div className="space-y-2.5">
+            <div className="max-w-[92%] rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--fg-body)]">
+              Ask me to compare live vault yields, quote a cross-asset Zap, preview a
+              deposit or withdrawal, or run a live Protocol 30 safety check.
             </div>
-          ))}
+            {messages.length === 0 && (
+              <ChatSuggestions
+                suggestions={AGENT_STARTER_PROMPTS}
+                onSelect={(s) => void submitPrompt(s)}
+                disabled={busy}
+              />
+            )}
+          </div>
+
+          {messages.map((m) => {
+            if (m.role === "user") {
+              const userText = m.parts
+                .filter((p): p is Extract<typeof p, { type: "text" }> => p.type === "text")
+                .map((p) => p.text)
+                .join("\n");
+              return (
+                <div key={m.id} className="flex flex-col items-end">
+                  <div className="max-w-[92%] rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3.5 py-2.5 text-xs leading-relaxed text-[var(--fg)]">
+                    {userText}
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div key={m.id} className="flex flex-col items-start space-y-2">
+                {m.parts.map((part, idx) => {
+                  if (part.type === "data-task") {
+                    return <div key={`${m.id}-task-${part.id}-${idx}`} className="w-full"><ChatTaskRow data={part.data} /></div>;
+                  }
+                  if (part.type === "text" && part.text.trim()) {
+                    return (
+                      <div
+                        key={`${m.id}-text-${idx}`}
+                        className="max-w-[94%] rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5"
+                      >
+                        <ChatMarkdown text={part.text} />
+                      </div>
+                    );
+                  }
+                  if (part.type === "data-card") {
+                    return (
+                      <ChatCardView
+                        key={`${m.id}-card-${part.id}-${idx}`}
+                        card={part.data}
+                        onAction={onExecuteAction}
+                        disabled={busy}
+                      />
+                    );
+                  }
+                  return null;
+                })}
+              </div>
+            );
+          })}
 
           {busy && (
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 font-mono text-xs text-[var(--muted)]">
-              Querying live Soroban MCP tools...
+              Streaming live Soroban MCP response...
             </div>
           )}
+
+          {error && (
+            <div className="rounded-xl border border-[var(--danger)]/40 bg-[var(--surface)] px-3.5 py-2.5 text-xs text-[var(--danger)]">
+              Could not reach Vane Chat endpoint ({error.message}). Try again shortly.
+            </div>
+          )}
+
+          <div ref={bottomRef} />
         </div>
       </ScrollArea>
 
@@ -233,16 +222,29 @@ export function VaneAgentDrawer({
           disabled={busy}
           className="h-9 flex-1 rounded-lg border-[var(--border)] bg-[var(--surface)] px-3 text-xs"
         />
-        <Button
-          type="submit"
-          size="sm"
-          variant="accent"
-          disabled={busy || !input.trim()}
-          aria-label="Send message to Vane Agent"
-          className="h-9 px-3"
-        >
-          <Send className="h-3.5 w-3.5" />
-        </Button>
+        {busy ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => stop()}
+            aria-label="Stop Vane Agent stream"
+            className="h-9 px-3"
+          >
+            <Square className="h-3.5 w-3.5" />
+          </Button>
+        ) : (
+          <Button
+            type="submit"
+            size="sm"
+            variant="accent"
+            disabled={!input.trim()}
+            aria-label="Send message to Vane Agent"
+            className="h-9 px-3"
+          >
+            <Send className="h-3.5 w-3.5" />
+          </Button>
+        )}
       </form>
     </aside>
   );
