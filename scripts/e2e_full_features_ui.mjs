@@ -561,7 +561,7 @@ async function main() {
       `list_vaults + get_vault_exposure OK (${isAiMode ? "AI + MCP" : "Live MCP"})`
     );
 
-    await page.locator('input[aria-label="Ask Vane Agent"]').fill("Quote 25 XLM to vUSDC Zap");
+    await page.locator('[aria-label="Ask Vane Agent"]').fill("Quote 25 XLM to vUSDC Zap");
     await page.locator('button[aria-label="Send message to Vane Agent"]').click();
     await page.waitForFunction(
       () => {

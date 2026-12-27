@@ -394,16 +394,16 @@ export async function runVaneAgentTurn(
 
   // 6. Compare Live Vault Yields / Best APY
   if (/\b(apy|yield|best|compare|banding|vault|terbaik|bunga)\b/.test(lower)) {
-    await tracedCall(
-      mcpCall,
-      traces,
-      "list_vaults",
-      {},
-      (d) => `${Array.isArray(d.vaults) ? d.vaults.length : 3} vaults`,
-      onToolEvent
-    );
-    const exposures = await Promise.all(
-      (["xlm", "usdc", "eur"] as VaultId[]).map((v) =>
+    const [, ...exposures] = await Promise.all([
+      tracedCall(
+        mcpCall,
+        traces,
+        "list_vaults",
+        {},
+        (d) => `${Array.isArray(d.vaults) ? d.vaults.length : 3} vaults`,
+        onToolEvent
+      ),
+      ...(["xlm", "usdc", "eur"] as VaultId[]).map((v) =>
         tracedCall(
           mcpCall,
           traces,
@@ -412,8 +412,8 @@ export async function runVaneAgentTurn(
           (d) => `Net APY ${(Number(d.blendedApyBps || 0) / 100).toFixed(2)}%`,
           onToolEvent
         )
-      )
-    );
+      ),
+    ]);
     const items = (["xlm", "usdc", "eur"] as VaultId[])
       .map((v, i) => {
         const d = exposures[i];

@@ -1023,7 +1023,7 @@ const riskGraph = await paid.json();`;
                       { name: "Vane XLM Vault (vXLM)", id: VAULTS.xlm.routerId },
                       { name: "Vane EUR Vault (vEUR)", id: VAULTS.eur.routerId },
                       { name: "VaneZapper v2 Smart Router", id: VANE_ZAPPER_ID },
-                      { name: "Blend FixedV2 CPI Adapter", id: VANE_CONTRACTS.adapters.blend },
+                      { name: "Blend v2.1 CPI Adapter", id: VANE_CONTRACTS.adapters.blend },
                       { name: "DeFindex Vault CPI Adapter", id: VANE_CONTRACTS.adapters.defindex },
                       { name: "Soroswap XLM/USDC CPI Adapter", id: VANE_CONTRACTS.adapters.soroswap },
                       { name: "Soroswap XLM/bUSDC CPI Adapter", id: VANE_CONTRACTS.adapters.soroswap_b },
@@ -1512,7 +1512,7 @@ const riskGraph = await paid.json();`;
                     <TableBody>
                       {(() => {
                         const RATIONALE_BY_TAG: Record<string, string> = {
-                          blend: "Isolated lending pools backed by a live BLND backstop module and Reflector feeds; auto-isolated to WindDown if utilization >90%.",
+                          blend: "Isolated Blend v2.1 lending pool backed by the v2.1 BLND backstop (migrated off deprecated v2) and Reflector feeds; auto-isolated to WindDown if utilization >90%.",
                           defindex: "Automated PaltaLabs Soroban vault with liquid reserve shares and instant single-sided redemptions.",
                           soroswap: "Deepest Stellar AMM pair (XLM / Circle USDC) with constant-product swap fees and instant LP exit.",
                           soroswap_b: "Secondary Stellar AMM pair (XLM / Blend USDC); capped to bound pool skew and divergence risk.",

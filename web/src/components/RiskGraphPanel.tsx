@@ -279,7 +279,7 @@ export function RiskGraphPanel({
             <Badge variant="outline" className="font-mono text-xs">
               {(() => {
                 const tagMap: Record<string, string> = {
-                  blend: "Blend V2",
+                  blend: "Blend v2.1",
                   defindex: "DeFindex",
                   aquarius: "Aquarius",
                   soroswap: "Soroswap",

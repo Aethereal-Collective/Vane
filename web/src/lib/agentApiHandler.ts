@@ -98,7 +98,7 @@ export async function handleAgentAssistRequest(
   const baseUrl = (env.VANE_AGENT_BASE_URL || "https://opencode.ai/zen/go/v1")
     .trim()
     .replace(/\/+$/, "");
-  const model = (env.VANE_AGENT_MODEL || "deepseek-v4.1-flash").trim();
+  const model = (env.VANE_AGENT_MODEL || "deepseek-v4.1-flash-fast").trim();
   const sessionId = normalizeSessionId(body.sessionId);
 
   const systemPrompt = [
@@ -154,7 +154,7 @@ export async function handleAgentAssistRequest(
       body: JSON.stringify({
         model,
         temperature: 0.2,
-        max_tokens: 800,
+        max_tokens: 600,
         messages,
       }),
       signal: AbortSignal.timeout(10000),

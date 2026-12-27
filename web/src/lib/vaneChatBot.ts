@@ -175,7 +175,7 @@ function createVaneBot() {
       const baseUrl = (ctx.env.VANE_AGENT_BASE_URL || "https://opencode.ai/zen/go/v1")
         .trim()
         .replace(/\/+$/, "");
-      const model = (ctx.env.VANE_AGENT_MODEL || "deepseek-v4.1-flash").trim();
+      const model = (ctx.env.VANE_AGENT_MODEL || "deepseek-v4.1-flash-fast").trim();
 
       const systemPrompt = [
         "You are Vane Agent, the customer assistant for Vane Protocol (isolated multi-vault yield router on Stellar Protocol 30: vUSDC, vXLM, vEUR).",
@@ -204,7 +204,7 @@ function createVaneBot() {
           body: JSON.stringify({
             model,
             temperature: 0.2,
-            max_tokens: 800,
+            max_tokens: 600,
             stream: true,
             messages: [
               { role: "system", content: systemPrompt },

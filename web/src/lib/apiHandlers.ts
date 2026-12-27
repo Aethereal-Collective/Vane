@@ -81,7 +81,7 @@ const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const STROOPS = 10_000_000;
 
 const DEFILLAMA_SLUG_MAP: Record<string, string[]> = {
-  blend: ["blend-pools-v2", "blend-pools"],
+  blend: ["blend-pools-v2.1", "blend-pools-v2", "blend-pools"],
   defindex: ["defindex"],
   aquarius: ["aquarius-stellar"],
   soroswap: ["soroswap-amm", "soroswap"],
@@ -231,7 +231,7 @@ async function fetchLiveDefiLlamaTvls(): Promise<Record<string, number>> {
 }
 
 const DEFILLAMA_YIELD_PROJECT_MAP: Record<string, string[]> = {
-  blend: ["blend-pools-v2", "blend-pools"],
+  blend: ["blend-pools-v2.1", "blend-pools-v2", "blend-pools"],
   defindex: ["defindex"],
   aquarius: ["aquarius-stellar", "aquarius"],
   soroswap: ["soroswap-amm", "soroswap"],

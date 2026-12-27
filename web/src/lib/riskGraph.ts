@@ -54,13 +54,13 @@ interface VenueTopology {
 const VENUE_TOPOLOGY: Record<string, VenueTopology> = {
   blend: {
     protocolTag: "blend",
-    name: "Blend FixedV2 Pool",
+    name: "Blend v2.1 Pool",
     executionMode: "live-cpi",
     baseTier: 1,
-    dependsOn: ["Blend V2 Core", "Reflector Oracle", "BLND Backstop"],
+    dependsOn: ["Blend v2.1 Core", "Reflector Oracle", "BLND v2.1 Backstop"],
     assetEntity: "XLM / USDC SAC",
     assetDetail: "Native Stellar SAC",
-    protocolEntity: "Blend V2 Core",
+    protocolEntity: "Blend v2.1 Core",
     protocolDetail: "Live Soroban CPI lending pool",
     collateralEntity: "Isolated Reserve Pool",
     oracleEntity: "Reflector Network",

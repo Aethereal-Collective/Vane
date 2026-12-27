@@ -2324,7 +2324,7 @@ export async function runLiveOnChainAttackLab(
   const usdcRouter = VAULTS.usdc.routerId;
   const blendAdapter =
     VANE_CONTRACTS.adapters.blend ||
-    "CDESEGG6YUUCJEBKDRL65FKGVDUKUD4XQLJRPBSCOLTFCVIEHQM2DRHK";
+    "CBCE7P5EBRO4KUQ3O3EJQG5B73SJUVVD7VCKQR24HYIZD37UW4LR5MZQ";
   const defindexAdapter =
     VANE_CONTRACTS.adapters.defindex ||
     "CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO";
@@ -2363,7 +2363,7 @@ export async function runLiveOnChainAttackLab(
       const passed = r.ok && r.rawOutcome === "0";
       return {
         id: "blend-util-cap",
-        title: "Blend V2 97.97% Utilization > 90% Ceiling",
+        title: "Blend v2.1 Utilization > 90% Ceiling",
         target: "vXLM Router",
         contractId: xlmRouter,
         expectedGuard: "Auto-isolate WindDown (dynamic cap = 0)",

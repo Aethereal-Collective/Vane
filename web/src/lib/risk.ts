@@ -145,7 +145,7 @@ export function shortVenueName(name: string): string {
   if (lower.includes("soroswap") && lower.includes("usdc/xlm")) return "Soroswap USDC/XLM";
   if (lower.includes("soroswap") && lower.includes("xlm/usdc")) return "Soroswap XLM/USDC";
   if (lower.includes("soroswap") && lower.includes("usdc")) return "Soroswap USDC";
-  if (lower.includes("blend")) return "Blend V2";
+  if (lower.includes("blend")) return "Blend v2.1";
   if (lower.includes("defindex")) return "DeFindex";
   if (lower.includes("aquarius")) return "Aquarius";
   return name.replace(/\b(Pool|LP|Vault)\b/gi, "").trim().split(/\s+/).slice(0, 2).join(" ");

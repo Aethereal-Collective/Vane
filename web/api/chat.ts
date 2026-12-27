@@ -1,6 +1,8 @@
 import { waitUntil } from "@vercel/functions";
 import { handleVaneChatRequest } from "../src/lib/vaneChatBot.js";
 
+export const maxDuration = 60;
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
