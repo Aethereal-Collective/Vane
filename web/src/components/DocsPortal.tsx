@@ -204,7 +204,7 @@ export function DocsPortal({
   const embedPath = `/vaults?partner=${cleanPartnerId}&theme=${embedTheme}&amount=${cleanAmount}&compact=1`;
   const embedFullUrl = `https://vane.aethereal.top${embedPath}`;
   const muxedPartnerAddress = encodePartnerMuxedAddress(
-    VANE_CONTRACTS.routerId || "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
+    VANE_CONTRACTS.routerId || "CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL",
     Number(cleanPartnerId)
   );
 
@@ -245,7 +245,7 @@ const html = createVaneWidgetIframeHtml({ partnerId: ${cleanPartnerId}, theme: "
 
 const vane = new VaneClient({
   network: "stellar",
-  routerId: "${VANE_CONTRACTS.routerId || "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT"}",
+  routerId: "${VANE_CONTRACTS.routerId || "CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL"}",
   partnerId: ${cleanPartnerId},
 });
 

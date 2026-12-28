@@ -13,7 +13,7 @@ import { getCache } from "@vercel/functions";
 import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID =
-  "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT";
+  "CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL";
 
 const VAULT_ROUTERS: Record<
   "usdc" | "xlm" | "eur",
@@ -21,21 +21,21 @@ const VAULT_ROUTERS: Record<
 > = {
   usdc: {
     id: "usdc",
-    routerId: "CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD",
+    routerId: "CBO7VMBKABTWXAGGUMLTOMU4PQT4YDTUGY5VPX4FL4IIZENRXIGTDDBV",
     vaultName: "Vane USDC Vault",
     assetSymbol: "USDC",
     shareSymbol: "vUSDC",
   },
   xlm: {
     id: "xlm",
-    routerId: "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
+    routerId: "CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL",
     vaultName: "Vane XLM Vault",
     assetSymbol: "XLM",
     shareSymbol: "vXLM",
   },
   eur: {
     id: "eur",
-    routerId: "CCG5YFBVMQSB2LZWLF5VVIJWC5KQ2PZB7UB6BBN3ITNYMCPYT6VWFJWN",
+    routerId: "CB23G4MHK6DNZDZSUEIAT3KPP4BDAIK6GY5SIZORSIDKJN3WHQZCFZFH",
     vaultName: "Vane EUR Vault",
     assetSymbol: "EUR",
     shareSymbol: "vEUR",

@@ -20,9 +20,9 @@ const HORIZON_URL = "https://horizon-testnet.stellar.org";
 const RPC_URL = "https://soroban-testnet.stellar.org";
 
 const VAULT_ROUTERS = {
-  xlm: "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
-  usdc: "CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD",
-  eur: "CCG5YFBVMQSB2LZWLF5VVIJWC5KQ2PZB7UB6BBN3ITNYMCPYT6VWFJWN",
+  xlm: "CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL",
+  usdc: "CBO7VMBKABTWXAGGUMLTOMU4PQT4YDTUGY5VPX4FL4IIZENRXIGTDDBV",
+  eur: "CB23G4MHK6DNZDZSUEIAT3KPP4BDAIK6GY5SIZORSIDKJN3WHQZCFZFH",
 };
 const VAULT_ASSETS = {
   xlm: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
@@ -30,8 +30,8 @@ const VAULT_ASSETS = {
   eur: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
 };
 const ACTIVE_ADAPTERS = {
-  xlm_defindex: "CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO",
-  eur_soroswap: "CAZEILBOTAPTQ4UOVJ446GEK6TDISUSXRTQTSYFP3BOGOFEP5UJ72YGZ",
+  xlm_defindex: "CCQU6HL56REJVPMT3NQ2VG2ABOLQ4KHKCWLTWKL6BRXA5JLW6OCS5E5T",
+  eur_soroswap: "CDJGFF4NYM4ITIV3UONTQZU64GRBRPOC6BDTRRT3C5IAW2ISB4ZBT4CP",
 };
 const ZAPPER_ID = "CBNNCQSF47VCBXU672TW6TZOBQQWM5I55JU33IY7NDMOZSAJDPXQBO2U";
 
@@ -546,12 +546,24 @@ async function main() {
     const zap2 = await runZapAndWait(page, "25", "XLM", "Vane EUR Vault", "vEUR");
     record("Cat 4 (2/6): Zap XLM -> vEUR confirmed", zap2.ok, zap2.ok ? zap2.txLink : zap2.err);
 
-    // Withdraw 75% from vEUR to get wallet EUR, then test vEUR Dust 0.0001 EUR
+    // Withdraw 50% from vEUR to get wallet EUR, then test vEUR Dust 0.0001 EUR
     await page.click('[role="tab"]:has-text("Withdraw")');
+    await page.waitForFunction(
+      () => /Avail:\s*€[1-9]|Avail:\s*€0\.[1-9]/.test(document.body.innerText),
+      undefined,
+      { timeout: 15000 }
+    ).catch(() => {});
     await page.waitForTimeout(250);
-    await page.click('button:has-text("75%")');
-    await page.waitForTimeout(300);
-    await page.locator('button:has-text("Withdraw Exact EUR")').click();
+    await page.click('button:has-text("50%")');
+    await page.waitForTimeout(400);
+    const wdEurBtn = page.locator('button:has-text("Withdraw Exact EUR")');
+    if (!(await wdEurBtn.isVisible().catch(() => false))) {
+      const btnTexts = await page.evaluate(() =>
+        Array.from(document.querySelectorAll("button")).map((b) => (b.innerText || "").trim()).filter(Boolean)
+      );
+      console.log("DEBUG vEUR Withdraw buttons:", JSON.stringify(btnTexts));
+    }
+    await wdEurBtn.click();
     const eurHalfWd = await waitTxResult(page, "Withdrawal confirmed", "Transaction failed");
     await waitIdle(page);
 

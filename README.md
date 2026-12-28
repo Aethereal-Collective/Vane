@@ -7,6 +7,7 @@
 - **Asset Isolation (`1 Asset : 1 Vault`):** Every vault accepts and routes strictly one SAC asset (`vUSDC` -> Circle USDC SAC, `vXLM` -> Native XLM SAC, `vEUR` -> Circle EURC SAC) with zero cross-asset mixing.
 - **Smart Route Aggregator (`VaneZapper` v2):** Stateless Soroban zapper (`CBNNCQSF47VCBXU672TW6TZOBQQWM5I55JU33IY7NDMOZSAJDPXQBO2U`) evaluates Direct, 2-Hop, and Split routes atomically in 1 RPC call (`quote_best_route`, `zap_deposit`, `zap_deposit_multi_hop`, `zap_deposit_split`) with exact price impact and slippage guards, plus Horizon orderbook reference.
 - **166-Currency Live Display FX:** Supports 28 curated currencies and 166 live ISO-4217 currencies via `open.er-api.com` plus live `XLM/USD` pricing with zero-decimal formatting (`IDR`, `JPY`, `KRW`, `VND`).
+- **Vane Agent (`assistant-ui` + Vercel Chat SDK + 14-Tool MCP):** Conversational AI copilot with full UI parity (portfolio P&L, deposit/withdraw/zap prefill, transfer, harvest, faucet, slippage, theme, 166-currency FX, privacy mask, `/verify` auto-check), persistent multi-thread chat history, and strict non-custodial/XSS/prompt-injection guardrails.
 - **14-Tool MCP Server & `@vane/mcp` Connector:** Streamable HTTP JSON-RPC 2.0 (`/api/mcp`) and standalone stdio connector (`packages/mcp`) with ready-to-use configs for Claude Desktop, Cursor, and Antigravity.
 
 ## 30-Second Walletless Judge Verification (No Wallet Needed; Varial & MetaMask Supported)
@@ -24,9 +25,9 @@
 
 | Vault | Underlying SAC | Router Contract | Seed Deposit Proof | Active CPI Adapters |
 |---|---|---|---|---|
-| **Vane USDC Vault (`vUSDC`)** | Circle USDC (`CBIELTK6...AMA`) | `CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD` | [100 USDC TX](https://stellar.expert/explorer/testnet/tx/1a8a24fd6850366fc2cfb8e677c3aebd2ec21a19b31a1cb8ad4db00e2f67445e) | Soroswap USDC/XLM LP (`CD4CIPW7...7DLK`), Soroswap USDC/EURC LP (`CCUSWBQ4...UXG3`) |
-| **Vane XLM Vault (`vXLM`)** | Native XLM (`CDLZFC3S...YSC`) | `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT` | [1 XLM Roundtrip](https://stellar.expert/explorer/testnet/tx/db567b8e028624d8c262e7abe2443091468d3113bfb84b881625d21519b629d9) | Blend v2.1 (`CBCE7P5E...5MZQ`), DeFindex (`CCIMAOYT...BSBVO`), Soroswap XLM/USDC (`CD522NYP...ETJX`), Soroswap XLM/bUSDC (`CBAVW372...T76U`), Aquarius (`CDWYN6HS...UYBA`) |
-| **Vane EUR Vault (`vEUR`)** | Circle EURC (`CCUUDM43...CGZ`) | `CCG5YFBVMQSB2LZWLF5VVIJWC5KQ2PZB7UB6BBN3ITNYMCPYT6VWFJWN` | [0.50 EURC TX](https://stellar.expert/explorer/testnet/tx/a981581ef2f266bd8c86339fee481783832d2357445be51e688c7e19ccab8b84) | Soroswap EURC/USDC LP (`CAZEILBO...72YGZ`), Soroswap EURC/XLM LP (`CDGDBPHG...4OK7`) |
+| **Vane USDC Vault (`vUSDC`)** | Circle USDC (`CBIELTK6...AMA`) | `CBO7VMBKABTWXAGGUMLTOMU4PQT4YDTUGY5VPX4FL4IIZENRXIGTDDBV` | [25 USDC TX](https://stellar.expert/explorer/testnet/tx/7bb214776b731c9272ac4986faacd2bf5e1bb7679c2c99334c1c59944a24db68) | Soroswap USDC/XLM LP (`CBJSQP54...BRSH`), Soroswap USDC/EURC LP (`CBTG7ZIP...JGFH`) |
+| **Vane XLM Vault (`vXLM`)** | Native XLM (`CDLZFC3S...YSC`) | `CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL` | [100 XLM CAP-84 TX](https://stellar.expert/explorer/testnet/tx/7121818b5949947dcd3706dee86d0f35d6c32d4a393d6666862ed90df435ce0a) | Blend v2.1 (`CB2NZEOU...MPME`), DeFindex (`CCQU6HL5...5E5T`), Soroswap XLM/USDC (`CCEVVTKJ...PCIL`), Soroswap XLM/bUSDC (`CDI3DMNL...J2RV`), Aquarius (`CCMHUSD7...CQRL`) |
+| **Vane EUR Vault (`vEUR`)** | Circle EURC (`CCUUDM43...CGZ`) | `CB23G4MHK6DNZDZSUEIAT3KPP4BDAIK6GY5SIZORSIDKJN3WHQZCFZFH` | [2.50 EURC TX](https://stellar.expert/explorer/testnet/tx/3f9f332d29d249ea0d1052b29d5492cc5c5342ccff15245026158d215e3c8841) | Soroswap EURC/XLM LP (`CCM5B3CL...WQZS`), Soroswap EURC/USDC LP (`CDJGFF4N...T4CP`) |
 
 ## Protocol 30 ("Bell") & Vault Hardening Architecture
 
@@ -50,23 +51,23 @@
 
 | Capability | Proof Detail | Stellar Expert |
 |---|---|---|
-| **CAP-84 `W...` Muxed Sub-Account** | `deposit_muxed` on `vXLM` (`muxed_id: 1042`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/e3774dd506dc894039c41d09dba8ddcbc907b62b59dc71d37e005bbd8626aba4) |
-| **CAP-87 `ML-DSA-65` PQ Key (`vXLM`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/cc5e402403330bb4a6834f5232f28ed0eb85ff0dd3b3824eb1a199cc67190e08) |
-| **CAP-87 `ML-DSA-65` PQ Key (`vUSDC`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/3d1c98dc4f0e6d83ed9c900fe9517fd80b107de818dbfa8fb0ed4c7efcc022cb) |
-| **CAP-87 `ML-DSA-65` PQ Key (`vEUR`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/ede87e9137862d0468951b20fbc761b7f2070326d20e1e45221e0f5c5a1ccf0d) |
-| **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/2a729c1e113ab3808442479d23b953cc117b0a635a0bd42b85b689d4c5a05aae) |
-| **Live `vUSDC` Redemption Proof** | `withdraw_assets` (`1 vUSDC` -> `9836773` stroops) | [Verify TX](https://stellar.expert/explorer/testnet/tx/92f07cab074db1ce6d0cf1f2a9881041ed6927506d74f20ae02a5a3babb12825) |
-| **Timelocked WASM Upgrade & Guardian Revocation (`vXLM`)** | `submit_upgrade` (`0cbf31e6...`) revoked cleanly by Guardian `revoke_pending_upgrade` (`82b180c2...`) | [Verify Submit](https://stellar.expert/explorer/testnet/tx/0cbf31e6782a89798b83f2a4fda20ca733f79db53cb25cc66fc7e95ecc2554c3) / [Verify Revoke](https://stellar.expert/explorer/testnet/tx/82b180c24fb7d9a8dc0ac77ad659f6f79d4a6f3ce03ddbf0c64c361bde1d1669) |
-| **Live Horizon `x402` Payment Proof** | Confirmed `0.01 XLM` payment for `/api/v1/agent/risk-graph` | [Verify TX](https://stellar.expert/explorer/testnet/tx/4dc17e030350718921fdde486f56ac35b53890da9489331645800d42b07aa04e) |
+| **CAP-84 `W...` Muxed Sub-Account** | `deposit_muxed` on `vXLM` (`muxed_id: 1042`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/7121818b5949947dcd3706dee86d0f35d6c32d4a393d6666862ed90df435ce0a) |
+| **CAP-87 `ML-DSA-65` PQ Key (`vXLM`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/360eb6c0103ec615df2fe3b36345ec3e5d28eb3b9e9c5d48d6c27c3d6a427c80) |
+| **CAP-87 `ML-DSA-65` PQ Key (`vUSDC`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/bcd42d700cba58fc05ca4bc10866f5478a44bdf46e991a026e0ba49712c38e32) |
+| **CAP-87 `ML-DSA-65` PQ Key (`vEUR`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/a0dfc400d5a4aabe0d39632a57bd680c7577c5c098fc99e3e28d22f0b4a1af4f) |
+| **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/65b4c451b61a378a2ae4e356346fed0edfbe2e9cfa665ec783500354882f0d64) |
+| **Live `vXLM` `withdraw_assets` Proof** | `withdraw_assets` (`1.00 XLM`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/013a56476126e11571569410f4ceea02fb808100bbeee148ef38825bfb1f529a) |
+| **Timelocked WASM Upgrade & Guardian Revocation (`vXLM`)** | `submit_upgrade` (`090ead77...`) revoked cleanly by Guardian `revoke_pending_upgrade` (`65477b48...`) | [Verify Submit](https://stellar.expert/explorer/testnet/tx/090ead77c2125392f4c05e2dee79a853b38ae189ae4ff9a00d3d6e7563ee7cbf) / [Verify Revoke](https://stellar.expert/explorer/testnet/tx/65477b486b5ed73618f5f72a61337554aa4fcc37cb73f3b540e2ab5190a36dfa) |
+| **Live Horizon `x402` Payment Proof** | Confirmed `0.01 XLM` payment for `/api/v1/agent/risk-graph` | [Verify TX](https://stellar.expert/explorer/testnet/tx/d8c21828a020200ded33f9beaa4f99fbb6c4cb44449a24ae914bb3bce6f8af44) |
 | **Atomic Multi-Hop Zap-In (`VaneZapper` v2)** | `1.00 USDC` -> `0.0006137 EURC` -> `8.6301458 XLM` -> `9.1588018 vXLM` in 1 TX (`CBNNCQSF...BO2U`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/1d564e22935a0d86a89dc25d7e8319576af46f2a75d33229de49d705f866fe1d) |
 
 ## Verification & Security Testing ([UAT Matrix](docs/UAT.md) | [Security Policy](SECURITY.md))
 
 - **Smart Contracts (`cargo test`):** `121/121 PASSED` (`97` `vane-router` + `11` `vane-zapper` + `4` `vane-adapter-blend` + `4` `vane-adapter-soroswap` + `3` `vane-adapter-defindex` + `2` `vane-adapter-aquarius`).
 - **Mutation Testing (`scripts/mutation_test.mjs`):** `10/10 KILLED (0 SURVIVED)` across 10 targeted security/accounting faults.
-- **Live Stellar Testnet UAT (`npm run uat:live`):** `29/29 PASSED` real `simulateTransaction` checks across `vUSDC`, `vXLM`, `vEUR`, and live `quote_best_route` on `VaneZapper` v2.
-- **Live Browser E2E Suites (`scripts/e2e_ui_live.mjs`, `scripts/e2e_edge_cases.mjs`, `scripts/e2e_full_features_ui.mjs`):** `35/35 PASSED` core UI E2E + `30/30 PASSED` edge-case, 6-way Zap, and 16-probe exploit resistance E2E + `29/29 PASSED` full-feature UI E2E (`94/94` total, `0` console/page errors).
-- **Frontend & Packages:** `46/46` Web Vitest (`7/7` files), `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
+- **Live Stellar Testnet UAT (`npm run uat:live`) & Zero-Key Verifier:** `29/29 PASSED` (`uat_live_testnet.mjs`) + `33/33 PASSED` (`verify_testnet_readonly.mjs`).
+- **Live Browser E2E Suites (`scripts/e2e_ui_live.mjs`, `scripts/e2e_edge_cases.mjs`, `scripts/e2e_full_features_ui.mjs`, `scripts/test_agent_exhaustive.mjs`):** `35/35` core UI E2E + `30/30` edge-case, 6-way Zap, and 16-probe exploit resistance E2E + `32/32` full-feature UI E2E + `30/30` Vane Agent adversarial/parity E2E (`127/127` total, `0` console/page errors).
+- **Frontend & Packages:** `58/58` Web Vitest (`8/8` files), `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, `2/2` `@vane/cli`, and `npm run build` (`0` errors).
 
 ## Honest Limits
 

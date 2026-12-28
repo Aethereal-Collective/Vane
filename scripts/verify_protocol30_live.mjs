@@ -213,7 +213,7 @@ async function main() {
     ROUTER_ID,
     "set_guardian_pq_key",
     [nativeToScVal(pkBuf, { type: "bytes" })],
-    keypair
+    guardianKeypair
   );
   console.log("CAP-87 set_guardian_pq_key TX:", setKeyTx.hash);
 

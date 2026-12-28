@@ -6,9 +6,9 @@ Full battle-tested User Acceptance Testing across all 6 test categories (**Norma
 
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
-| **Smart Contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (`91`), `vane-zapper` (`11`), `vane-adapter-blend` (`4`), `vane-adapter-defindex` (`3`), `vane-adapter-soroswap` (`3`), `vane-adapter-aquarius` (`2`) | **114/114 PASSED** |
+| **Smart Contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (`97`), `vane-zapper` (`11`), `vane-adapter-blend` (`4`), `vane-adapter-soroswap` (`4`), `vane-adapter-defindex` (`3`), `vane-adapter-aquarius` (`2`) | **121/121 PASSED** |
 | **Live Stellar Testnet RPC** | `cd web && npm run uat:live` | 29 live `simulateTransaction` checks against deployed `vUSDC`, `vXLM`, `vEUR`, and `VaneZapper` v2 | **29/29 PASSED** |
-| **Frontend Vitest Suite** | `cd web && npm test` | `uat_battle.test.ts` (`7`), `risk.test.ts` (`8`), `api.integration.test.ts` (`6`), `mcp.test.ts` (`4`), `smartRouter.test.ts` (`7`) | **32/32 PASSED** |
+| **Frontend Vitest Suite** | `cd web && npm test` | `uat_battle.test.ts` (`10`), `risk.test.ts` (`8`), `api.integration.test.ts` (`6`), `mcp.test.ts` (`5`), `smartRouter.test.ts` (`4`), `currency.test.ts` (`4`), `coreModules.test.ts` (`9`), `agentAssist.test.ts` (`12`) | **58/58 PASSED** |
 | **MCP Connector (`@vane/mcp`)** | `cd packages/mcp && npm test` | Streamable HTTP connector & 14-tool MCP schema parity | **3/3 PASSED** |
 | **Production Build** | `cd web && npm run build` | `tsc -b && vite build` | **0 errors** |
 | **Mutation Testing** | `cd web && node ../scripts/mutation_test.mjs` | 10 security-critical mutants across `lib.rs` | **10/10 KILLED (0 SURVIVED)** |
@@ -19,9 +19,9 @@ Full battle-tested User Acceptance Testing across all 6 test categories (**Norma
 
 | Vault | Router Contract | Asset SAC | Live Seed TX |
 | :--- | :--- | :--- | :--- |
-| **Vane USDC Vault (`vUSDC`)** | `CD73FXRTJKUT6GWJXKETWBN4AVW7ONDFNLH7ASAXQDAYJHH22OJLDXHD` | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` | [100 USDC TX](https://stellar.expert/explorer/testnet/tx/1a8a24fd6850366fc2cfb8e677c3aebd2ec21a19b31a1cb8ad4db00e2f67445e) |
-| **Vane XLM Vault (`vXLM`)** | `CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT` | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | [1 XLM Roundtrip](https://stellar.expert/explorer/testnet/tx/db567b8e028624d8c262e7abe2443091468d3113bfb84b881625d21519b629d9) |
-| **Vane EUR Vault (`vEUR`)** | `CCG5YFBVMQSB2LZWLF5VVIJWC5KQ2PZB7UB6BBN3ITNYMCPYT6VWFJWN` | `CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ` | [0.50 EURC TX](https://stellar.expert/explorer/testnet/tx/a981581ef2f266bd8c86339fee481783832d2357445be51e688c7e19ccab8b84) |
+| **Vane USDC Vault (`vUSDC`)** | `CBO7VMBKABTWXAGGUMLTOMU4PQT4YDTUGY5VPX4FL4IIZENRXIGTDDBV` | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` | [25 USDC TX](https://stellar.expert/explorer/testnet/tx/7bb214776b731c9272ac4986faacd2bf5e1bb7679c2c99334c1c59944a24db68) |
+| **Vane XLM Vault (`vXLM`)** | `CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL` | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | [100 XLM CAP-84 TX](https://stellar.expert/explorer/testnet/tx/7121818b5949947dcd3706dee86d0f35d6c32d4a393d6666862ed90df435ce0a) |
+| **Vane EUR Vault (`vEUR`)** | `CB23G4MHK6DNZDZSUEIAT3KPP4BDAIK6GY5SIZORSIDKJN3WHQZCFZFH` | `CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ` | [2.50 EURC TX](https://stellar.expert/explorer/testnet/tx/3f9f332d29d249ea0d1052b29d5492cc5c5342ccff15245026158d215e3c8841) |
 
 ---
 
@@ -34,7 +34,7 @@ Full battle-tested User Acceptance Testing across all 6 test categories (**Norma
 
 ### B. Edge Cases
 - **Contracts (`test_uat_edge_1_stroop_dust_and_zero_share_mint_rejected`):** 1-stroop dust deposits at `2x` share price and repeated 10-stroop dust cycles cannot drain vault `total_assets`.
-- **Live Testnet (`4/4`):** `1`-stroop `preview_deposit(1)` safe on all 3 vaults; `max_withdraw(empty) == 0`; Blend V2 at `97.97%` utilization has `get_dynamic_cap == 0`; `check_price_anchor == true`.
+- **Live Testnet (`4/4`):** `1`-stroop `preview_deposit(1)` safe on all 3 vaults; `max_withdraw(empty) == 0`; Blend v2.1 above `90%` utilization has `get_dynamic_cap == 0`; `check_price_anchor == true`.
 - **Frontend (`uat_battle.test.ts`):** `0`, `-500`, `NaN`, `Infinity`, and `1e12` inputs to `computeWaterFillingAllocation` stay finite with `sum(allocatedPct) + idlePct <= 100.05%`; exact `75%` kink boundary keeps full cap.
 
 ### C. Special Cases

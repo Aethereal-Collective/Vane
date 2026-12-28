@@ -57,6 +57,9 @@ jobs:
       - name: Test & typecheck @vane/cli
         working-directory: packages/cli
         run: npm install && npm test && npm run typecheck
+      - name: Build & test @vane/mcp
+        working-directory: packages/mcp
+        run: npm install && npm run build && npm test
       - name: Test & typecheck @vane/keeper
         working-directory: services/keeper
         run: npm install && npm test && npm run typecheck

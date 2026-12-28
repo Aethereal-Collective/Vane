@@ -1,0 +1,186 @@
+# Deploy 3 Fresh Pristine Vane Vaults (vUSDC, vXLM, vEUR) on Stellar Protocol 30 Testnet
+$ErrorActionPreference = "Stop"
+
+$stellar = Join-Path $env:USERPROFILE ".cargo\bin\stellar.exe"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$wasmDir = Join-Path $repoRoot "contracts\target\wasm32v1-none\release"
+
+$routerWasm = Join-Path $wasmDir "vane_router.wasm"
+$blendAdapterWasm = Join-Path $wasmDir "vane_adapter_blend.wasm"
+$defindexAdapterWasm = Join-Path $wasmDir "vane_adapter_defindex.wasm"
+$soroswapAdapterWasm = Join-Path $wasmDir "vane_adapter_soroswap.wasm"
+$aquariusAdapterWasm = Join-Path $wasmDir "vane_adapter_aquarius.wasm"
+
+$usdcSac = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+$xlmSac = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+$eurSac = "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ"
+
+$blendPoolV21 = "CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q"
+$defindexVault = "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6"
+$pairUsdcXlm = "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS"
+$pairXlmBusdc = "CBR76WMT6J733CCVBP23M2EL5QGP5HXLPEFNFZGZ7IB6QHOJAHP7YM3V"
+$pairEurUsdc = "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI"
+$pairEurXlm = "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY"
+$aquaPool = "CDYWN3AWG6TDICN6D2AQBOVFPH62GWMFIKOK43NFQEAY6LX4PMTOQJPB"
+
+$deployer = (& $stellar keys address vane-deployer).Trim()
+$curator = (& $stellar keys address vane-curator).Trim()
+$allocator = (& $stellar keys address vane-allocator).Trim()
+$guardian = (& $stellar keys address vane-guardian).Trim()
+
+$rolesFile = Join-Path $env:TEMP "vane_roles_fresh.json"
+@{
+  owner = $deployer
+  curator = $curator
+  allocator = $allocator
+  guardian = $guardian
+  fee_receiver = $deployer
+  protocol_treasury = $deployer
+} | ConvertTo-Json -Compress | Set-Content -Path $rolesFile -Encoding ascii
+
+function Extract-Tx($output) {
+  $text = ($output | Out-String)
+  if ($text -match "explorer/testnet/tx/([0-9a-f]{64})") {
+    return $Matches[1]
+  }
+  return ""
+}
+
+function Invoke-Checked($id, $source, $methodArgs) {
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  $out = & $stellar contract invoke --id $id --source $source --network testnet --send=yes -- @methodArgs 2>&1
+  $code = $LASTEXITCODE
+  $ErrorActionPreference = $prev
+  if ($code -ne 0) {
+    Write-Host ($out | Out-String)
+    throw "Invoke failed on $id ($($methodArgs -join ' '))"
+  }
+  return $out
+}
+
+function Deploy-Router($assetId, $name, $symbol) {
+  $id = (& $stellar contract deploy --wasm $routerWasm --source vane-deployer --network testnet -- --asset $assetId --roles-file-path $rolesFile --performance_fee_bps 1000 --idle_buffer_bps 3500).Trim()
+  if ($LASTEXITCODE -ne 0 -or -not $id.StartsWith("C")) { throw "Router deploy failed for $symbol" }
+  Invoke-Checked $id "vane-deployer" @("set_vault_metadata", "--name", $name, "--symbol", $symbol) | Out-Null
+  return $id
+}
+
+function Deploy-SoroswapAdapter($routerId, $assetId, $pairId, $name, $tag, $tier, $apy, $util, $backstop, $maxUtil, $allocBps, $absCap) {
+  $adp = (& $stellar contract deploy --wasm $soroswapAdapterWasm --source vane-deployer --network testnet -- --admin $deployer --router $routerId --asset $assetId --pair $pairId --name $name --protocol_tag $tag --risk_tier $tier --apy_bps $apy --utilization_bps $util --backstop_bps $backstop).Trim()
+  if ($LASTEXITCODE -ne 0 -or -not $adp.StartsWith("C")) { throw "Soroswap adapter deploy failed: $name" }
+  Invoke-Checked $adp "vane-deployer" @("set_max_slippage_bps", "--bps", "500") | Out-Null
+  Invoke-Checked $routerId "vane-curator" @("add_adapter", "--adapter", $adp, "--risk_tier", "$tier", "--max_util_bps", "$maxUtil") | Out-Null
+  Invoke-Checked $routerId "vane-curator" @("set_adapter_caps", "--adapter", $adp, "--max_allocation_bps", "$allocBps", "--max_absolute_cap", "$absCap", "--status", "0") | Out-Null
+  return $adp
+}
+
+function Configure-Safeguards($routerId, $maxDevBps) {
+  Invoke-Checked $routerId "vane-curator" @("set_deposit_limit", "--limit", "50000000000000") | Out-Null
+  Invoke-Checked $routerId "vane-curator" @("set_max_rebalance_slippage_bps", "--max_slippage_bps", "100") | Out-Null
+  Invoke-Checked $routerId "vane-curator" @("set_rebalance_cooldown", "--cooldown_secs", "60") | Out-Null
+  Invoke-Checked $routerId "vane-curator" @("set_profit_unlock_period", "--seconds", "21600") | Out-Null
+  Invoke-Checked $routerId "vane-curator" @("set_max_rate_bps", "--max_rate_bps", "20000") | Out-Null
+  Invoke-Checked $routerId "vane-curator" @("set_max_price_deviation_bps", "--max_deviation_bps", "$maxDevBps") | Out-Null
+  Invoke-Checked $routerId "vane-deployer" @("harvest_and_accrue") | Out-Null
+  Invoke-Checked $routerId "vane-deployer" @("check_price_anchor") | Out-Null
+}
+
+Write-Host "=== 1. Deploying Fresh vUSDC ==="
+$vUsdc = Deploy-Router $usdcSac "Vane Yield USDC" "vUSDC"
+$vUsdcSoroswap = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairUsdcXlm "Soroswap USDC/XLM LP" "soroswap" 1 810 3800 1500 9000 4000 "50000000000"
+$vUsdcSoroswapB = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairEurUsdc "Soroswap USDC/EURC LP" "soroswap_b" 1 740 3800 1600 9000 2500 "100000000"
+$depUsdcOut = Invoke-Checked $vUsdc "vane-deployer" @("deposit", "--user", $deployer, "--amount", "250000000")
+$vUsdcSeedTx = Extract-Tx $depUsdcOut
+Invoke-Checked $vUsdc "vane-allocator" @("route_idle", "--max_hops", "2") | Out-Null
+Configure-Safeguards $vUsdc 500
+Write-Host "vUSDC: $vUsdc | Seed TX: $vUsdcSeedTx"
+
+Write-Host "=== 2. Deploying Fresh vXLM ==="
+$vXlm = Deploy-Router $xlmSac "Vane Yield XLM" "vXLM"
+$vXlmBlend = (& $stellar contract deploy --wasm $blendAdapterWasm --source vane-deployer --network testnet -- --admin $deployer --router $vXlm --asset $xlmSac --blend_pool $blendPoolV21 --reserve_index 0 --name "Blend v2.1 Pool" --protocol_tag "blend" --risk_tier 1 --apy_bps 720 --utilization_bps 6400 --backstop_bps 1850).Trim()
+Invoke-Checked $vXlm "vane-curator" @("add_adapter", "--adapter", $vXlmBlend, "--risk_tier", "1", "--max_util_bps", "9000") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_adapter_caps", "--adapter", $vXlmBlend, "--max_allocation_bps", "2000", "--max_absolute_cap", "200000000000", "--status", "0") | Out-Null
+
+$vXlmDefindex = (& $stellar contract deploy --wasm $defindexAdapterWasm --source vane-deployer --network testnet -- --admin $deployer --router $vXlm --asset $xlmSac --defindex_vault $defindexVault --name "DeFindex XLM Vault" --protocol_tag "defindex" --risk_tier 1 --apy_bps 580 --utilization_bps 4500 --backstop_bps 2200).Trim()
+Invoke-Checked $vXlm "vane-curator" @("add_adapter", "--adapter", $vXlmDefindex, "--risk_tier", "1", "--max_util_bps", "9000") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_adapter_caps", "--adapter", $vXlmDefindex, "--max_allocation_bps", "3500", "--max_absolute_cap", "400000000000", "--status", "0") | Out-Null
+
+$vXlmSoroswap = Deploy-SoroswapAdapter $vXlm $xlmSac $pairUsdcXlm "Soroswap XLM/USDC LP" "soroswap" 1 810 5200 1500 9000 2000 "200000000000"
+$vXlmSoroswapB = Deploy-SoroswapAdapter $vXlm $xlmSac $pairXlmBusdc "Soroswap XLM/bUSDC LP" "soroswap_b" 2 740 5800 1350 8500 1000 "5000000000"
+
+$vXlmAquarius = (& $stellar contract deploy --wasm $aquariusAdapterWasm --source vane-deployer --network testnet -- --admin $deployer --router $vXlm --asset $xlmSac --aqua_pool $aquaPool --coin_index 1 --num_coins 2 --name "Aquarius Stableswap LP" --protocol_tag "aquarius" --risk_tier 2 --apy_bps 780 --utilization_bps 5500 --backstop_bps 1400).Trim()
+Invoke-Checked $vXlmAquarius "vane-deployer" @("set_max_slippage_bps", "--bps", "300") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("add_adapter", "--adapter", $vXlmAquarius, "--risk_tier", "2", "--max_util_bps", "8500") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_adapter_caps", "--adapter", $vXlmAquarius, "--max_allocation_bps", "1500", "--max_absolute_cap", "150000000000", "--status", "0") | Out-Null
+
+Invoke-Checked $vXlm "vane-curator" @("set_group_cap", "--group", "lending", "--max_group_bps", "3500") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_group_cap", "--group", "vaults", "--max_group_bps", "4500") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_group_cap", "--group", "amm_lp", "--max_group_bps", "6500") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_adapter_group", "--adapter", $vXlmBlend, "--group", "lending") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_adapter_group", "--adapter", $vXlmDefindex, "--group", "vaults") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_adapter_group", "--adapter", $vXlmSoroswap, "--group", "amm_lp") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_adapter_group", "--adapter", $vXlmSoroswapB, "--group", "amm_lp") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_adapter_group", "--adapter", $vXlmAquarius, "--group", "amm_lp") | Out-Null
+
+$depXlmOut = Invoke-Checked $vXlm "vane-deployer" @("deposit", "--user", $deployer, "--amount", "16000000000")
+$vXlmSeedTx = Extract-Tx $depXlmOut
+Invoke-Checked $vXlm "vane-deployer" @("deposit_with_partner", "--user", $deployer, "--amount", "4000000000", "--min_shares_out", "3800000000", "--partner_id", "1042") | Out-Null
+Invoke-Checked $vXlm "vane-allocator" @("route_idle", "--max_hops", "5") | Out-Null
+Configure-Safeguards $vXlm 500
+Write-Host "vXLM: $vXlm | Seed TX: $vXlmSeedTx"
+
+Write-Host "=== 3. Deploying Fresh vEUR ==="
+$vEur = Deploy-Router $eurSac "Vane Yield EUR" "vEUR"
+$vEurSoroswap = Deploy-SoroswapAdapter $vEur $eurSac $pairEurXlm "Soroswap EURC/XLM LP" "soroswap" 1 680 3800 1500 9000 3500 "15000000"
+$vEurSoroswapB = Deploy-SoroswapAdapter $vEur $eurSac $pairEurUsdc "Soroswap EURC/USDC LP" "soroswap_b" 1 740 3800 1600 9000 3000 "10000000"
+$depEurOut = Invoke-Checked $vEur "vane-deployer" @("deposit", "--user", $deployer, "--amount", "25000000")
+$vEurSeedTx = Extract-Tx $depEurOut
+Invoke-Checked $vEur "vane-allocator" @("route_idle", "--max_hops", "2") | Out-Null
+Configure-Safeguards $vEur 1500
+Write-Host "vEUR: $vEur | Seed TX: $vEurSeedTx"
+
+Remove-Item -Path $rolesFile -ErrorAction SilentlyContinue
+
+$envContent = @"
+VITE_VANE_ROUTER_ID=$vXlm
+VITE_VANE_ASSET_ID=$xlmSac
+VITE_ADAPTER_BLEND_ID=$vXlmBlend
+VITE_ADAPTER_DEFINDEX_ID=$vXlmDefindex
+VITE_ADAPTER_SOROSWAP_ID=$vXlmSoroswap
+VITE_ADAPTER_SOROSWAP_B_ID=$vXlmSoroswapB
+VITE_ADAPTER_AQUARIUS_ID=$vXlmAquarius
+VITE_VANE_USDC_ROUTER_ID=$vUsdc
+VITE_VANE_USDC_ASSET_ID=$usdcSac
+VITE_VANE_EUR_ROUTER_ID=$vEur
+VITE_VANE_EUR_ASSET_ID=$eurSac
+"@
+Set-Content -Path (Join-Path $repoRoot "web\.env") -Value $envContent -Encoding utf8
+
+$summary = [ordered]@{
+  vUSDC = [ordered]@{
+    routerId = $vUsdc
+    seedTx = $vUsdcSeedTx
+    soroswap = $vUsdcSoroswap
+    soroswap_b = $vUsdcSoroswapB
+  }
+  vXLM = [ordered]@{
+    routerId = $vXlm
+    seedTx = $vXlmSeedTx
+    blend = $vXlmBlend
+    defindex = $vXlmDefindex
+    soroswap = $vXlmSoroswap
+    soroswap_b = $vXlmSoroswapB
+    aquarius = $vXlmAquarius
+  }
+  vEUR = [ordered]@{
+    routerId = $vEur
+    seedTx = $vEurSeedTx
+    soroswap = $vEurSoroswap
+    soroswap_b = $vEurSoroswapB
+  }
+}
+$summaryPath = Join-Path $PSScriptRoot "fresh_deployment.json"
+$summary | ConvertTo-Json -Depth 4 | Set-Content -Path $summaryPath -Encoding utf8
+Write-Host "=== FRESH DEPLOYMENT COMPLETE ==="
+$summary | ConvertTo-Json -Depth 4

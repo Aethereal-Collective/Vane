@@ -2324,10 +2324,10 @@ export async function runLiveOnChainAttackLab(
   const usdcRouter = VAULTS.usdc.routerId;
   const blendAdapter =
     VANE_CONTRACTS.adapters.blend ||
-    "CBCE7P5EBRO4KUQ3O3EJQG5B73SJUVVD7VCKQR24HYIZD37UW4LR5MZQ";
+    "CB2NZEOUCL3OZMQNRBDDGXYYT3ETOQZV3YHMVNZPFCGY366ESOQJMPME";
   const defindexAdapter =
     VANE_CONTRACTS.adapters.defindex ||
-    "CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO";
+    "CCQU6HL56REJVPMT3NQ2VG2ABOLQ4KHKCWLTWKL6BRXA5JLW6OCS5E5T";
 
   const nowSec = Math.floor(Date.now() / 1000) + 3600;
   const forgedSig = new Uint8Array(3309);
