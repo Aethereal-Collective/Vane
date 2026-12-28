@@ -444,14 +444,13 @@ async function main() {
     record("Risk Page: Free Exposure API inspector returns HTTP 200", true, "HTTP 200");
 
     await page.locator('button:has-text("x402 Challenge (402)")').click();
-    await page.waitForFunction(() => document.body.innerText.includes("HTTP 402"), undefined, { timeout: 15000 });
+    await page.waitForFunction(() => document.body.innerText.includes('"x402Version"'), undefined, { timeout: 15000 });
     record("Risk Page: x402 Challenge returns HTTP 402", true, "HTTP 402");
 
+    await page.waitForSelector('button:has-text("Pay 0.01 XLM & Unlock"):not([disabled])', { timeout: 10000 });
     await page.locator('button:has-text("Pay 0.01 XLM & Unlock")').click();
     await page.waitForFunction(
-      () =>
-        document.body.innerText.includes("HTTP 200") &&
-        document.body.innerText.includes("x402"),
+      () => document.body.innerText.includes('"x402Settled": true'),
       undefined,
       { timeout: 45000 }
     );

@@ -607,7 +607,11 @@ export async function handleRiskGraphRequest(
   }
 
   try {
-    const txRes = await fetchFn(`${horizonUrl}/transactions/${txHash}`);
+    let txRes = await fetchFn(`${horizonUrl}/transactions/${txHash}`);
+    for (let attempt = 0; attempt < 3 && txRes.status === 404; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      txRes = await fetchFn(`${horizonUrl}/transactions/${txHash}`);
+    }
     if (!txRes.ok) {
       return {
         status: 402,

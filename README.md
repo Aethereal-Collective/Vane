@@ -15,7 +15,7 @@
 1. Open the homepage and scroll to **Built to protect your principal**.
 2. Click **Run Live On-Chain Attack Lab** (zero wallet required). The frontend fires 5 real Soroban `simulateTransaction` exploits against the live Stellar Testnet contracts:
    - Forged 3,309-byte `CAP-87` `ML-DSA-65` pause signature -> rejected on-chain.
-   - Blend v2.1 `> 90%` utilization (`> 90%` ceiling) -> `get_dynamic_cap` returns `0` (`WindDown` isolated).
+   - `accept_upgrade` bypassing 24h WASM upgrade timelock on `vEUR` -> reverted `Error(Contract, #33)`.
    - Permissionless `force_deallocate` on healthy DeFindex pool -> reverted `Error(Contract, #32)`.
    - `accept_fee_increase` bypassing 24h timelock -> reverted `Error(Contract, #26)`.
    - `set_max_rate_bps(25_000)` (`> 200% APR` ceiling) -> rejected on-chain.

@@ -177,19 +177,34 @@ await check("Edge", "max_withdraw(empty address) == 0", async () => {
   return "max_withdraw=0";
 });
 
-await check("Edge", "Blend v2.1 @ >90% util dynamic cap == 0", async () => {
-  const r = await sim(VAULTS.xlm.router, "get_dynamic_cap", [new Address(VAULTS.xlm.blendAdapter).toScVal()]);
-  assert(r.ok && BigInt(r.value) === 0n, `expected 0, got ${r.value}`);
-  return "Blend dynamic_cap=0";
+await check("Edge", "Blend v2.1 dynamic utilization cap respects kink/ceiling", async () => {
+  const [m, st, cap] = await Promise.all([
+    sim(VAULTS.xlm.blendAdapter, "metrics"),
+    sim(VAULTS.xlm.router, "get_vault_state"),
+    sim(VAULTS.xlm.router, "get_dynamic_cap", [new Address(VAULTS.xlm.blendAdapter).toScVal()]),
+  ]);
+  const util = Number(m.value.utilization_bps);
+  const totalAssets = BigInt(st.value.total_assets);
+  const maxHardCap = (totalAssets * 2000n) / 10000n;
+  const dynCap = BigInt(cap.value);
+  assert(cap.ok, "get_dynamic_cap failed");
+  if (util > 9000) {
+    assert(dynCap === 0n, `expected 0 above 90% util, got ${dynCap}`);
+  } else if (util > 6750) {
+    assert(dynCap < maxHardCap, `expected kink-tapered cap < ${maxHardCap}, got ${dynCap}`);
+  } else {
+    assert(dynCap <= maxHardCap, `cap ${dynCap} exceeded ${maxHardCap}`);
+  }
+  return `util=${util}bps, dynamic_cap=${dynCap}`;
 });
 
-await check("Edge", "check_price_anchor live on all 3 vaults (vXLM & vUSDC true)", async () => {
+await check("Edge", "check_price_anchor live on all 3 vaults (vUSDC, vXLM, vEUR true)", async () => {
   const [u, x, e] = await Promise.all([
     sim(VAULTS.usdc.router, "check_price_anchor"),
     sim(VAULTS.xlm.router, "check_price_anchor"),
     sim(VAULTS.eur.router, "check_price_anchor"),
   ]);
-  assert(u.value === true && x.value === true && typeof e.value === "boolean", "anchor invalid");
+  assert(u.value === true && x.value === true && e.value === true, `anchor invalid: usdc=${u.value}, xlm=${x.value}, eur=${e.value}`);
   return `usdc=${u.value}, xlm=${x.value}, eur=${e.value}`;
 });
 

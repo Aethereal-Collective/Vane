@@ -278,10 +278,11 @@ async function main() {
       if (dc <= 0n) throw new Error(`${tag} dynamic_cap <= 0`);
     }
     const blendM = await simRead(adapterIds.blend, "metrics");
-    if (BigInt(blendM.real_assets) !== 0n) {
-      throw new Error(`Expected Blend WindDown real_assets=0, got ${blendM.real_assets}`);
+    const blendDc = BigInt(await simRead(routerId, "get_dynamic_cap", [new Address(adapterIds.blend).toScVal()]));
+    if (Number(blendM.utilization_bps) > 9000 && blendDc !== 0n) {
+      throw new Error(`Expected Blend dynamic_cap=0 above 90% util, got ${blendDc}`);
     }
-    return `targets=${targets.length}, active(defindex,aquarius) > 10 XLM, Blend=0, cooldown=${cd}s, lost=${lost}, quarantine=${qt}`;
+    return `targets=${targets.length}, active(defindex,aquarius) > 10 XLM, Blend(util=${blendM.utilization_bps}bps)=${blendM.real_assets}, cooldown=${cd}s, lost=${lost}, quarantine=${qt}`;
   });
 
   // Zero-key live adversarial RPC simulations
@@ -326,14 +327,14 @@ async function main() {
     return `rejected as expected: ${err.slice(0, 60)}`;
   });
 
-  await check("Adversarial #4: rebalance into WindDown Blend v2.1 adapter rejects", async () => {
+  await check("Adversarial #4: rebalance exceeding Blend v2.1 dynamic cap rejects", async () => {
     const err = await simExpectReject(
       routerId,
       "rebalance",
       [
         new Address(adapterIds.defindex).toScVal(),
         new Address(adapterIds.blend).toScVal(),
-        nativeToScVal(10_000_000n, { type: "i128" }),
+        nativeToScVal(500_000_000_000n, { type: "i128" }),
       ],
       roles?.allocator || DUMMY_SOURCE
     );

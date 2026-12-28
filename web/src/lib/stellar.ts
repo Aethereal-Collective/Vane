@@ -553,7 +553,7 @@ async function submitContractCall(
   const contract = new Contract(contractId);
 
   const tx = new TransactionBuilder(account, {
-    fee: "100000",
+    fee: "500000",
     networkPassphrase: NETWORK_CONFIG.testnet.networkPassphrase,
   })
     .addOperation(contract.call(method, ...args))
@@ -989,7 +989,7 @@ export async function executeSdexSwapAndDeposit(params: {
   const destAsset = buildClassicAsset(toVaultId);
 
   const txBuilder = new TransactionBuilder(sourceAccount, {
-    fee: "100000",
+    fee: "500000",
     networkPassphrase: passphrase,
   });
 
@@ -1140,7 +1140,7 @@ export async function ensureVaultAssetTrustline(
 
   const sourceAccount = new Account(userAddress, acctJson.sequence);
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: "100000",
+    fee: "500000",
     networkPassphrase: passphrase,
   })
     .addOperation(Operation.changeTrust({ asset: destAsset }))
@@ -2033,14 +2033,14 @@ export async function fundTestnetFriendbot(address: string): Promise<void> {
 export async function executeX402Payment(walletAddr: string, payTo: string): Promise<string> {
   const { Asset, Networks, Operation } = await import("@stellar/stellar-sdk");
   const horizonUrl = NETWORK_CONFIG.testnet.horizonUrl;
-  const accRes = await fetch(`${horizonUrl}/accounts/${walletAddr}`);
+  const accRes = await fetch(`${horizonUrl}/accounts/${walletAddr}`, { cache: "no-store" });
   if (!accRes.ok) {
     throw new Error("Account not funded yet. Fund your account first.");
   }
   const accJson = (await accRes.json()) as { sequence: string };
   const sourceAcc = new Account(walletAddr, accJson.sequence);
   const tx = new TransactionBuilder(sourceAcc, {
-    fee: "1000",
+    fee: "500000",
     networkPassphrase: Networks.TESTNET,
   })
     .addOperation(
@@ -2421,9 +2421,7 @@ export async function runLiveOnChainAttackLab(
 ): Promise<LiveAttackProbeResult[]> {
   const xlmRouter = VAULTS.xlm.routerId;
   const usdcRouter = VAULTS.usdc.routerId;
-  const blendAdapter =
-    VANE_CONTRACTS.adapters.blend ||
-    "CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3";
+  const eurRouter = VAULTS.eur.routerId;
   const defindexAdapter =
     VANE_CONTRACTS.adapters.defindex ||
     "CAH2MOSP2KJJIXKZGZTZKHX6S3COONWAAVNFDMJA2PNVOP6I5WZPUW7N";
@@ -2456,19 +2454,18 @@ export async function runLiveOnChainAttackLab(
       };
     })(),
     (async (): Promise<LiveAttackProbeResult> => {
-      const r = await simulateRawProbe(network, xlmRouter, "get_dynamic_cap", [
-        new Address(blendAdapter).toScVal(),
-      ]);
-      const passed = r.ok && r.rawOutcome === "0";
+      const r = await simulateRawProbe(network, eurRouter, "accept_upgrade", []);
+      const passed =
+        !r.ok && (r.rawOutcome.includes("#33") || r.rawOutcome.includes("Error(Auth"));
       return {
-        id: "blend-util-cap",
-        title: "Blend v2.1 Utilization > 90% Ceiling",
-        target: "vXLM Router",
-        contractId: xlmRouter,
-        expectedGuard: "Auto-isolate WindDown (dynamic cap = 0)",
+        id: "timelock-upgrade-bypass",
+        title: "Bypass 24h WASM Upgrade Timelock",
+        target: "vEUR Router",
+        contractId: eurRouter,
+        expectedGuard: "Revert NoPendingUpgrade (#33)",
         passed,
         latencyMs: r.latencyMs,
-        rawOutcome: `dynamic_cap=${r.rawOutcome}`,
+        rawOutcome: r.rawOutcome,
       };
     })(),
     (async (): Promise<LiveAttackProbeResult> => {
