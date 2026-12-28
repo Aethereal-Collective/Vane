@@ -240,22 +240,13 @@ async function runZapAndWait(page, amountStr, payAsset, targetTitle, targetPill)
   await page.waitForTimeout(250);
   await selectPayAsset(page, payAsset);
   await page.locator(`input[aria-label="Amount in ${payAsset}"]`).fill(amountStr);
-  await page
-    .waitForFunction(
-      () => {
-        const btn = Array.from(document.querySelectorAll("button")).find((b) =>
-          (b.textContent || "").includes("Swap & Deposit")
-        );
-        return btn && !btn.disabled;
-      },
-      undefined,
-      { timeout: 25000 }
-    )
-    .catch(() => {});
-  const highImpactCheckbox = page.locator("#zap-high-impact-ack");
-  if ((await highImpactCheckbox.count()) > 0 && (await highImpactCheckbox.isVisible())) {
+  await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const highImpactCheckbox = page.locator('text="I understand the high price impact on this route"');
+  if (await highImpactCheckbox.isVisible().catch(() => false)) {
     await highImpactCheckbox.click();
   }
+  await page.waitForSelector('button:has-text("Swap & Deposit"):not([disabled])', { timeout: 25000 });
   await page.locator('button:has-text("Swap & Deposit")').click();
   const res = await waitTxResult(page, "Swap & Deposit confirmed", "Swap & Deposit failed");
   await waitIdle(page);

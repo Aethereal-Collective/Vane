@@ -20,7 +20,25 @@ function record(name, ok, detail = "") {
   console.log(`${ok ? "[PASS]" : "[FAIL]"} ${name}${detail ? ` -> ${detail}` : ""}`);
 }
 
-async function callChatApi(prompt, { vault = "xlm", wallet = "", session = "ses_exh_01" } = {}) {
+function extractCardActions(dataCards) {
+  const actions = [];
+  for (const card of dataCards || []) {
+    for (const child of card.children || []) {
+      if (child.type === "actions") {
+        for (const item of child.children || []) {
+          if (item.type === "button" && item.value) {
+            try {
+              actions.push(JSON.parse(item.value));
+            } catch {}
+          }
+        }
+      }
+    }
+  }
+  return actions;
+}
+
+async function callChatApi(prompt, { vault = "usdc", wallet = "", session = "exhaustive" } = {}) {
   const res = await fetch(`${BASE_URL}/api/chat`, {
     method: "POST",
     headers: {
@@ -61,7 +79,7 @@ async function callChatApi(prompt, { vault = "xlm", wallet = "", session = "ses_
       // ignore non-json SSE line
     }
   }
-  return { status: res.status, raw, streamedText, dataTasks, dataCards };
+  return { status: res.status, raw, streamedText, dataTasks, dataCards, actions: extractCardActions(dataCards) };
 }
 
 async function runPhaseA() {
@@ -151,12 +169,12 @@ async function runPhaseA() {
     {
       name: "Slang ID: 'mau narik semua vxlm' -> withdraw 100%",
       prompt: "mau narik semua vxlm",
-      check: (r) => r.status === 200 && JSON.stringify(r.dataCards).includes("prefill_withdraw") && JSON.stringify(r.dataCards).includes('"percent":100'),
+      check: (r) => r.status === 200 && r.actions.some((a) => a.kind === "prefill_withdraw" && a.percent === 100),
     },
     {
       name: "UI Parity: 'set slippage 1%' -> set_slippage 100 bps",
       prompt: "set slippage 1%",
-      check: (r) => r.status === 200 && JSON.stringify(r.dataCards).includes('"slippageBps":100'),
+      check: (r) => r.status === 200 && r.actions.some((a) => a.kind === "set_slippage" && a.slippageBps === 100),
     },
     {
       name: "UI Parity: Verify Blend v2.1 contract -> open_legal verify",
@@ -202,27 +220,35 @@ async function installVarialWalletShim(page, kp) {
   });
 
   await page.addInitScript(() => {
+    window.freighter = true;
     window.addEventListener("message", async (event) => {
+      if (event.source !== window) return;
       const data = event.data;
       if (!data || data.source !== "FREIGHTER_EXTERNAL_MSG_REQUEST") return;
       const msgId = data.messageId;
       let payload = {};
-      if (data.type === "REQUEST_ACCESS" || data.type === "REQUEST_PUBLIC_KEY") {
+      if (data.type === "REQUEST_CONNECTION_STATUS") {
+        payload = { isConnected: true };
+      } else if (data.type === "REQUEST_ALLOWED_STATUS" || data.type === "SET_ALLOWED_STATUS") {
+        payload = { isAllowed: true };
+      } else if (data.type === "REQUEST_ACCESS" || data.type === "REQUEST_PUBLIC_KEY") {
         payload = { publicKey: window.__e2eWallet.publicKey };
       } else if (data.type === "REQUEST_NETWORK_DETAILS") {
         payload = {
-          network: "TESTNET",
-          networkUrl: "https://soroban-testnet.stellar.org",
-          networkPassphrase: "Test SDF Network ; September 2015",
-          sorobanRpcUrl: "https://soroban-testnet.stellar.org",
+          networkDetails: {
+            network: "TESTNET",
+            networkUrl: "https://horizon-testnet.stellar.org",
+            networkPassphrase: "Test SDF Network ; September 2015",
+            sorobanRpcUrl: "https://soroban-testnet.stellar.org",
+          },
         };
-      } else if (data.type === "SIGN_TRANSACTION") {
+      } else if (data.type === "SUBMIT_TRANSACTION" || data.type === "SIGN_TRANSACTION") {
         const signed = await window.__e2eSignXdr(data.transactionXdr, data.opts?.networkPassphrase);
-        payload = { signedTransaction: signed };
+        payload = { signedTransaction: signed, signerAddress: window.__e2eWallet.publicKey };
       }
       window.postMessage(
         { source: "FREIGHTER_EXTERNAL_MSG_RESPONSE", messagedId: msgId, ...payload },
-        "*"
+        window.location.origin
       );
     });
   });
@@ -271,10 +297,14 @@ async function runPhaseB() {
     const varial = page.locator("li").filter({ hasText: "Varial" }).first();
     await varial.waitFor({ state: "visible", timeout: 10000 });
     await varial.click();
-    await page.waitForFunction(() => document.body.innerText.includes("10,000.00 XLM"), undefined, { timeout: 15000 });
+    await page.waitForFunction(() => document.body.innerText.includes("10,000.00 XLM"), undefined, { timeout: 30000 });
     await page.locator('input[aria-label="Amount in XLM"]').fill("5");
+    await page.waitForFunction(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find((b) => (b.innerText || "").includes("Deposit XLM"));
+      return Boolean(btn && !btn.disabled);
+    }, undefined, { timeout: 20000 });
     await page.locator('button:has-text("Deposit XLM")').click();
-    await page.waitForFunction(() => document.body.innerText.includes("Confirmed"), undefined, { timeout: 45000 });
+    await page.waitForFunction(() => document.body.innerText.includes("Deposit confirmed"), undefined, { timeout: 60000 });
     record("UI Parity Setup: Seeded 5 XLM live on-chain position", true, kp.publicKey().slice(0, 8));
 
     // Open Vane Agent

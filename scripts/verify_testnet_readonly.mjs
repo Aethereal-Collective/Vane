@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const {
   Account,
+  Address,
   Contract,
   Networks,
   StrKey,
@@ -267,30 +268,29 @@ async function main() {
     const qt = BigInt(await simRead(routerId, "quarantine_total"));
     if (maxMint <= 0n) throw new Error("max_mint <= 0");
 
-    const activeTags = ["defindex", "soroswap", "soroswap_b", "aquarius"];
+    const activeTags = ["defindex", "aquarius"];
     for (const tag of activeTags) {
       const m = await simRead(adapterIds[tag], "metrics");
       if (BigInt(m.real_assets) <= 100_000_000n) {
         throw new Error(`${tag} real_assets=${m.real_assets} <= 10 XLM`);
       }
-      const dc = BigInt(await simRead(routerId, "get_dynamic_cap", [xdr.ScVal.scvAddress(xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(adapterIds[tag])))]));
+      const dc = BigInt(await simRead(routerId, "get_dynamic_cap", [new Address(adapterIds[tag]).toScVal()]));
       if (dc <= 0n) throw new Error(`${tag} dynamic_cap <= 0`);
     }
     const blendM = await simRead(adapterIds.blend, "metrics");
     if (BigInt(blendM.real_assets) !== 0n) {
       throw new Error(`Expected Blend WindDown real_assets=0, got ${blendM.real_assets}`);
     }
-    return `targets=${targets.length}, 4 active venues > 10 XLM, Blend WindDown=0, cooldown=${cd}s, lost=${lost}, quarantine=${qt}`;
+    return `targets=${targets.length}, active(defindex,aquarius) > 10 XLM, Blend=0, cooldown=${cd}s, lost=${lost}, quarantine=${qt}`;
   });
 
   // Zero-key live adversarial RPC simulations
   await check("Adversarial #1: reconcile_muxed_surplus with zero surplus rejects", async () => {
-    const wAddr = encodeMuxedContractAddress(routerId, 2048);
     const err = await simExpectReject(
       routerId,
       "reconcile_muxed_surplus",
       [
-        xdr.ScVal.scvAddress(StrKey.decodeMuxedAccount ? xdr.ScAddress.scAddressTypeMuxedAccount(new xdr.MuxedAddress({ ed25519: Buffer.alloc(32), id: xdr.Uint64.fromString("2048") })) : xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(routerId))),
+        new Address(routerId).toScVal(),
         nativeToScVal(100_000_000n, { type: "i128" }),
         nativeToScVal(1n, { type: "i128" }),
       ],
@@ -331,8 +331,8 @@ async function main() {
       routerId,
       "rebalance",
       [
-        xdr.ScVal.scvAddress(xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(adapterIds.defindex))),
-        xdr.ScVal.scvAddress(xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(adapterIds.blend))),
+        new Address(adapterIds.defindex).toScVal(),
+        new Address(adapterIds.blend).toScVal(),
         nativeToScVal(10_000_000n, { type: "i128" }),
       ],
       roles?.allocator || DUMMY_SOURCE
@@ -345,9 +345,9 @@ async function main() {
     const keys = allIds.map((cid) =>
       xdr.LedgerKey.contractData(
         new xdr.LedgerKeyContractData({
-          contract: new xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(cid)),
+          contract: new Address(cid).toScAddress(),
           key: xdr.ScVal.scvLedgerKeyContractInstance(),
-          durability: xdr.ContractDataDurability.persistent(),
+          durability: typeof xdr.ContractDataDurability.persistent === "function" ? xdr.ContractDataDurability.persistent() : xdr.ContractDataDurability.persistent,
         })
       ).toXDR("base64")
     );

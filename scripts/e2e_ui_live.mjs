@@ -714,6 +714,11 @@ async function main() {
     await page.locator('input[aria-label="Amount in XLM"]').fill("25");
     await page.waitForTimeout(450);
     await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 });
+    await page.waitForTimeout(300);
+    const impactCheckboxEur = page.locator('text="I understand the high price impact on this route"');
+    if (await impactCheckboxEur.isVisible().catch(() => false)) {
+      await impactCheckboxEur.click();
+    }
     await page.waitForSelector('button:has-text("Swap & Deposit"):not([disabled])', { timeout: 20000 });
     await page.click('button:has-text("Swap & Deposit")');
     const eurZap = await waitTxResult(page, "Swap & Deposit confirmed", "Swap & Deposit failed");
@@ -796,7 +801,8 @@ async function main() {
     await page.click('[role="option"]:has-text("EUR")');
     await page.waitForTimeout(400);
     await page.click('button:has-text("Max")');
-    await page.waitForTimeout(1000);
+    await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 });
+    await page.waitForTimeout(300);
     const impactCheckbox = page.locator('text="I understand the high price impact on this route"');
     if (await impactCheckbox.isVisible().catch(() => false)) {
       await impactCheckbox.click();
