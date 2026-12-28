@@ -77,7 +77,9 @@ export function VaultActivityPanel({
     if (scope === "governance") {
       return /upgrade|pq_|queue|cap|adapter|role|timelock|pause|impaired/.test(t);
     }
-    if (scope === "mine") return Boolean(walletAddr && ev.actor === walletAddr);
+    if (scope === "mine") {
+      return Boolean(walletAddr && (ev.actor === walletAddr || ev.counterparty === walletAddr));
+    }
     return true;
   });
 

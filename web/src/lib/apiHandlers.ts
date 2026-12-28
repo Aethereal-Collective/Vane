@@ -786,9 +786,20 @@ export async function fetchLiveVaultHistory(
 
     const events: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string; topic?: unknown[]; value?: unknown }> = [];
     const seenEventIds = new Set<string>();
-    for (const back of [10_000, 20_000, 30_000]) {
-      const startLedger = Math.max(oldestAllowed, latest.sequence - back);
-      try {
+    const fetchHistoryWindow = async (startLedger: number, maxPages: number) => {
+      let cursor: string | undefined;
+      for (let page = 0; page < maxPages; page++) {
+        const params: Record<string, unknown> = cursor
+          ? {
+              cursor,
+              filters: [{ type: "contract", contractIds: [routerId] }],
+              pagination: { limit: 200 },
+            }
+          : {
+              startLedger,
+              filters: [{ type: "contract", contractIds: [routerId] }],
+              pagination: { limit: 200 },
+            };
         const evRes = await fetch(rpcUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -796,31 +807,41 @@ export async function fetchLiveVaultHistory(
             jsonrpc: "2.0",
             id: 1,
             method: "getEvents",
-            params: {
-              startLedger,
-              filters: [{ type: "contract", contractIds: [routerId] }],
-              pagination: { limit: 100 },
-            },
+            params,
           }),
         });
-        if (!evRes.ok) continue;
+        if (!evRes.ok) break;
         const evJson = (await evRes.json()) as {
           error?: unknown;
-          result?: { events?: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string; topic?: unknown[]; value?: unknown }> };
+          result?: {
+            cursor?: string;
+            events?: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string; topic?: unknown[]; value?: unknown }>;
+          };
         };
-        if (!evJson.error && Array.isArray(evJson.result?.events)) {
-          for (const item of evJson.result.events) {
-            const key = String(item.id ?? `${item.ledger ?? 0}-${item.ledgerClosedAt ?? ""}`);
-            if (!seenEventIds.has(key)) {
-              seenEventIds.add(key);
-              events.push(item);
-            }
+        if (evJson.error || !Array.isArray(evJson.result?.events)) break;
+        const batch = evJson.result.events;
+        for (const item of batch) {
+          const key = String(item.id ?? `${item.ledger ?? 0}-${item.ledgerClosedAt ?? ""}`);
+          if (!seenEventIds.has(key)) {
+            seenEventIds.add(key);
+            events.push(item);
           }
-          if (events.length >= 40 || startLedger <= oldestAllowed) break;
         }
-      } catch {
-        // continue to next window
+        if (batch.length < 200 || !evJson.result.cursor || evJson.result.cursor === cursor) {
+          break;
+        }
+        cursor = evJson.result.cursor;
       }
+    };
+    try {
+      const recentStart = Math.max(oldestAllowed, latest.sequence - 2_500);
+      await fetchHistoryWindow(recentStart, 5);
+      if (events.length < 80 && recentStart > oldestAllowed) {
+        const olderStart = Math.max(oldestAllowed, latest.sequence - 15_000);
+        await fetchHistoryWindow(olderStart, 4);
+      }
+    } catch {
+      // continue with collected events
     }
 
     const cutoffSec = days > 0 ? nowSec - days * 86_400 : 0;

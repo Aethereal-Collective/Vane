@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 
 vi.mock("../wallet", () => ({
   signTransactionXdr: vi.fn(),
@@ -175,5 +176,110 @@ describe("stellar.ts pure vault state & CAP-84 helpers + utils/ease", () => {
     expect(SPRING_MOUSE.stiffness).toBeGreaterThan(0);
     expect(SPRING_GLIDE.stiffness).toBeGreaterThan(0);
     expect(Object.keys(SPRING_MORPH).length).toBeGreaterThan(0);
+  });
+});
+
+import { fetchVaultActivity } from "../stellar";
+
+describe("fetchVaultActivity cursor pagination and Zap-In attribution", () => {
+  it("paginates via cursor and attributes Zap-In transferred(C..., G...) to user", async () => {
+    const zapperId = VANE_ZAPPER_ID;
+    const userG = "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
+    const mkSym = (s: string) => xdr.ScVal.scvSymbol(s).toXDR("base64");
+    const mkAddr = (a: string) => Address.fromString(a).toScVal().toXDR("base64");
+    const mkAmountVal = (amt: bigint) =>
+      nativeToScVal({ amount: amt }, { type: { amount: ["symbol", "i128"] } }).toXDR("base64");
+    const mkDepVal = (assets: bigint) =>
+      nativeToScVal(
+        { assets, routed_adapter_count: 1 },
+        { type: { assets: ["symbol", "i128"], routed_adapter_count: ["symbol", "u32"] } }
+      ).toXDR("base64");
+
+    const page1Events = Array.from({ length: 200 }, (_, i) => ({
+      id: `p1-${i}`,
+      ledger: 6482000 + i,
+      ledgerClosedAt: "2026-12-28T05:00:00Z",
+      txHash: `tx-old-${i}`,
+      topic: [mkSym("harvested")],
+      value: nativeToScVal(
+        { realized_yield: 0n },
+        { type: { realized_yield: ["symbol", "i128"] } }
+      ).toXDR("base64"),
+    }));
+
+    const page2Events = [
+      {
+        id: "p2-dep",
+        ledger: 6483066,
+        ledgerClosedAt: "2026-12-28T06:20:00Z",
+        txHash: "tx-zap-user",
+        topic: [mkSym("deposited"), mkAddr(zapperId)],
+        value: mkDepVal(1_606_700_000n),
+      },
+      {
+        id: "p2-xfer",
+        ledger: 6483066,
+        ledgerClosedAt: "2026-12-28T06:20:00Z",
+        txHash: "tx-zap-user",
+        topic: [mkSym("transferred"), mkAddr(zapperId), mkAddr(userG)],
+        value: mkAmountVal(1_649_619_000n),
+      },
+    ];
+
+    const seenCursors: Array<string | undefined> = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        method?: string;
+        params?: { cursor?: string; startLedger?: number };
+      };
+      if (body.method === "getHealth") {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: 1, result: { oldestLedger: 6400000 } }),
+          { status: 200 }
+        );
+      }
+      if (body.method === "getLatestLedger") {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: 1, result: { sequence: 6483100 } }),
+          { status: 200 }
+        );
+      }
+      if (body.method === "getEvents") {
+        seenCursors.push(body.params?.cursor);
+        if (!body.params?.cursor) {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              result: { cursor: "cursor-page-2", events: page1Events },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { cursor: "cursor-page-2", events: page2Events },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    try {
+      const events = await fetchVaultActivity("testnet", "usdc");
+      expect(seenCursors).toEqual([undefined, "cursor-page-2"]);
+      const zapXfer = events.find((e) => e.id === "p2-xfer");
+      const zapDep = events.find((e) => e.id === "p2-dep");
+      expect(zapXfer?.type).toBe("Zap Deposited");
+      expect(zapXfer?.actor).toBe(userG);
+      expect(zapDep?.type).toBe("Deposited");
+      expect(zapDep?.actor).toBe(userG);
+      expect(events[0]?.ledger).toBe(6483066);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

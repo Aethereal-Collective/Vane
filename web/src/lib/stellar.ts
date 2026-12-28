@@ -1298,6 +1298,7 @@ export interface VaultActivityEvent {
   txHash: string;
   summary: string;
   actor?: string;
+  counterparty?: string;
   amountUsd?: number;
 }
 
@@ -1332,10 +1333,80 @@ function loadStoredActivity(vaultId: VaultId): VaultActivityEvent[] {
 function saveStoredActivity(vaultId: VaultId, events: VaultActivityEvent[]) {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(activityStorageKey(vaultId), JSON.stringify(events.slice(0, 250)));
+    localStorage.setItem(activityStorageKey(vaultId), JSON.stringify(events.slice(0, 150)));
   } catch {
     // ignore storage quota errors
   }
+}
+
+async function fetchRecentContractEvents(
+  rpcUrl: string,
+  contractId: string,
+  oldestAllowed: number,
+  latestSequence: number
+): Promise<Array<Record<string, unknown>>> {
+  const rawEvents: Array<Record<string, unknown>> = [];
+  const seenIds = new Set<string>();
+
+  const fetchWindow = async (startLedger: number, maxPages: number) => {
+    let cursor: string | undefined;
+    for (let page = 0; page < maxPages; page++) {
+      const params: Record<string, unknown> = cursor
+        ? {
+            cursor,
+            filters: [{ type: "contract", contractIds: [contractId] }],
+            pagination: { limit: 200 },
+          }
+        : {
+            startLedger,
+            filters: [{ type: "contract", contractIds: [contractId] }],
+            pagination: { limit: 200 },
+          };
+      const res = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getEvents",
+          params,
+        }),
+      });
+      if (!res.ok) break;
+      const json = (await res.json()) as {
+        error?: unknown;
+        result?: {
+          cursor?: string;
+          events?: Array<Record<string, unknown>>;
+        };
+      };
+      if (json.error || !Array.isArray(json.result?.events)) break;
+      const batch = json.result.events;
+      for (const ev of batch) {
+        const key = String(ev.id ?? `${ev.txHash ?? ""}-${ev.ledger ?? 0}`);
+        if (!seenIds.has(key)) {
+          seenIds.add(key);
+          rawEvents.push(ev);
+        }
+      }
+      if (batch.length < 200 || !json.result.cursor || json.result.cursor === cursor) {
+        break;
+      }
+      cursor = json.result.cursor;
+    }
+  };
+
+  try {
+    const recentStart = Math.max(oldestAllowed, latestSequence - 2_500);
+    await fetchWindow(recentStart, 5);
+    if (rawEvents.length < 80 && recentStart > oldestAllowed) {
+      const olderStart = Math.max(oldestAllowed, latestSequence - 15_000);
+      await fetchWindow(olderStart, 4);
+    }
+  } catch {
+    // return whatever events were collected
+  }
+  return rawEvents;
 }
 
 export async function fetchVaultActivity(
@@ -1348,8 +1419,7 @@ export async function fetchVaultActivity(
   }
   const rpcUrl = NETWORK_CONFIG[network].rpcUrl;
   try {
-    const server = getServer(network);
-    const [healthRes, latest] = await Promise.all([
+    const [healthRes, latestRes] = await Promise.all([
       fetch(rpcUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1359,71 +1429,86 @@ export async function fetchVaultActivity(
         .catch(() => null) as Promise<{
         result?: { oldestLedger?: number };
       } | null>,
-      server.getLatestLedger(),
+      fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestLedger" }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null) as Promise<{
+        result?: { sequence?: number };
+      } | null>,
     ]);
+
+    const latestSequence = Number(latestRes?.result?.sequence ?? 0);
+    if (!Number.isFinite(latestSequence) || latestSequence <= 0) {
+      return loadStoredActivity(activeVault.id);
+    }
 
     const oldestAllowed = Math.max(
       1,
-      Number(healthRes?.result?.oldestLedger ?? Math.max(1, latest.sequence - 10_000)) + 25
+      Number(healthRes?.result?.oldestLedger ?? Math.max(1, latestSequence - 10_000)) + 25
     );
 
-    const rawEvents: Array<Record<string, unknown>> = [];
-    const seenIds = new Set<string>();
+    const rawEvents = await fetchRecentContractEvents(
+      rpcUrl,
+      activeVault.routerId,
+      oldestAllowed,
+      latestSequence
+    );
 
-    for (const back of [10_000, 20_000, 30_000]) {
-      const startLedger = Math.max(oldestAllowed, latest.sequence - back);
+    const decodeTopicStr = (raw: unknown): string => {
       try {
-        const res = await fetch(rpcUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "getEvents",
-            params: {
-              startLedger,
-              filters: [{ type: "contract", contractIds: [activeVault.routerId] }],
-              pagination: { limit: 60 },
-            },
-          }),
-        });
-        if (!res.ok) continue;
-        const json = (await res.json()) as {
-          error?: unknown;
-          result?: { events?: Array<Record<string, unknown>> };
-        };
-        if (!json.error && Array.isArray(json.result?.events)) {
-          for (const ev of json.result.events) {
-            const key = String(ev.id ?? `${ev.txHash ?? ""}-${ev.ledger ?? 0}`);
-            if (!seenIds.has(key)) {
-              seenIds.add(key);
-              rawEvents.push(ev);
-            }
-          }
-          if (rawEvents.length >= 40 || startLedger <= oldestAllowed) break;
-        }
+        const val =
+          typeof raw === "string"
+            ? scValToNative(xdr.ScVal.fromXDR(raw, "base64"))
+            : scValToNative(raw as xdr.ScVal);
+        return typeof val === "string" ? val : String(val ?? "");
       } catch {
-        // continue to next window
+        return "";
+      }
+    };
+
+    // Map Zap-In txHash -> user G-address from transferred(C_zapper, G_user)
+    const zapRecipientByTx = new Map<string, string>();
+    for (const ev of rawEvents) {
+      const topicArr = Array.isArray(ev.topic) ? ev.topic : [];
+      const t0 = topicArr[0] ? decodeTopicStr(topicArr[0]).toLowerCase() : "";
+      if (t0 === "transferred" || t0 === "transfer") {
+        const t1 = topicArr[1] ? decodeTopicStr(topicArr[1]) : "";
+        const t2 = topicArr[2] ? decodeTopicStr(topicArr[2]) : "";
+        const txHash = String(ev.txHash ?? "");
+        if (txHash && t1.startsWith("C") && t2.startsWith("G")) {
+          zapRecipientByTx.set(txHash, t2);
+        }
       }
     }
 
     const parsed: VaultActivityEvent[] = rawEvents.map((ev, idx) => {
       const topicArr = Array.isArray(ev.topic) ? ev.topic : [];
       let topicName = "event";
+      let topic1Str = "";
+      let topic2Str = "";
       let actor: string | undefined;
+      let counterparty: string | undefined;
       try {
-        const decodeScVal = (raw: unknown) =>
-          typeof raw === "string"
-            ? scValToNative(xdr.ScVal.fromXDR(raw, "base64"))
-            : scValToNative(raw as xdr.ScVal);
-
         if (topicArr[0]) {
-          topicName = String(decodeScVal(topicArr[0]));
+          topicName = decodeTopicStr(topicArr[0]) || "event";
         }
         if (topicArr[1]) {
-          const decodedActor = decodeScVal(topicArr[1]);
-          if (typeof decodedActor === "string" && decodedActor.startsWith("G")) {
-            actor = decodedActor;
+          topic1Str = decodeTopicStr(topicArr[1]);
+          if (topic1Str.startsWith("G")) {
+            actor = topic1Str;
+          }
+        }
+        if (topicArr[2]) {
+          topic2Str = decodeTopicStr(topicArr[2]);
+          if (topic2Str.startsWith("G")) {
+            if (!actor) {
+              actor = topic2Str;
+            } else {
+              counterparty = topic2Str;
+            }
           }
         }
       } catch {
@@ -1446,6 +1531,11 @@ export async function fetchVaultActivity(
       }
 
       const lower = topicName.toLowerCase();
+      const txHash = String(ev.txHash ?? "");
+      if (lower === "deposited" && !actor && topic1Str.startsWith("C") && txHash) {
+        actor = zapRecipientByTx.get(txHash);
+      }
+
       let label = topicName;
       let summary = "Contract state updated";
       const pfx = activeVault.unitPrefix;
@@ -1477,8 +1567,13 @@ export async function fetchVaultActivity(
         label = lower === "partner_withdraw" ? "Partner Withdraw" : "Withdrawn";
         summary = `${fmtVaultStroops(valObj.assets, pfx, sym)} redeemed`;
       } else if (lower === "transferred" || lower === "transfer") {
-        label = "Shares Transferred";
-        summary = `${fmtVaultStroops(valObj.amount ?? valObj.shares, "", activeVault.shareSymbol)} transferred`;
+        if (topic1Str.startsWith("C") && topic2Str.startsWith("G")) {
+          label = "Zap Deposited";
+          summary = `${fmtVaultStroops(valObj.amount ?? valObj.shares, "", activeVault.shareSymbol)} minted via Zap-In`;
+        } else {
+          label = "Shares Transferred";
+          summary = `${fmtVaultStroops(valObj.amount ?? valObj.shares, "", activeVault.shareSymbol)} transferred`;
+        }
       } else if (lower === "rebalanced") {
         label = "Rebalanced";
         summary = `${fmtVaultStroops(valObj.amount, pfx, sym)} rebalanced across adapters`;
@@ -1504,13 +1599,14 @@ export async function fetchVaultActivity(
       const amountUsd = Number.isFinite(rawAmt) && rawAmt > 0 ? rawAmt / 10_000_000 : undefined;
 
       return {
-        id: String(ev.id ?? `${ev.txHash ?? "tx"}-${idx}`),
+        id: String(ev.id ?? `${txHash || "tx"}-${idx}`),
         type: label,
         ledger: Number(ev.ledger ?? 0),
         timestamp: String(ev.ledgerClosedAt ?? ""),
-        txHash: String(ev.txHash ?? ""),
+        txHash,
         summary,
         actor,
+        counterparty,
         amountUsd,
       };
     });
@@ -1522,7 +1618,10 @@ export async function fetchVaultActivity(
     for (const freshEv of parsed) {
       mergedMap.set(freshEv.id, freshEv);
     }
-    const merged = Array.from(mergedMap.values()).sort((a, b) => b.ledger - a.ledger);
+    const merged = Array.from(mergedMap.values()).sort((a, b) => {
+      if (b.ledger !== a.ledger) return b.ledger - a.ledger;
+      return b.id.localeCompare(a.id);
+    });
     saveStoredActivity(activeVault.id, merged);
     return merged;
   } catch {

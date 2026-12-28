@@ -968,6 +968,7 @@ export default function App() {
         txHash: hash,
       });
       await loadSnapshot();
+      await loadActivity();
     } catch (e) {
       const msg = extractErrorMessage(e, "Async redeem request failed");
       setErrorMsg(msg);
@@ -1002,6 +1003,7 @@ export default function App() {
       setTxHash(hash);
       updateToast(toastId, { status: "success", title: "Redemption fulfilled", txHash: hash });
       await loadSnapshot();
+      await loadActivity();
     } catch (e) {
       const msg = extractErrorMessage(e, "Fulfill redeem failed");
       setErrorMsg(msg);
@@ -1029,6 +1031,7 @@ export default function App() {
       setTxHash(hash);
       updateToast(toastId, { status: "success", title: "Queue canceled", txHash: hash });
       await loadSnapshot();
+      await loadActivity();
     } catch (e) {
       const msg = extractErrorMessage(e, "Cancel redeem failed");
       setErrorMsg(msg);
@@ -1113,6 +1116,7 @@ export default function App() {
       setTxHash(hash);
       updateToast(toastId, { status: "success", title: "Yield harvested", txHash: hash });
       await loadSnapshot();
+      await loadActivity();
     } catch (e) {
       const msg = extractErrorMessage(e, "Harvest failed");
       setErrorMsg(msg);
