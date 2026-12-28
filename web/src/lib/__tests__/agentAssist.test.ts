@@ -8,6 +8,13 @@ import {
 } from "../agentAssist";
 import { handleAgentAssistRequest } from "../agentApiHandler";
 import { handleVaneChatRequest } from "../vaneChatBot";
+import {
+  AGENT_HISTORY_STORAGE_KEY,
+  deleteAgentThread,
+  deriveThreadTitle,
+  loadAgentThreads,
+  upsertAgentThread,
+} from "../agentHistory";
 import * as mcpHandler from "../mcpHandler";
 
 function createMockMcp(): McpTransport {
@@ -287,5 +294,125 @@ describe("Vane Agent MCP Assistant (agentAssist.ts)", () => {
     expect(bodyText).toContain("Next Actions");
 
     spy.mockRestore();
+  });
+
+  it("supports full Another-UI actions: personal P&L, FX currency, transfer, harvest, faucet, theme, and tabs", async () => {
+    const mcp = vi.fn(async (toolName: string, args: Record<string, unknown>) => {
+      if (toolName === "get_user_position") {
+        return { shares: args.vault === "xlm" ? 100 : 0, assetsValue: args.vault === "xlm" ? 114.5 : 0 };
+      }
+      if (toolName === "get_fx_rates") {
+        return { base: "USD", toCurrency: "IDR", rate: 16250, convertedAmount: 16250 };
+      }
+      if (toolName === "get_vault_history") {
+        return { points: [{ day: "2026-12-27", price: 1.14 }] };
+      }
+      return { blendedApyBps: 635, totalAssets: 14600 };
+    }) as unknown as McpTransport;
+
+    const profitReply = await runVaneAgentTurn("berapa total profit saya", {
+      activeVaultId: "xlm",
+      walletAddr: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      mcpCall: mcp,
+      clientSnapshot: {
+        activeVaultId: "xlm",
+        walletAddr: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        currency: "USD",
+        theme: "dark",
+        hideBalances: false,
+        vaults: {
+          xlm: {
+            shares: 1000_000_000,
+            assetBalance: 500,
+            currentValue: 114.5,
+            costBasis: 100,
+            netProfit: 14.5,
+            pendingRedeem: 0,
+            sharePrice: 1.145,
+            apyPct: 6.35,
+          },
+        },
+      },
+    });
+    expect(profitReply.text).toContain("+14.5000 XLM");
+    expect(profitReply.actions[0]).toMatchObject({
+      kind: "open_vault_tab",
+      vaultTab: "position",
+    });
+
+    const fxReply = await runVaneAgentTurn("ganti mata uang ke IDR", {
+      activeVaultId: "xlm",
+      walletAddr: "",
+      mcpCall: mcp,
+    });
+    expect(fxReply.text).toContain("16,250");
+    expect(fxReply.actions[0]).toMatchObject({ kind: "set_currency", currency: "IDR" });
+
+    const transferReply = await runVaneAgentTurn(
+      "transfer 5 vxlm ke GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      { activeVaultId: "xlm", walletAddr: "GAAA", mcpCall: mcp }
+    );
+    expect(transferReply.actions[0]).toMatchObject({
+      kind: "prefill_transfer",
+      vaultId: "xlm",
+      amount: "5",
+    });
+
+    const harvestReply = await runVaneAgentTurn("harvest yield", {
+      activeVaultId: "xlm",
+      walletAddr: "GAAA",
+      mcpCall: mcp,
+    });
+    expect(harvestReply.actions[0]).toMatchObject({ kind: "execute_harvest", vaultId: "xlm" });
+
+    const faucetReply = await runVaneAgentTurn("claim faucet xlm", {
+      activeVaultId: "xlm",
+      walletAddr: "GAAA",
+      mcpCall: mcp,
+    });
+    expect(faucetReply.actions[0]).toMatchObject({ kind: "claim_faucet" });
+
+    const themeReply = await runVaneAgentTurn("ganti tema gelap", {
+      activeVaultId: "xlm",
+      walletAddr: "",
+      mcpCall: mcp,
+    });
+    expect(themeReply.actions[0]).toMatchObject({ kind: "set_theme", theme: "dark" });
+
+    const activityReply = await runVaneAgentTurn("buka tab activity", {
+      activeVaultId: "xlm",
+      walletAddr: "",
+      mcpCall: mcp,
+    });
+    expect(activityReply.actions[0]).toMatchObject({
+      kind: "open_vault_tab",
+      vaultTab: "activity",
+    });
+  });
+
+  it("persists, lists, and deletes multi-thread history in localStorage", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+
+    const sampleMsgs = [
+      { id: "u1", role: "user" as const, parts: [{ type: "text" as const, text: "Compare live vault yields" }] },
+      { id: "a1", role: "assistant" as const, parts: [{ type: "text" as const, text: "vUSDC leads." }] },
+    ];
+    expect(deriveThreadTitle(sampleMsgs)).toBe("Compare live vault yields");
+
+    const saved = upsertAgentThread("ses_1", sampleMsgs);
+    expect(saved).toHaveLength(1);
+    expect(store.has(AGENT_HISTORY_STORAGE_KEY)).toBe(true);
+    expect(loadAgentThreads()[0].id).toBe("ses_1");
+
+    const afterDel = deleteAgentThread("ses_1");
+    expect(afterDel).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 });

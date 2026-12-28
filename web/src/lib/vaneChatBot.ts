@@ -14,6 +14,7 @@ import { createMemoryState } from "@chat-adapter/state-memory";
 import { handleMcpRpcRequest } from "./mcpHandler.js";
 import {
   runVaneAgentTurn,
+  type AgentClientSnapshot,
   type AgentReply,
   type McpTransport,
 } from "./agentAssist.js";
@@ -23,7 +24,22 @@ interface RequestContext {
   activeVaultId: VaultId;
   walletAddr: string;
   sessionId: string;
+  clientSnapshot?: AgentClientSnapshot;
   env: Record<string, string | undefined>;
+}
+
+function decodeClientSnapshot(rawHeader: string | null): AgentClientSnapshot | undefined {
+  if (!rawHeader || rawHeader.length > 6000) return undefined;
+  try {
+    const jsonStr = Buffer.from(rawHeader, "base64").toString("utf8");
+    const parsed = JSON.parse(jsonStr);
+    if (parsed && typeof parsed === "object") {
+      return parsed as AgentClientSnapshot;
+    }
+  } catch {
+    // Ignore malformed client context header
+  }
+  return undefined;
 }
 
 const requestCtxStorage = new AsyncLocalStorage<RequestContext>();
@@ -127,6 +143,7 @@ function createVaneBot() {
       const turnPromise = runVaneAgentTurn(userText, {
         activeVaultId: ctx.activeVaultId,
         walletAddr: ctx.walletAddr,
+        clientSnapshot: ctx.clientSnapshot,
         mcpCall: inProcessMcp,
         onToolEvent: (ev) => {
           pushChunk({
@@ -175,82 +192,110 @@ function createVaneBot() {
       const baseUrl = (ctx.env.VANE_AGENT_BASE_URL || "https://opencode.ai/zen/go/v1")
         .trim()
         .replace(/\/+$/, "");
-      const model = (ctx.env.VANE_AGENT_MODEL || "deepseek-v4.1-flash-fast").trim();
+      const primaryModel = (ctx.env.VANE_AGENT_MODEL || "deepseek-v4.1-flash-fast").trim();
+      const candidateModels =
+        primaryModel === "deepseek-v4.1-flash"
+          ? [primaryModel]
+          : [primaryModel, "deepseek-v4.1-flash"];
 
       const systemPrompt = [
-        "You are Vane Agent, the customer assistant for Vane Protocol (isolated multi-vault yield router on Stellar Protocol 30: vUSDC, vXLM, vEUR).",
-        "Ground every numeric claim strictly in the live Soroban MCP tool JSON provided in [LIVE_MCP_DATA]. Never invent APYs, TVLs, balances, contract IDs, or swap routes.",
+        "You are Vane Agent, the full interactive UI copilot for Vane Protocol on Stellar Protocol 30 (isolated vaults vUSDC, vXLM, vEUR across Blend v2.1, DeFindex, Soroswap, Aquarius).",
+        "Ground every numeric claim strictly in [USER_PORTFOLIO_SNAPSHOT] and [LIVE_MCP_DATA]. Never invent APYs, TVLs, balances, profits, contract IDs, or swap routes.",
+        "When [USER_PORTFOLIO_SNAPSHOT] includes wallet balances, cost basis, or net profit, answer personal P&L questions directly with exact figures.",
+        "Also tell the user clearly which 1-click action button below executes their requested action (deposit, zap, withdraw, transfer, harvest, faucet, currency switch, theme switch, or tab navigation).",
         "Answer in the same language as the user (English, or natural casual Indonesian using 'kamu/aku' if the user writes in Indonesian).",
         "Keep replies complete, concise, and clear (2 to 5 sentences, never cut off mid-sentence).",
         "Never use em-dashes. Never mention internal backend infrastructure or hosting providers. Never promise guaranteed profits.",
       ].join(" ");
 
+      const recentTurns: Array<{ role: "user" | "assistant"; content: string }> = [];
+      try {
+        for await (const m of thread.messages) {
+          const content = (m.text || "").trim().slice(0, 400);
+          if (!content) continue;
+          recentTurns.push({
+            role: m.author?.isMe ? "assistant" : "user",
+            content,
+          });
+          if (recentTurns.length >= 10) break;
+        }
+      } catch {
+        // Ignore history iteration errors if adapter has no persisted turns
+      }
+      const historyMessages = recentTurns.reverse().slice(-6);
+
       const contextPayload = JSON.stringify({
         activeVaultId: ctx.activeVaultId,
+        userPortfolioSnapshot: ctx.clientSnapshot ?? null,
         baselineSummary: deterministic.text,
+        actionsAvailable: deterministic.actions.map((a) => a.label),
         toolResults: toolPayloads,
-      }).slice(0, 6000);
+      }).slice(0, 7500);
 
       let streamedChars = 0;
-      try {
-        const res = await fetch(`${baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-            "User-Agent": "vane-agent/1.0",
-            "x-opencode-session": ctx.sessionId,
-          },
-          body: JSON.stringify({
-            model,
-            temperature: 0.2,
-            max_tokens: 600,
-            stream: true,
-            messages: [
-              { role: "system", content: systemPrompt },
-              {
-                role: "user",
-                content: `${userText}\n\n[LIVE_MCP_DATA]\n${contextPayload}`,
-              },
-            ],
-          }),
-          signal: AbortSignal.timeout(15000),
-        });
+      for (const model of candidateModels) {
+        if (streamedChars > 0) break;
+        try {
+          const res = await fetch(`${baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+              "User-Agent": "vane-agent/1.0",
+              "x-opencode-session": ctx.sessionId,
+            },
+            body: JSON.stringify({
+              model,
+              temperature: 0.2,
+              max_tokens: 600,
+              stream: true,
+              messages: [
+                { role: "system", content: systemPrompt },
+                ...historyMessages,
+                {
+                  role: "user",
+                  content: `${userText}\n\n[LIVE_MCP_DATA]\n${contextPayload}`,
+                },
+              ],
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
 
-        if (res.ok && res.body) {
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
-          let buf = "";
+          if (res.ok && res.body) {
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = "";
 
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buf += decoder.decode(value, { stream: true });
-            const lines = buf.split(/\r?\n/);
-            buf = lines.pop() ?? "";
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed.startsWith("data:")) continue;
-              const payloadStr = trimmed.slice(5).trim();
-              if (!payloadStr || payloadStr === "[DONE]") continue;
-              try {
-                const parsed = JSON.parse(payloadStr) as {
-                  choices?: Array<{ delta?: { content?: string } }>;
-                };
-                const delta = parsed.choices?.[0]?.delta?.content;
-                if (typeof delta === "string" && delta.length > 0) {
-                  usedLlm = true;
-                  streamedChars += delta.length;
-                  yield sanitizeText(delta);
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              const lines = buf.split(/\r?\n/);
+              buf = lines.pop() ?? "";
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed.startsWith("data:")) continue;
+                const payloadStr = trimmed.slice(5).trim();
+                if (!payloadStr || payloadStr === "[DONE]") continue;
+                try {
+                  const parsed = JSON.parse(payloadStr) as {
+                    choices?: Array<{ delta?: { content?: string } }>;
+                  };
+                  const delta = parsed.choices?.[0]?.delta?.content;
+                  if (typeof delta === "string" && delta.length > 0) {
+                    usedLlm = true;
+                    streamedChars += delta.length;
+                    yield sanitizeText(delta);
+                  }
+                } catch {
+                  // Ignore partial SSE JSON fragments
                 }
-              } catch {
-                // Ignore partial SSE JSON fragments
               }
             }
           }
+        } catch {
+          // Try next model or fall back to deterministic live MCP text below
         }
-      } catch {
-        // Fall back to deterministic live MCP text below
       }
 
       if (streamedChars === 0) {
@@ -309,9 +354,10 @@ export async function handleVaneChatRequest(
   const activeVaultId = normalizeVaultId(req.headers.get("x-vane-vault"));
   const walletAddr = (req.headers.get("x-vane-wallet") || "").trim();
   const sessionId = normalizeSessionId(req.headers.get("x-vane-session"));
+  const clientSnapshot = decodeClientSnapshot(req.headers.get("x-vane-context"));
 
   return requestCtxStorage.run(
-    { activeVaultId, walletAddr, sessionId, env },
+    { activeVaultId, walletAddr, sessionId, clientSnapshot, env },
     async () =>
       vaneBot.webhooks.web(
         req,

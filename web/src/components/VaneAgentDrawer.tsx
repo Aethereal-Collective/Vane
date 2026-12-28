@@ -5,8 +5,15 @@ import {
   useChatRuntime,
 } from "@assistant-ui/react-ai-sdk";
 import type { WebUIMessage } from "@chat-adapter/web/react";
-import type { AgentAction } from "../lib/agentAssist";
+import type { AgentAction, AgentClientSnapshot } from "../lib/agentAssist";
 import type { VaultId } from "../lib/config";
+import {
+  deleteAgentThread,
+  loadAgentThreads,
+  makeAgentSessionId,
+  upsertAgentThread,
+  type StoredAgentThread,
+} from "../lib/agentHistory";
 import { VaneThread } from "./assistant-ui/VaneThread";
 
 interface VaneAgentDrawerProps {
@@ -14,31 +21,56 @@ interface VaneAgentDrawerProps {
   onClose: () => void;
   activeVaultId: VaultId;
   walletAddr: string;
+  clientSnapshot: AgentClientSnapshot;
   onExecuteAction: (action: AgentAction) => void;
 }
 
-function makeSessionId(): string {
-  const rand =
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
-      : Math.random().toString(36).slice(2, 14);
-  return `ses_vane_${rand}`;
+function encodeContextHeader(snapshot: AgentClientSnapshot): string {
+  try {
+    const json = JSON.stringify(snapshot);
+    return btoa(unescape(encodeURIComponent(json)));
+  } catch {
+    return "";
+  }
 }
 
-export function VaneAgentDrawer({
-  open,
-  onClose,
+interface VaneAgentSessionProps {
+  threadId: string;
+  initialMessages: WebUIMessage[];
+  activeVaultId: VaultId;
+  walletAddr: string;
+  clientSnapshot: AgentClientSnapshot;
+  threads: StoredAgentThread[];
+  onThreadsUpdated: (next: StoredAgentThread[]) => void;
+  onSelectThread: (id: string) => void;
+  onNewThread: () => void;
+  onDeleteThread: (id: string) => void;
+  onClose: () => void;
+  onExecuteAction: (action: AgentAction) => void;
+}
+
+function VaneAgentSession({
+  threadId,
+  initialMessages,
   activeVaultId,
   walletAddr,
+  clientSnapshot,
+  threads,
+  onThreadsUpdated,
+  onSelectThread,
+  onNewThread,
+  onDeleteThread,
+  onClose,
   onExecuteAction,
-}: VaneAgentDrawerProps) {
-  const [sessionId, setSessionId] = useState<string>(() => makeSessionId());
+}: VaneAgentSessionProps) {
   const vaultRef = useRef(activeVaultId);
   const walletRef = useRef(walletAddr);
-  const sessionRef = useRef(sessionId);
+  const sessionRef = useRef(threadId);
+  const snapshotRef = useRef(clientSnapshot);
   vaultRef.current = activeVaultId;
   walletRef.current = walletAddr;
-  sessionRef.current = sessionId;
+  sessionRef.current = threadId;
+  snapshotRef.current = clientSnapshot;
 
   const transport = useMemo(
     () =>
@@ -48,15 +80,52 @@ export function VaneAgentDrawer({
           "x-vane-vault": vaultRef.current,
           "x-vane-wallet": walletRef.current,
           "x-vane-session": sessionRef.current,
+          "x-vane-context": encodeContextHeader(snapshotRef.current),
         }),
       }),
     []
   );
 
   const runtime = useChatRuntime<WebUIMessage>({
-    id: sessionId,
+    id: threadId,
+    messages: initialMessages,
     transport,
+    onFinish: ({ messages }) => {
+      const updated = upsertAgentThread(threadId, messages);
+      onThreadsUpdated(updated);
+    },
   });
+
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <VaneThread
+        threads={threads}
+        activeThreadId={threadId}
+        onSelectThread={onSelectThread}
+        onNewThread={onNewThread}
+        onDeleteThread={onDeleteThread}
+        onClose={onClose}
+        onExecuteAction={onExecuteAction}
+      />
+    </AssistantRuntimeProvider>
+  );
+}
+
+export function VaneAgentDrawer({
+  open,
+  onClose,
+  activeVaultId,
+  walletAddr,
+  clientSnapshot,
+  onExecuteAction,
+}: VaneAgentDrawerProps) {
+  const [threads, setThreads] = useState<StoredAgentThread[]>(() => loadAgentThreads());
+  const [activeThreadId, setActiveThreadId] = useState<string>(() => makeAgentSessionId());
+
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) ?? null,
+    [threads, activeThreadId]
+  );
 
   if (!open) return null;
 
@@ -66,13 +135,27 @@ export function VaneAgentDrawer({
       aria-label="Vane Agent Assistant"
       className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[420px] flex-col border-l border-[var(--border)] bg-[var(--bg)] shadow-2xl"
     >
-      <AssistantRuntimeProvider runtime={runtime}>
-        <VaneThread
-          onClose={onClose}
-          onResetSession={() => setSessionId(makeSessionId())}
-          onExecuteAction={onExecuteAction}
-        />
-      </AssistantRuntimeProvider>
+      <VaneAgentSession
+        key={activeThreadId}
+        threadId={activeThreadId}
+        initialMessages={activeThread?.messages ?? []}
+        activeVaultId={activeVaultId}
+        walletAddr={walletAddr}
+        clientSnapshot={clientSnapshot}
+        threads={threads}
+        onThreadsUpdated={setThreads}
+        onSelectThread={(id) => setActiveThreadId(id)}
+        onNewThread={() => setActiveThreadId(makeAgentSessionId())}
+        onDeleteThread={(id) => {
+          const updated = deleteAgentThread(id);
+          setThreads(updated);
+          if (id === activeThreadId) {
+            setActiveThreadId(makeAgentSessionId());
+          }
+        }}
+        onClose={onClose}
+        onExecuteAction={onExecuteAction}
+      />
     </aside>
   );
 }

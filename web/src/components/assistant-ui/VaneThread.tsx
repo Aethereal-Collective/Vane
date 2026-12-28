@@ -1,11 +1,10 @@
-import { createContext, useContext, type FC } from "react";
+import { createContext, useContext, useState, type FC } from "react";
 import {
   ActionBarPrimitive,
   AuiIf,
   ComposerPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
-  useAui,
   useAuiState,
   type DataMessagePartProps,
 } from "@assistant-ui/react";
@@ -19,14 +18,20 @@ import {
   Check,
   CheckIcon,
   CopyIcon,
+  History,
   Loader2,
+  Plus,
   RefreshCwIcon,
-  RotateCcw,
   SquareIcon,
   Terminal,
+  Trash2,
   X,
 } from "lucide-react";
 import { AGENT_STARTER_PROMPTS, type AgentAction } from "../../lib/agentAssist";
+import {
+  formatRelativeTime,
+  type StoredAgentThread,
+} from "../../lib/agentHistory";
 import { MarkdownText } from "../markdown-text";
 import { TooltipIconButton } from "../tooltip-icon-button";
 import { Badge } from "../ui/badge";
@@ -218,19 +223,26 @@ const AssistantMessage: FC = () => {
 };
 
 interface VaneThreadProps {
+  threads: StoredAgentThread[];
+  activeThreadId: string;
+  onSelectThread: (id: string) => void;
+  onNewThread: () => void;
+  onDeleteThread: (id: string) => void;
   onClose: () => void;
-  onResetSession: () => void;
   onExecuteAction: (action: AgentAction) => void;
 }
 
 export const VaneThread: FC<VaneThreadProps> = ({
+  threads,
+  activeThreadId,
+  onSelectThread,
+  onNewThread,
+  onDeleteThread,
   onClose,
-  onResetSession,
   onExecuteAction,
 }) => {
-  const aui = useAui();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const isRunning = useAuiState((s) => s.thread.isRunning);
-  const messageCount = useAuiState((s) => s.thread.messages.length);
   const hasAiMode = useAuiState((s) =>
     s.thread.messages.some((m) =>
       m.content.some(
@@ -258,22 +270,31 @@ export const VaneThread: FC<VaneThreadProps> = ({
           </Badge>
         </div>
         <div className="flex items-center gap-1">
-          {messageCount > 0 && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Reset Vane Agent conversation"
-              disabled={isRunning}
-              onClick={() => {
-                aui.thread().reset();
-                onResetSession();
-              }}
-              className="h-8 w-8"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant={historyOpen ? "secondary" : "ghost"}
+            size="sm"
+            aria-label="Toggle chat history"
+            onClick={() => setHistoryOpen((prev) => !prev)}
+            className="h-8 gap-1 px-2 font-mono text-[11px]"
+          >
+            <History className="h-3.5 w-3.5" />
+            <span>{threads.length}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="New Vane Agent chat"
+            disabled={isRunning}
+            onClick={() => {
+              setHistoryOpen(false);
+              onNewThread();
+            }}
+            className="h-8 w-8"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -286,6 +307,74 @@ export const VaneThread: FC<VaneThreadProps> = ({
           </Button>
         </div>
       </div>
+
+      {historyOpen && (
+        <div
+          aria-label="Chat history list"
+          className="max-h-64 overflow-y-auto border-b border-[var(--border)] bg-[var(--bg-2)] px-3 py-2.5"
+        >
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="font-mono text-[11px] font-medium text-[var(--muted)]">
+              Saved Conversations
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setHistoryOpen(false);
+                onNewThread();
+              }}
+              className="font-mono text-[11px] text-[var(--accent)] hover:underline"
+            >
+              + New chat
+            </button>
+          </div>
+          {threads.length === 0 ? (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-xs text-[var(--muted)]">
+              No saved chats yet. Your conversations save automatically.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {threads.map((t) => {
+                const isActive = t.id === activeThreadId;
+                return (
+                  <div
+                    key={t.id}
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition-colors ${
+                      isActive
+                        ? "border-[var(--accent)]/50 bg-[var(--surface)]"
+                        : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectThread(t.id);
+                        setHistoryOpen(false);
+                      }}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="truncate text-xs font-medium text-[var(--fg)]">
+                        {t.title}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[10px] text-[var(--muted)]">
+                        {t.messages.length} msgs · {formatRelativeTime(t.updatedAt)}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete thread ${t.title}`}
+                      onClick={() => onDeleteThread(t.id)}
+                      className="rounded p-1 text-[var(--muted)] hover:bg-[var(--bg-2)] hover:text-[var(--danger)]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       <ThreadPrimitive.Root
         className="flex min-h-0 flex-1 flex-col bg-[var(--bg)]"

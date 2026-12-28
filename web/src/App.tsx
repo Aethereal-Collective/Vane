@@ -42,6 +42,7 @@ import { VenueRiskTable } from "./components/VenueRiskTable";
 import { InteractiveSecurityPipeline } from "./components/VisualStages";
 import { VaneLogo } from "./components/VaneLogo";
 import { VaneAgentDrawer } from "./components/VaneAgentDrawer";
+import type { AgentClientSnapshot } from "./lib/agentAssist";
 import { VaultActionPanel, type ActionTab } from "./components/VaultActionPanel";
 import { WalletMenu } from "./components/WalletMenu";
 import { Button } from "./components/ui/button";
@@ -2284,9 +2285,91 @@ export default function App() {
             onClose={() => setAgentOpen(false)}
             activeVaultId={vaultId}
             walletAddr={walletAddr}
+            clientSnapshot={(() => {
+              const vaults: AgentClientSnapshot["vaults"] = {};
+              for (const id of ["xlm", "usdc", "eur"] as VaultId[]) {
+                const u = userVaultMap[id];
+                const sum = allVaultSummaries.find((s) => s.id === id);
+                const fallbackPrice =
+                  id === vaultId && vault && vault.sharePrice > 0
+                    ? vault.sharePrice / 10_000_000
+                    : 1;
+                const sharePrice =
+                  sum && sum.sharePrice > 0 ? sum.sharePrice / 10_000_000 : fallbackPrice;
+                const apyPct = sum ? sum.blendedApyBps / 100 : 0;
+                const shares = u?.vaultShares ?? 0;
+                const currentValue = (shares / 10_000_000) * sharePrice;
+                const costBasis = u?.costBasisUsd ?? null;
+                vaults[id] = {
+                  shares,
+                  assetBalance: u?.assetBalance ?? 0,
+                  currentValue,
+                  costBasis,
+                  netProfit: costBasis !== null ? currentValue - costBasis : null,
+                  pendingRedeem: u?.pendingRedeem ?? 0,
+                  sharePrice,
+                  apyPct,
+                };
+              }
+              return {
+                activeVaultId: vaultId,
+                activeTab: tab,
+                walletAddr,
+                currency,
+                theme,
+                hideBalances,
+                vaults,
+              };
+            })()}
             onExecuteAction={(action) => {
               if (action.kind === "connect_wallet") {
                 requestConnect();
+                return;
+              }
+              if (action.kind === "disconnect_wallet") {
+                handleDisconnectWallet();
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "set_currency" && action.currency) {
+                setCurrency(action.currency);
+                pushToast({
+                  status: "success",
+                  title: `Currency switched to ${action.currency}`,
+                }, 2500);
+                return;
+              }
+              if (action.kind === "set_theme" && action.theme) {
+                setTheme(action.theme);
+                pushToast({
+                  status: "success",
+                  title: `Switched to ${action.theme} mode`,
+                }, 2500);
+                return;
+              }
+              if (action.kind === "toggle_hide_balances") {
+                setHideBalances((prev) => !prev);
+                return;
+              }
+              if (action.kind === "execute_harvest") {
+                if (action.vaultId && action.vaultId !== vaultId) {
+                  navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
+                }
+                setAgentOpen(false);
+                void handleHarvest();
+                return;
+              }
+              if (action.kind === "claim_faucet") {
+                setAgentOpen(false);
+                void handleFundTestnet();
+                return;
+              }
+              if (action.kind === "cancel_redeem") {
+                if (action.vaultId && action.vaultId !== vaultId) {
+                  navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
+                }
+                setAgentOpen(false);
+                void handleCancelRedeem();
                 return;
               }
               if (action.kind === "open_risk") {
@@ -2296,6 +2379,30 @@ export default function App() {
               }
               if (action.kind === "open_docs") {
                 openDocs("api");
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "open_ops") {
+                navigateTo({ view: "ops" });
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "open_verify") {
+                openLegal("verify");
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "open_home") {
+                navigateTo({ view: "overview" });
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "open_vault_tab") {
+                navigateTo({
+                  view: "vaults",
+                  vaultId: action.vaultId ?? vaultId,
+                  vaultTab: action.vaultTab ?? "overview",
+                });
                 setAgentOpen(false);
                 return;
               }
@@ -2328,6 +2435,21 @@ export default function App() {
                   nonce: Date.now(),
                 });
                 navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "prefill_transfer") {
+                const targetV = action.vaultId ?? vaultId;
+                setTab("transfer");
+                if (action.amount) setAmountInput(action.amount);
+                if (action.recipient) setTransferTo(action.recipient);
+                setAgentPrefill({
+                  targetVault: targetV,
+                  tab: "transfer",
+                  amount: action.amount,
+                  nonce: Date.now(),
+                });
+                navigateTo({ view: "vaults", vaultId: targetV, vaultTab: "overview" });
                 setAgentOpen(false);
               }
             }}

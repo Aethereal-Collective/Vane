@@ -576,6 +576,20 @@ async function main() {
       undefined,
       { timeout: 25000 }
     );
+    // Verify Chat History persisted the conversation & renders in History drawer
+    await page.locator('button[aria-label="Toggle chat history"]').click();
+    await page.waitForSelector('div[aria-label="Chat history list"]', { timeout: 5000 });
+    const historyHasThread = await page.evaluate(() => {
+      const el = document.querySelector('div[aria-label="Chat history list"]');
+      return Boolean(el && el.innerText.includes("Compare live vault yields"));
+    });
+    record(
+      "Vane Agent: Multi-thread chat history saves & lists past conversations",
+      historyHasThread,
+      `historyHasThread=${historyHasThread}`
+    );
+    await page.locator('button[aria-label="Toggle chat history"]').click();
+
     await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Open & Prefill 25 XLM")').click();
     await page.waitForFunction(
       () => window.location.pathname.includes("/vaults/usdc"),

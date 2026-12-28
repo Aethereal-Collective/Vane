@@ -8,20 +8,66 @@ export interface AgentToolTrace {
   summary: string;
 }
 
+export type AgentVaultTabId =
+  | "overview"
+  | "markets"
+  | "breakdown"
+  | "position"
+  | "rebalancing"
+  | "activity";
+
 export type AgentActionKind =
   | "open_vault"
+  | "open_vault_tab"
   | "prefill_deposit"
   | "prefill_withdraw"
+  | "prefill_transfer"
+  | "execute_harvest"
+  | "claim_faucet"
+  | "cancel_redeem"
+  | "set_currency"
+  | "set_theme"
+  | "toggle_hide_balances"
   | "open_risk"
   | "open_docs"
-  | "connect_wallet";
+  | "open_ops"
+  | "open_verify"
+  | "open_home"
+  | "connect_wallet"
+  | "disconnect_wallet";
 
 export interface AgentAction {
   label: string;
   kind: AgentActionKind;
   vaultId?: VaultId;
+  vaultTab?: AgentVaultTabId;
   amount?: string;
   payAsset?: VaultId;
+  recipient?: string;
+  currency?: string;
+  theme?: "dark" | "light";
+  contractId?: string;
+}
+
+export interface AgentVaultUserSnapshot {
+  shares: number;
+  assetBalance: number;
+  currentValue: number;
+  costBasis: number | null;
+  netProfit: number | null;
+  pendingRedeem: number;
+  sharePrice: number;
+  apyPct: number;
+}
+
+export interface AgentClientSnapshot {
+  activeVaultId: VaultId;
+  activeTab?: string;
+  walletAddr: string;
+  currency: string;
+  theme: "dark" | "light";
+  hideBalances: boolean;
+  vaults: Partial<Record<VaultId, AgentVaultUserSnapshot>>;
 }
 
 export interface AgentReply {
@@ -46,6 +92,7 @@ export interface AgentContext {
   walletAddr: string;
   mcpCall?: McpTransport;
   onToolEvent?: (ev: AgentToolEvent) => void;
+  clientSnapshot?: AgentClientSnapshot;
 }
 
 export interface AgentAssistQueryContext extends AgentContext {
@@ -95,6 +142,37 @@ export async function defaultMcpCall(
     throw new Error(rawText);
   }
   return JSON.parse(rawText) as Record<string, unknown>;
+}
+
+function isIndonesianQuery(lower: string): boolean {
+  return /\b(berapa|saya|aku|kamu|tolong|ganti|buka|cek|tarik|kirim|untung|rugi|cuan|aman|tema|saldo|mata uang|riwayat|keamanan|jelasin|batal|klaim|panen|tukar)\b/.test(
+    lower
+  );
+}
+
+function parseCurrencyCode(text: string): string | null {
+  const lower = text.toLowerCase();
+  const named: Array<[RegExp, string]> = [
+    [/\b(rupiah|idr)\b/, "IDR"],
+    [/\b(yen|jpy)\b/, "JPY"],
+    [/\b(singapore|sgd)\b/, "SGD"],
+    [/\b(pound|gbp)\b/, "GBP"],
+    [/\b(won|krw)\b/, "KRW"],
+    [/\b(yuan|rmb|cny)\b/, "CNY"],
+    [/\b(aud|aussie)\b/, "AUD"],
+    [/\b(cad)\b/, "CAD"],
+    [/\b(chf|franc)\b/, "CHF"],
+    [/\b(euro|eur)\b/, "EUR"],
+    [/\b(dollar|usd)\b/, "USD"],
+  ];
+  for (const [re, code] of named) {
+    if (re.test(lower)) return code;
+  }
+  const iso = text.match(/\b([A-Z]{3})\b/);
+  if (iso && iso[1] !== "XLM" && iso[1] !== "APY" && iso[1] !== "TVL" && iso[1] !== "ZAP") {
+    return iso[1];
+  }
+  return null;
 }
 
 function parseVaultMention(text: string): VaultId | null {
@@ -205,9 +283,269 @@ export async function runVaneAgentTurn(
 ): Promise<AgentReply> {
   const query = rawQuery.trim();
   const lower = query.toLowerCase();
+  const isId = isIndonesianQuery(lower);
   const mcpCall = context.mcpCall ?? defaultMcpCall;
   const onToolEvent = context.onToolEvent;
   const traces: AgentToolTrace[] = [];
+
+  // 0. Cancel Pending Async Redeem
+  if (/\b(cancel redeem|cancel async|batal redeem|batalkan redeem|batal antri)\b/.test(lower)) {
+    const targetVault = parseVaultMention(query) ?? context.activeVaultId;
+    if (!context.walletAddr) {
+      return {
+        text: isId
+          ? "Hubungkan wallet Stellar kamu dulu untuk membatalkan antrian redeem."
+          : "Connect your Stellar wallet first to cancel a pending async redemption.",
+        toolTraces: traces,
+        actions: [{ label: "Connect Wallet", kind: "connect_wallet" }],
+        suggestions: ["Check my profit & positions", "Compare live vault yields"],
+      };
+    }
+    return {
+      text: isId
+        ? `Siap membatalkan pending redeem di ${vaultLabel(targetVault)} dan mengembalikan shares kamu. Klik tombol di bawah untuk konfirmasi di wallet.`
+        : `Ready to cancel your pending async redemption on ${vaultLabel(targetVault)} and return your shares. Click below to sign in your wallet.`,
+      toolTraces: traces,
+      actions: [
+        {
+          label: `Cancel ${vaultLabel(targetVault)} Redeem`,
+          kind: "cancel_redeem",
+          vaultId: targetVault,
+        },
+        {
+          label: `Open ${vaultLabel(targetVault)}`,
+          kind: "open_vault",
+          vaultId: targetVault,
+        },
+      ],
+      suggestions: ["Check my profit & positions", "Compare live vault yields"],
+    };
+  }
+
+  // 0b. Testnet Faucet (Claim 10,000 XLM)
+  if (/\b(faucet|friendbot|minta xlm|claim xlm|claim 10|10,000 xlm|10000 xlm)\b/.test(lower)) {
+    if (!context.walletAddr) {
+      return {
+        text: isId
+          ? "Hubungkan wallet Stellar kamu dulu, lalu aku bisa langsung bantu klaim 10,000 XLM Testnet."
+          : "Connect your Stellar wallet first, then I can claim 10,000 Testnet XLM for you right away.",
+        toolTraces: traces,
+        actions: [{ label: "Connect Wallet", kind: "connect_wallet" }],
+        suggestions: ["Compare live vault yields", "Quote 25 XLM to vUSDC Zap"],
+      };
+    }
+    return {
+      text: isId
+        ? "Klik tombol di bawah untuk langsung klaim 10,000 XLM Testnet ke wallet kamu, lalu bisa langsung deposit ke vXLM atau Zap ke vUSDC / vEUR."
+        : "Click below to fund your connected wallet with 10,000 Testnet XLM via Friendbot, ready for vXLM deposits or cross-asset Zaps.",
+      toolTraces: traces,
+      actions: [{ label: "Claim 10,000 Testnet XLM", kind: "claim_faucet" }],
+      suggestions: ["Deposit 50 XLM", "Quote 25 XLM to vUSDC Zap"],
+    };
+  }
+
+  // 0c. Harvest Live Yield
+  if (/\b(harvest|panen|accrue|compound)\b/.test(lower)) {
+    const targetVault = parseVaultMention(query) ?? context.activeVaultId;
+    const snap = await tracedCall(
+      mcpCall,
+      traces,
+      "get_vault_exposure",
+      { vault: targetVault },
+      (d) => `Net APY ${(Number(d.blendedApyBps || 0) / 100).toFixed(2)}%`,
+      onToolEvent
+    );
+    const apy = snap ? (Number(snap.blendedApyBps || 0) / 100).toFixed(2) : "--";
+    if (!context.walletAddr) {
+      return {
+        text: isId
+          ? `${vaultLabel(targetVault)} saat ini di ${apy}% Net APY. Hubungkan wallet kamu dulu untuk menjalankan harvest_and_accrue on-chain.`
+          : `${vaultLabel(targetVault)} is currently at ${apy}% Net APY. Connect your wallet to execute harvest_and_accrue on-chain.`,
+        toolTraces: traces,
+        actions: [{ label: "Connect Wallet", kind: "connect_wallet" }],
+        suggestions: ["Compare live vault yields"],
+      };
+    }
+    return {
+      text: isId
+        ? `${vaultLabel(targetVault)} sedang di ${apy}% Net APY. Klik Harvest Yield Now untuk langsung mengeksekusi harvest_and_accrue di blockchain.`
+        : `${vaultLabel(targetVault)} is at ${apy}% Net APY. Click Harvest Yield Now to execute harvest_and_accrue on-chain.`,
+      toolTraces: traces,
+      actions: [
+        {
+          label: `Harvest ${vaultLabel(targetVault)} Yield`,
+          kind: "execute_harvest",
+          vaultId: targetVault,
+        },
+      ],
+      suggestions: ["Check my profit & positions", "Compare live vault yields"],
+    };
+  }
+
+  // 0d. Transfer Vault Shares
+  if (/\b(transfer|kirim|send)\b/.test(lower)) {
+    const targetVault = parseVaultMention(query) ?? context.activeVaultId;
+    const amountStr = parseAmount(query, "5");
+    const addrMatch = query.match(/\b(G[A-Z2-7]{55})\b/);
+    const recipient = addrMatch ? addrMatch[1] : undefined;
+    return {
+      text: isId
+        ? `Siap menyiapkan transfer ${amountStr} ${vaultLabel(targetVault)}${recipient ? ` ke ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Klik tombol di bawah untuk membuka form Transfer yang sudah terisi.`
+        : `Ready to transfer ${amountStr} ${vaultLabel(targetVault)}${recipient ? ` to ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Click below to open the prefilled Transfer form.`,
+      toolTraces: traces,
+      actions: [
+        {
+          label: `Prefill Transfer ${amountStr} ${vaultLabel(targetVault)}`,
+          kind: "prefill_transfer",
+          vaultId: targetVault,
+          amount: amountStr,
+          ...(recipient ? { recipient } : {}),
+        },
+      ],
+      suggestions: ["Check my profit & positions", "Compare live vault yields"],
+    };
+  }
+
+  // 0e. Display Currency / FX Switch (166 Currencies)
+  const requestedCurrency = parseCurrencyCode(query);
+  if (
+    requestedCurrency &&
+    /\b(currency|mata uang|kurs|fx|ganti|ubah|switch|set|pakai|convert|ke)\b/.test(lower) &&
+    !/\b(zap|swap|depo|deposit|withdraw|tarik)\b/.test(lower)
+  ) {
+    const fx = await tracedCall(
+      mcpCall,
+      traces,
+      "get_fx_rates",
+      { toCurrency: requestedCurrency, amountUsd: 1 },
+      (d) => `1 USD = ${Number(d.rate || 1).toLocaleString("en-US", { maximumFractionDigits: 4 })} ${requestedCurrency}`,
+      onToolEvent
+    );
+    const rate = fx && typeof fx.rate === "number" ? fx.rate : null;
+    const rateNote = rate != null ? ` (1 USD = ${rate.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${requestedCurrency})` : "";
+    return {
+      text: isId
+        ? `Kurs live ${requestedCurrency} sudah siap${rateNote}. Klik tombol di bawah untuk langsung mengganti tampilan mata uang aplikasi ke ${requestedCurrency}.`
+        : `Live ${requestedCurrency} rate fetched${rateNote}. Click below to switch the app display currency to ${requestedCurrency}.`,
+      toolTraces: traces,
+      actions: [
+        {
+          label: `Switch Currency to ${requestedCurrency}`,
+          kind: "set_currency",
+          currency: requestedCurrency,
+        },
+      ],
+      suggestions: ["Switch to dark mode", "Check my profit & positions"],
+    };
+  }
+
+  // 0f. Theme & Privacy Toggles
+  if (/\b(dark mode|light mode|tema gelap|tema terang|dark theme|light theme|mode gelap|mode terang)\b/.test(lower)) {
+    const nextTheme: "dark" | "light" = /\b(light|terang)\b/.test(lower) ? "light" : "dark";
+    return {
+      text: isId
+        ? `Klik tombol di bawah untuk langsung mengubah tampilan Vane ke tema ${nextTheme === "dark" ? "gelap (Dark)" : "terang (Light)"}.`
+        : `Click below to switch Vane's interface to ${nextTheme} mode.`,
+      toolTraces: traces,
+      actions: [
+        {
+          label: `Switch to ${nextTheme === "dark" ? "Dark" : "Light"} Mode`,
+          kind: "set_theme",
+          theme: nextTheme,
+        },
+      ],
+      suggestions: ["Switch currency to IDR", "Compare live vault yields"],
+    };
+  }
+
+  if (/\b(hide balance|show balance|sembunyikan saldo|tampilkan saldo|privacy mode)\b/.test(lower)) {
+    return {
+      text: isId
+        ? "Klik tombol di bawah untuk mengubah mode sembunyikan saldo (Hide Balances) di seluruh aplikasi."
+        : "Click below to toggle Hide Balances privacy mode across the app.",
+      toolTraces: traces,
+      actions: [{ label: "Toggle Hide Balances", kind: "toggle_hide_balances" }],
+      suggestions: ["Check my profit & positions"],
+    };
+  }
+
+  // 0g. Disconnect Wallet
+  if (/\b(disconnect|logout|log out|putus wallet|keluar wallet)\b/.test(lower)) {
+    return {
+      text: isId
+        ? "Klik tombol di bawah untuk memutuskan koneksi wallet kamu saat ini."
+        : "Click below to disconnect your connected Stellar wallet.",
+      toolTraces: traces,
+      actions: [{ label: "Disconnect Wallet", kind: "disconnect_wallet" }],
+      suggestions: ["Compare live vault yields"],
+    };
+  }
+
+  // 0h. Direct Navigation (Verify, Ops, Docs, Home, Vault Tabs including Activity / Breakdown / Markets / Rebalancing)
+  const contractMatch = query.match(/\b(C[A-Z2-7]{55})\b/);
+  if (/\b(verify|verifikasi|cek kontrak)\b/.test(lower) || contractMatch) {
+    return {
+      text: isId
+        ? "Buka portal Verify untuk memeriksa apakah alamat kontrak, domain, atau channel X/email resmi dari Vane Protocol."
+        : "Open the Verify portal to confirm whether a contract address, domain, or social handle is an official Vane Protocol resource.",
+      toolTraces: traces,
+      actions: [
+        {
+          label: "Open Contract Verify",
+          kind: "open_verify",
+          ...(contractMatch ? { contractId: contractMatch[1] } : {}),
+        },
+      ],
+      suggestions: ["Run live safety & PQ check"],
+    };
+  }
+
+  if (/\b(ops|operator|guardian|curator|allocator|console)\b/.test(lower) && !/\b(pq|ml-dsa|safe|safety|aman)\b/.test(lower)) {
+    return {
+      text: isId
+        ? "Membuka Operator Console (/ops) untuk memantau pemisahan 4 role (Owner, Curator, Allocator, Guardian) dan kontrol timelock."
+        : "Open the Operator Console (/ops) to inspect 4-role separation (Owner, Curator, Allocator, Guardian) and timelock controls.",
+      toolTraces: traces,
+      actions: [{ label: "Open Operator Console", kind: "open_ops" }],
+      suggestions: ["Run live safety & PQ check"],
+    };
+  }
+
+  if (/\b(activity|riwayat|transaksi|history|breakdown|markets|rebalancing)\b/.test(lower)) {
+    const targetVault = parseVaultMention(query) ?? context.activeVaultId;
+    const requestedTab: AgentVaultTabId = /\b(breakdown)\b/.test(lower)
+      ? "breakdown"
+      : /\b(markets)\b/.test(lower)
+        ? "markets"
+        : /\b(rebalancing)\b/.test(lower)
+          ? "rebalancing"
+          : "activity";
+    if (requestedTab === "activity") {
+      await tracedCall(
+        mcpCall,
+        traces,
+        "get_vault_history",
+        { vault: targetVault, days: 7 },
+        (d) => `${Array.isArray(d.points) ? d.points.length : 0} history points`,
+        onToolEvent
+      );
+    }
+    return {
+      text: isId
+        ? `Klik tombol di bawah untuk langsung membuka tab ${requestedTab} di ${vaultLabel(targetVault)}.`
+        : `Click below to open the ${requestedTab} tab on ${vaultLabel(targetVault)}.`,
+      toolTraces: traces,
+      actions: [
+        {
+          label: `Open ${vaultLabel(targetVault)} ${requestedTab}`,
+          kind: "open_vault_tab",
+          vaultId: targetVault,
+          vaultTab: requestedTab,
+        },
+      ],
+      suggestions: ["Check my profit & positions", "Compare live vault yields"],
+    };
+  }
 
   // 1. Cross-Asset Smart Route Zap Quote (e.g. "zap 25 xlm to vusdc", "swap 10 usdc ke veur")
   const zapPairMatch = lower.match(
@@ -316,18 +654,25 @@ export async function runVaneAgentTurn(
     };
   }
 
-  // 4. Portfolio / My Position Check
-  if (/\b(position|portfolio|balance|saldo|posisi|my vault)\b/.test(lower)) {
+  // 4. Portfolio, Profit, P&L & My Position Check
+  if (
+    /\b(profit|pnl|cuan|untung|rugi|earning|yield saya|position|portfolio|balance|saldo|posisi|my vault|my balance|pending)\b/.test(
+      lower
+    )
+  ) {
     if (!context.walletAddr) {
       return {
-        text: "Connect your Stellar wallet (Varial or MetaMask) to inspect your live on-chain vUSDC, vXLM, and vEUR positions.",
+        text: isId
+          ? "Hubungkan wallet Stellar kamu dulu (Varial atau MetaMask) supaya aku bisa menghitung total profit bersih, principal, dan saldo vUSDC, vXLM, dan vEUR kamu."
+          : "Connect your Stellar wallet (Varial or MetaMask) to inspect your live on-chain vUSDC, vXLM, and vEUR positions and net profit.",
         toolTraces: traces,
         actions: [{ label: "Connect Wallet", kind: "connect_wallet" }],
         suggestions: ["Compare live vault yields", "Run live safety & PQ check"],
       };
     }
+    const vaultIds: VaultId[] = ["xlm", "usdc", "eur"];
     const positions = await Promise.all(
-      (["xlm", "usdc", "eur"] as VaultId[]).map((v) =>
+      vaultIds.map((v) =>
         tracedCall(
           mcpCall,
           traces,
@@ -338,23 +683,59 @@ export async function runVaneAgentTurn(
         )
       )
     );
-    const summaryLines = (["xlm", "usdc", "eur"] as VaultId[]).map((v, i) => {
+
+    let pendingRedeemVault: VaultId | null = null;
+    const summaryLines = vaultIds.map((v, i) => {
       const p = positions[i];
-      const sh = p ? Number(p.shares || 0).toFixed(4) : "0.0000";
-      const val = p ? Number(p.assetsValue || 0).toFixed(4) : "0.0000";
-      return `${vaultLabel(v)}: ${sh} shares (${val} ${assetLabel(v)})`;
+      const snap = context.clientSnapshot?.vaults?.[v];
+      const sh = p ? Number(p.shares || 0) : (snap?.shares ?? 0) / 10_000_000;
+      const val = p ? Number(p.assetsValue || 0) : (snap?.currentValue ?? 0);
+      const cost = snap?.costBasis ?? null;
+      const profit =
+        snap?.netProfit !== undefined && snap?.netProfit !== null
+          ? snap.netProfit
+          : cost !== null
+            ? val - cost
+            : null;
+      if ((snap?.pendingRedeem ?? 0) > 0 && !pendingRedeemVault) {
+        pendingRedeemVault = v;
+      }
+      const profitStr =
+        profit !== null
+          ? `, net profit ${profit >= 0 ? "+" : ""}${profit.toFixed(4)} ${assetLabel(v)}`
+          : "";
+      return `${vaultLabel(v)}: ${sh.toFixed(4)} shares (${val.toFixed(4)} ${assetLabel(v)}${profitStr})`;
     });
+
+    const actions: AgentAction[] = [
+      {
+        label: `Open ${vaultLabel(context.activeVaultId)} Position & P&L`,
+        kind: "open_vault_tab",
+        vaultId: context.activeVaultId,
+        vaultTab: "position",
+      },
+      {
+        label: `Open ${vaultLabel(context.activeVaultId)} Activity`,
+        kind: "open_vault_tab",
+        vaultId: context.activeVaultId,
+        vaultTab: "activity",
+      },
+    ];
+    if (pendingRedeemVault) {
+      actions.push({
+        label: `Cancel ${vaultLabel(pendingRedeemVault)} Redeem`,
+        kind: "cancel_redeem",
+        vaultId: pendingRedeemVault,
+      });
+    }
+
     return {
-      text: `Live on-chain positions for your connected wallet: ${summaryLines.join(" | ")}.`,
+      text: isId
+        ? `Ringkasan posisi & profit on-chain untuk wallet kamu (${context.walletAddr.slice(0, 6)}...${context.walletAddr.slice(-4)}): ${summaryLines.join(" | ")}.`
+        : `Live on-chain positions & P&L for your connected wallet: ${summaryLines.join(" | ")}.`,
       toolTraces: traces,
-      actions: [
-        {
-          label: `Open ${vaultLabel(context.activeVaultId)}`,
-          kind: "open_vault",
-          vaultId: context.activeVaultId,
-        },
-      ],
-      suggestions: ["Compare live vault yields", "Quote 25 XLM to vUSDC Zap"],
+      actions,
+      suggestions: ["Harvest yield now", "Compare live vault yields"],
     };
   }
 

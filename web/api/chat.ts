@@ -7,7 +7,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers":
-    "Content-Type, x-vane-vault, x-vane-wallet, x-vane-session",
+    "Content-Type, x-vane-vault, x-vane-wallet, x-vane-session, x-vane-context",
 };
 
 export async function OPTIONS(): Promise<Response> {
