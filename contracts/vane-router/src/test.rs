@@ -3750,3 +3750,132 @@ fn test_internal_harvest_uses_net_nav_not_phantom_gross_yield() {
     let realized = h.router.harvest_and_accrue();
     assert_eq!(realized, 0);
 }
+
+#[contract]
+pub struct DepositRevertingAdapter;
+
+#[contractimpl]
+impl DepositRevertingAdapter {
+    pub fn init(env: Env, asset: Address, router: Address) {
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "asset"), &asset);
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "router"), &router);
+    }
+
+    pub fn deposit(_env: Env, _amount: i128) -> Result<i128, vane_adapter::AdapterError> {
+        Err(vane_adapter::AdapterError::InsufficientLiquidity)
+    }
+
+    pub fn withdraw(_env: Env, _amount: i128) -> Result<i128, vane_adapter::AdapterError> {
+        Ok(0)
+    }
+
+    pub fn accrue_yield(_env: Env) -> i128 {
+        0
+    }
+
+    pub fn emergency_unwind(_env: Env) -> Result<i128, vane_adapter::AdapterError> {
+        Ok(0)
+    }
+
+    pub fn real_assets(_env: Env) -> i128 {
+        0
+    }
+
+    pub fn metrics(_env: Env) -> VenueMetrics {
+        VenueMetrics {
+            name: String::from_str(&_env, "Deposit Reverting Mock"),
+            protocol_tag: Symbol::new(&_env, "deprev"),
+            risk_tier: 1,
+            apy_bps: 3_000,
+            utilization_bps: 2_000,
+            backstop_bps: 1_500,
+            real_assets: 0,
+            principal: 0,
+        }
+    }
+}
+
+#[test]
+fn test_auto_route_skips_dust_headroom_below_min_route_amount() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+
+    h.router.deposit(&alice, &500_0000000);
+    let blend_before = h.blend.real_assets();
+    assert!(blend_before > 0);
+
+    // Pin blend's max_absolute_cap to only 4 stroops above its current real_assets
+    h.router.set_adapter_caps(
+        &h.blend_id,
+        &10_000u32,
+        &(blend_before + 4),
+        &AdapterStatus::Active,
+    );
+
+    // Next deposit must skip the 4-stroop dust headroom and succeed cleanly
+    let shares = h.router.deposit(&alice, &100_0000000);
+    assert!(shares > 0);
+    assert_eq!(h.blend.real_assets(), blend_before);
+
+    let state = h.router.get_vault_state();
+    let adapter_sum = h.blend.real_assets() + h.defindex.real_assets() + h.spectra.real_assets();
+    assert_eq!(state.idle_assets + adapter_sum, state.total_assets);
+    assert_eq!(state.total_assets, 600_0000000);
+}
+
+#[test]
+fn test_auto_route_gracefully_skips_failing_adapter_waterfill() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+
+    let dep_rev_id = h.env.register(DepositRevertingAdapter, ());
+    let dep_rev = DepositRevertingAdapterClient::new(&h.env, &dep_rev_id);
+    dep_rev.init(&h._asset, &h.router_id);
+    h.router.add_adapter(&dep_rev_id, &1u32, &9_000u32);
+    h.router
+        .set_adapter_caps(&dep_rev_id, &4_000u32, &40_000_0000000i128, &AdapterStatus::Active);
+
+    // Deposit must succeed even though DepositRevertingAdapter errors on deposit()
+    let shares = h.router.deposit(&alice, &1_000_0000000);
+    assert!(shares > 0);
+    assert_eq!(dep_rev.real_assets(), 0);
+
+    let state = h.router.get_vault_state();
+    let adapter_sum = h.blend.real_assets() + h.defindex.real_assets() + h.spectra.real_assets();
+    assert!(adapter_sum > 0);
+    assert_eq!(state.idle_assets + adapter_sum, state.total_assets);
+    assert_eq!(state.total_assets, 1_000_0000000);
+}
+
+#[test]
+fn test_auto_route_gracefully_skips_failing_adapter_supply_queue() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    h.token_admin.mint(&alice, &1_000_0000000);
+
+    let dep_rev_id = h.env.register(DepositRevertingAdapter, ());
+    let dep_rev = DepositRevertingAdapterClient::new(&h.env, &dep_rev_id);
+    dep_rev.init(&h._asset, &h.router_id);
+    h.router.add_adapter(&dep_rev_id, &1u32, &9_000u32);
+    h.router
+        .set_adapter_caps(&dep_rev_id, &4_000u32, &40_000_0000000i128, &AdapterStatus::Active);
+
+    h.router
+        .set_supply_queue(&vec![&h.env, dep_rev_id.clone(), h.blend_id.clone()]);
+
+    let shares = h.router.deposit(&alice, &1_000_0000000);
+    assert!(shares > 0);
+    assert_eq!(dep_rev.real_assets(), 0);
+    assert!(h.blend.real_assets() > 0);
+
+    let state = h.router.get_vault_state();
+    let adapter_sum = h.blend.real_assets() + h.defindex.real_assets() + h.spectra.real_assets();
+    assert_eq!(state.idle_assets + adapter_sum, state.total_assets);
+    assert_eq!(state.total_assets, 1_000_0000000);
+}

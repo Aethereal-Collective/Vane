@@ -1,42 +1,42 @@
 {
-  "routerId": "CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL",
-  "blendAdapterId": "CB2NZEOUCL3OZMQNRBDDGXYYT3ETOQZV3YHMVNZPFCGY366ESOQJMPME",
+  "routerId": "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ",
+  "blendAdapterId": "CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3",
   "deployer": "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL",
-  "latestLedger": 6480555,
-  "withdrawQueueTxHash": "6fdbd4c30415cc7313b3c8c948d1c13582f70e88308e53216f1c0b051cc8984e",
+  "latestLedger": 6482003,
+  "withdrawQueueTxHash": "5f1d81181968c346eb4c9307d852e173e4d443317047d80960325454dca8d80d",
   "oracleGuardVerified": {
     "healthy": false,
     "mode": "dynamic_waterfill_unset"
   },
   "cap84": {
-    "muxedAddress": "WCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMAAAAAAAAAAECKY4G",
+    "muxedAddress": "WCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLMAAAAAAAAAAECI3UA",
     "muxedId": 1042,
-    "txHash": "7121818b5949947dcd3706dee86d0f35d6c32d4a393d6666862ed90df435ce0a",
-    "muxedVolumeStroops": "3000000000"
+    "txHash": "1ed5ff30cfd358469b1f9258918f5fc3b4074737bc7b4913815db7a7bfdfdc6c",
+    "muxedVolumeStroops": "1000000000"
   },
   "cap84Passive": {
     "muxedIdRegistered": 2048,
-    "muxedAddress2048": "WCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMAAAAAAAAAAIACX3I",
-    "registerTxHash": "069d304dfe8dd50ea6fd3f3affd24af22d07b5479d7a8a8eb6a4fbf3c2bf365f",
-    "passiveTransferTxHash": "a42a19587ee7ff4d1cf732632aeb1846a1b76d78335999a131b61e96898cf58c",
-    "reconcileTxHash": "64c57d970de89d2f4a5dd25aef75bd0c181976f9fd54ff04bd5aaf285695716f",
-    "quarantineTxHash": "6c78b59ef6d82f6c5294ec672af2cbbec2a5dea1047585b2eedf9f3e5aeb4a6b",
-    "claimQuarantineTxHash": "1f7c9652d37eb2f0ee58d7711625ba2b79c44eca98b30e91482e4a4e484994b4"
+    "muxedAddress2048": "WCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLMAAAAAAAAAAIAAUTO",
+    "registerTxHash": "857b5053d157e7605ea3905eba54e2da60b2335ae73b213afa8dae69dc7efc9b",
+    "passiveTransferTxHash": "6043bf999aeecac28c52164e018a74f0823aa7c19389ac6986e1dd818c610658",
+    "reconcileTxHash": "29c441c3f0e43247a0d1c63025d7cd95e924ee2d4106aa859edba01d777d8599",
+    "quarantineTxHash": "0341875ae1675288e1da9530afef405101f759b8719476aaf2e61ddbe5a07a52",
+    "claimQuarantineTxHash": "ad5ddae758cf838191988adfb40bbb1b6a4a5d88e2aa8e7aaac1058e9ebd7225"
   },
   "cap87": {
-    "setKeyTxHash": "360eb6c0103ec615df2fe3b36345ec3e5d28eb3b9e9c5d48d6c27c3d6a427c80",
-    "pqPauseTxHash": "65b4c451b61a378a2ae4e356346fed0edfbe2e9cfa665ec783500354882f0d64",
-    "pqUnpauseTxHash": "79867f8ead159320bf444c0b91eb818c12c2985cf554c60169dcbdb5ed9df5e9",
+    "setKeyTxHash": "fa260d1d864357d3392794e66327477a83363ba577d80368ec0cebcb08038074",
+    "pqPauseTxHash": "5e2b0c4d7cd68b613a1fbc49f26aa6f2d9f1525111c1990c53461d0a24d734f9",
+    "pqUnpauseTxHash": "9e36b08749ca58977a0cc4f78367f3c8162e6383dc3cc3be69f2a404c2cff727",
     "nonceAfter": "2"
   },
   "erc4626": {
-    "mintTxHash": "004c8dfab76e2d852b83dc00c0d19b92d1af776144508f5867ff4d01c35593ac",
-    "withdrawAssetsTxHash": "013a56476126e11571569410f4ceea02fb808100bbeee148ef38825bfb1f529a"
+    "mintTxHash": "f7500403fa1744ea57f83c1aa8fabbb3d64733451f739ce2db7c86b437722cc4",
+    "withdrawAssetsTxHash": "d4b84ed74679d7fd971b79881c7f42accd2662e0f131f9f1f5f3d11a29484a30"
   },
   "timelockedUpgrade": {
-    "wasmHashHex": "35159d504b305ba454f9af12bfdc38b3bbe42cfba62c9e14838f42a12361cfe0",
-    "submitTxHash": "090ead77c2125392f4c05e2dee79a853b38ae189ae4ff9a00d3d6e7563ee7cbf",
-    "revokeTxHash": "65477b486b5ed73618f5f72a61337554aa4fcc37cb73f3b540e2ab5190a36dfa"
+    "wasmHashHex": "c6e5d3bd6979a3e45dcfbdbbe4d78f60dd10a42ce6fb37a6356540d04f1a06e1",
+    "submitTxHash": "6b5fb247400ece46d3f1e46bb9dbf8556bc4aa8389dfc9ba082420f7550c162c",
+    "revokeTxHash": "130e00f9ab94ff6e5a871ec29c572e47699e2ac6d2d7aa11d0201ebaa3ce148a"
   },
-  "x402PaymentTxHash": "d8c21828a020200ded33f9beaa4f99fbb6c4cb44449a24ae914bb3bce6f8af44"
+  "x402PaymentTxHash": "20d019db5c5228685cc33cecfc02602c630ba39a384ce8c9f4a8bec6a5440a04"
 }

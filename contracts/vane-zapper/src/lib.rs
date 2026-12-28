@@ -655,6 +655,17 @@ impl VaneZapper {
         Ok(shares)
     }
 
+    fn estimate_shares_from_state(amount: i128, state: &VaultState) -> i128 {
+        if amount <= 0 {
+            return 0;
+        }
+        if state.share_price > 0 {
+            amount.saturating_mul(10_000_000) / state.share_price
+        } else {
+            amount
+        }
+    }
+
     /// Evaluates Direct, Multi-Hop, and Split routes on live reserves in one read-only call.
     pub fn quote_best_route(
         env: Env,
@@ -670,7 +681,8 @@ impl VaneZapper {
             return Err(ZapperError::InvalidAmount);
         }
         let vault_client = VaneVaultClient::new(&env, &target_vault);
-        let target_asset = vault_client.get_vault_state().asset;
+        let vault_state = vault_client.get_vault_state();
+        let target_asset = vault_state.asset.clone();
         if mid_token == token_in
             || mid_token == target_asset
             || pair_a == pair_b
@@ -691,11 +703,8 @@ impl VaneZapper {
         let direct_spot = Self::compute_spot_out_single(amount_in, rd_in, rd_out).unwrap_or(0);
         let direct_price_impact_bps =
             Self::compute_price_impact_bps(direct_spot, direct_amount_out);
-        let direct_estimated_shares = if direct_amount_out > 0 {
-            vault_client.preview_deposit(&direct_amount_out)
-        } else {
-            0
-        };
+        let direct_estimated_shares =
+            Self::estimate_shares_from_state(direct_amount_out, &vault_state);
 
         let mid_out = Self::compute_amount_out(amount_in, r1_in, r1_out).unwrap_or(0);
         let multi_hop_amount_out = if mid_out > 0 {
@@ -707,11 +716,8 @@ impl VaneZapper {
             Self::compute_spot_out_two_hop(amount_in, r1_in, r1_out, r2_in, r2_out).unwrap_or(0);
         let multi_hop_price_impact_bps =
             Self::compute_price_impact_bps(hop_spot, multi_hop_amount_out);
-        let multi_hop_estimated_shares = if multi_hop_amount_out > 0 {
-            vault_client.preview_deposit(&multi_hop_amount_out)
-        } else {
-            0
-        };
+        let multi_hop_estimated_shares =
+            Self::estimate_shares_from_state(multi_hop_amount_out, &vault_state);
 
         let mut split_amount_out: i128 = 0;
         let mut split_direct_bps: u32 = 0;
@@ -748,11 +754,8 @@ impl VaneZapper {
             }
         }
 
-        let split_estimated_shares = if split_amount_out > 0 {
-            vault_client.preview_deposit(&split_amount_out)
-        } else {
-            0
-        };
+        let split_estimated_shares =
+            Self::estimate_shares_from_state(split_amount_out, &vault_state);
 
         let mut best_kind: u32 = 0;
         let mut best_direct_bps: u32 = 10_000;

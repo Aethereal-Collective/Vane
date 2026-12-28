@@ -89,7 +89,7 @@ function Configure-Safeguards($routerId, $maxDevBps) {
 Write-Host "=== 1. Deploying Fresh vUSDC ==="
 $vUsdc = Deploy-Router $usdcSac "Vane Yield USDC" "vUSDC"
 $vUsdcSoroswap = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairUsdcXlm "Soroswap USDC/XLM LP" "soroswap" 1 810 3800 1500 9000 4000 "50000000000"
-$vUsdcSoroswapB = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairEurUsdc "Soroswap USDC/EURC LP" "soroswap_b" 1 740 3800 1600 9000 2500 "100000000"
+$vUsdcSoroswapB = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairEurUsdc "Soroswap USDC/EURC LP" "soroswap_b" 1 740 3800 1600 9000 2500 "90000000"
 $depUsdcOut = Invoke-Checked $vUsdc "vane-deployer" @("deposit", "--user", $deployer, "--amount", "250000000")
 $vUsdcSeedTx = Extract-Tx $depUsdcOut
 Invoke-Checked $vUsdc "vane-allocator" @("route_idle", "--max_hops", "2") | Out-Null
@@ -107,12 +107,12 @@ Invoke-Checked $vXlm "vane-curator" @("add_adapter", "--adapter", $vXlmDefindex,
 Invoke-Checked $vXlm "vane-curator" @("set_adapter_caps", "--adapter", $vXlmDefindex, "--max_allocation_bps", "3500", "--max_absolute_cap", "400000000000", "--status", "0") | Out-Null
 
 $vXlmSoroswap = Deploy-SoroswapAdapter $vXlm $xlmSac $pairUsdcXlm "Soroswap XLM/USDC LP" "soroswap" 1 810 5200 1500 9000 2000 "200000000000"
-$vXlmSoroswapB = Deploy-SoroswapAdapter $vXlm $xlmSac $pairXlmBusdc "Soroswap XLM/bUSDC LP" "soroswap_b" 2 740 5800 1350 8500 1000 "5000000000"
+$vXlmSoroswapB = Deploy-SoroswapAdapter $vXlm $xlmSac $pairXlmBusdc "Soroswap XLM/bUSDC LP" "soroswap_b" 2 740 5800 1350 8500 1000 "1600000000"
 
 $vXlmAquarius = (& $stellar contract deploy --wasm $aquariusAdapterWasm --source vane-deployer --network testnet -- --admin $deployer --router $vXlm --asset $xlmSac --aqua_pool $aquaPool --coin_index 1 --num_coins 2 --name "Aquarius Stableswap LP" --protocol_tag "aquarius" --risk_tier 2 --apy_bps 780 --utilization_bps 5500 --backstop_bps 1400).Trim()
 Invoke-Checked $vXlmAquarius "vane-deployer" @("set_max_slippage_bps", "--bps", "300") | Out-Null
 Invoke-Checked $vXlm "vane-curator" @("add_adapter", "--adapter", $vXlmAquarius, "--risk_tier", "2", "--max_util_bps", "8500") | Out-Null
-Invoke-Checked $vXlm "vane-curator" @("set_adapter_caps", "--adapter", $vXlmAquarius, "--max_allocation_bps", "1500", "--max_absolute_cap", "150000000000", "--status", "0") | Out-Null
+Invoke-Checked $vXlm "vane-curator" @("set_adapter_caps", "--adapter", $vXlmAquarius, "--max_allocation_bps", "1500", "--max_absolute_cap", "2400000000", "--status", "0") | Out-Null
 
 Invoke-Checked $vXlm "vane-curator" @("set_group_cap", "--group", "lending", "--max_group_bps", "3500") | Out-Null
 Invoke-Checked $vXlm "vane-curator" @("set_group_cap", "--group", "vaults", "--max_group_bps", "4500") | Out-Null
@@ -132,7 +132,7 @@ Write-Host "vXLM: $vXlm | Seed TX: $vXlmSeedTx"
 
 Write-Host "=== 3. Deploying Fresh vEUR ==="
 $vEur = Deploy-Router $eurSac "Vane Yield EUR" "vEUR"
-$vEurSoroswap = Deploy-SoroswapAdapter $vEur $eurSac $pairEurXlm "Soroswap EURC/XLM LP" "soroswap" 1 680 3800 1500 9000 3500 "15000000"
+$vEurSoroswap = Deploy-SoroswapAdapter $vEur $eurSac $pairEurXlm "Soroswap EURC/XLM LP" "soroswap" 1 680 3800 1500 9000 3500 "13000000"
 $vEurSoroswapB = Deploy-SoroswapAdapter $vEur $eurSac $pairEurUsdc "Soroswap EURC/USDC LP" "soroswap_b" 1 740 3800 1600 9000 3000 "10000000"
 $depEurOut = Invoke-Checked $vEur "vane-deployer" @("deposit", "--user", $deployer, "--amount", "25000000")
 $vEurSeedTx = Extract-Tx $depEurOut

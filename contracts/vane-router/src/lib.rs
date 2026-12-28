@@ -18,7 +18,8 @@ const MAX_PERFORMANCE_FEE_BPS: u32 = 2_000; // Hard-capped at 20%
 const MAX_UTIL_HARD_CAP_BPS: u32 = 9_000; // Absolute 90% utilization ceiling (protects withdrawal liquidity)
 const CURATOR_FEE_SPLIT_BPS: i128 = 7_000; // 70% Curator / 30% Protocol Treasury
 const MAX_ADAPTERS: u32 = 12;
-const MAX_AUTO_ROUTE_HOPS: u32 = 5;
+const MAX_AUTO_ROUTE_HOPS: u32 = 3;
+const MIN_ROUTE_AMOUNT: i128 = 1_000_000; // 0.1 token (7 decimals) minimum to avoid dust AMM swaps
 const MAX_TIMELOCK_SECONDS: u64 = 604_800; // 7 days max
 const MAX_PROFIT_UNLOCK_SECONDS: u64 = 604_800; // 7 days max
 const MAX_MAX_RATE_BPS: u32 = 20_000; // 200% APR ceiling (Morpho Vault V2 MAX_MAX_RATE parity)
@@ -1586,6 +1587,9 @@ impl VaneRouter {
             total_assets
         };
         let mut to_deploy = idle - target_buffer;
+        if to_deploy < MIN_ROUTE_AMOUNT {
+            return Ok(0);
+        }
         let list = Self::adapters(env);
         let mut routed_count: u32 = 0;
 
@@ -1621,7 +1625,7 @@ impl VaneRouter {
             } else {
                 group_cap
             };
-            if cap <= 0 {
+            if cap < MIN_ROUTE_AMOUNT {
                 continue;
             }
             let base_score = Self::risk_adjusted_score(apy_bps, cfg.risk_tier);
@@ -1646,7 +1650,7 @@ impl VaneRouter {
         let mut cur_bal = Self::raw_token_balance(env)?;
         if sq_len > 0 {
             let mut used: [bool; 12] = [false; 12];
-            while to_deploy > 0 && routed_count < max_hops {
+            while to_deploy >= MIN_ROUTE_AMOUNT && routed_count < max_hops {
                 let mut best_pos: Option<usize> = None;
                 let mut best_score: i128 = -1;
                 for pos in 0..cand_len {
@@ -1671,10 +1675,12 @@ impl VaneRouter {
                 )?;
                 let cap = best_cap.min(group_cap);
                 let deploy_now = to_deploy.min(cap);
-                if deploy_now > 0 {
+                if deploy_now >= MIN_ROUTE_AMOUNT {
                     Self::authorize_token_transfer(env, &asset, &cfg.adapter, deploy_now);
                     let client = YieldAdapterClient::new(env, &cfg.adapter);
-                    client.deposit(&deploy_now);
+                    if !matches!(client.try_deposit(&deploy_now), Ok(Ok(_))) {
+                        continue;
+                    }
                     let bal_after = Self::raw_token_balance(env)?;
                     let spent = cur_bal
                         .checked_sub(bal_after)
@@ -1756,11 +1762,13 @@ impl VaneRouter {
             }
             for pos in 0..active_len {
                 let deploy_now = planned[pos];
-                if deploy_now > 0 {
+                if deploy_now >= MIN_ROUTE_AMOUNT {
                     let cfg = list.get(candidates[pos].0).unwrap();
                     Self::authorize_token_transfer(env, &asset, &cfg.adapter, deploy_now);
                     let client = YieldAdapterClient::new(env, &cfg.adapter);
-                    client.deposit(&deploy_now);
+                    if !matches!(client.try_deposit(&deploy_now), Ok(Ok(_))) {
+                        continue;
+                    }
                     let bal_after = Self::raw_token_balance(env)?;
                     let spent = cur_bal
                         .checked_sub(bal_after)

@@ -705,7 +705,7 @@ export function VaultActionPanel({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={!walletAddr}
+                disabled={!walletAddr || (tab === "deposit" && isZapMode && payBalLoading)}
                 onClick={() => applyPercent(item.pct)}
                 className="h-7 w-full px-1 font-mono text-[11px]"
               >

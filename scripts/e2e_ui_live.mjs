@@ -19,9 +19,9 @@ const HORIZON_URL = "https://horizon-testnet.stellar.org";
 const RPC_URL = "https://soroban-testnet.stellar.org";
 
 const VAULT_ROUTERS = {
-  xlm: "CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL",
-  usdc: "CBO7VMBKABTWXAGGUMLTOMU4PQT4YDTUGY5VPX4FL4IIZENRXIGTDDBV",
-  eur: "CB23G4MHK6DNZDZSUEIAT3KPP4BDAIK6GY5SIZORSIDKJN3WHQZCFZFH",
+  xlm: "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ",
+  usdc: "CA5DFCQON7C7CW2FOWZPM7W2O2QI3WJINJCJTNEPZFH4GO5OECWZAWD5",
+  eur: "CDMKDXO3XEFIR3FPZ6F6JAP3DSQ7OEGF3QE4B5VFTA7K5766GF62HUS4",
 };
 const VAULT_ASSETS = {
   xlm: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
@@ -680,7 +680,7 @@ async function main() {
     await page.click('[aria-label="Pay with asset"]');
     await page.waitForSelector('[role="listbox"]', { timeout: 5000 });
     await page.click('[role="option"]:has-text("USDC")');
-    await page.waitForTimeout(400);
+    await page.waitForSelector('button:has-text("Max"):not([disabled])', { timeout: 10000 });
     await page.click('button:has-text("Max")');
     await page.waitForTimeout(450);
     await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 });

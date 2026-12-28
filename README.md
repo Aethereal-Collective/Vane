@@ -5,7 +5,7 @@
 - **Live Production App:** https://vane.aethereal.top
 - **Network:** Stellar Protocol 30 ("Bell") Testnet (`soroban-sdk 30.0.0`, `stellar-cli 30.0.1`)
 - **Asset Isolation (`1 Asset : 1 Vault`):** Every vault accepts and routes strictly one SAC asset (`vUSDC` -> Circle USDC SAC, `vXLM` -> Native XLM SAC, `vEUR` -> Circle EURC SAC) with zero cross-asset mixing.
-- **Smart Route Aggregator (`VaneZapper` v2):** Stateless Soroban zapper (`CBNNCQSF47VCBXU672TW6TZOBQQWM5I55JU33IY7NDMOZSAJDPXQBO2U`) evaluates Direct, 2-Hop, and Split routes atomically in 1 RPC call (`quote_best_route`, `zap_deposit`, `zap_deposit_multi_hop`, `zap_deposit_split`) with exact price impact and slippage guards, plus Horizon orderbook reference.
+- **Smart Route Aggregator (`VaneZapper` v2):** Stateless Soroban zapper (`CBNGQQMKT4TV76SXFQHWBNXKPDGLBT5GVOT72RSPDMY2MCA27T7OBHB7`) evaluates Direct, 2-Hop, and Split routes atomically in 1 RPC call (`quote_best_route`, `zap_deposit`, `zap_deposit_multi_hop`, `zap_deposit_split`) with exact price impact and slippage guards, plus Horizon orderbook reference.
 - **166-Currency Live Display FX:** Supports 28 curated currencies and 166 live ISO-4217 currencies via `open.er-api.com` plus live `XLM/USD` pricing with zero-decimal formatting (`IDR`, `JPY`, `KRW`, `VND`).
 - **Vane Agent (`assistant-ui` + Vercel Chat SDK + 14-Tool MCP):** Conversational AI copilot with full UI parity (portfolio P&L, deposit/withdraw/zap prefill, transfer, harvest, faucet, slippage, theme, 166-currency FX, privacy mask, `/verify` auto-check), persistent multi-thread chat history, and strict non-custodial/XSS/prompt-injection guardrails.
 - **14-Tool MCP Server & `@vane/mcp` Connector:** Streamable HTTP JSON-RPC 2.0 (`/api/mcp`) and standalone stdio connector (`packages/mcp`) with ready-to-use configs for Claude Desktop, Cursor, and Antigravity.
@@ -25,9 +25,9 @@
 
 | Vault | Underlying SAC | Router Contract | Seed Deposit Proof | Active CPI Adapters |
 |---|---|---|---|---|
-| **Vane USDC Vault (`vUSDC`)** | Circle USDC (`CBIELTK6...AMA`) | `CBO7VMBKABTWXAGGUMLTOMU4PQT4YDTUGY5VPX4FL4IIZENRXIGTDDBV` | [25 USDC TX](https://stellar.expert/explorer/testnet/tx/7bb214776b731c9272ac4986faacd2bf5e1bb7679c2c99334c1c59944a24db68) | Soroswap USDC/XLM LP (`CBJSQP54...BRSH`), Soroswap USDC/EURC LP (`CBTG7ZIP...JGFH`) |
-| **Vane XLM Vault (`vXLM`)** | Native XLM (`CDLZFC3S...YSC`) | `CCFYXGQ6IT35R4JQRR2F4UNFCAQ75N5HN3YSPQT33T7VRTGLBLKMMQZL` | [100 XLM CAP-84 TX](https://stellar.expert/explorer/testnet/tx/7121818b5949947dcd3706dee86d0f35d6c32d4a393d6666862ed90df435ce0a) | Blend v2.1 (`CB2NZEOU...MPME`), DeFindex (`CCQU6HL5...5E5T`), Soroswap XLM/USDC (`CCEVVTKJ...PCIL`), Soroswap XLM/bUSDC (`CDI3DMNL...J2RV`), Aquarius (`CCMHUSD7...CQRL`) |
-| **Vane EUR Vault (`vEUR`)** | Circle EURC (`CCUUDM43...CGZ`) | `CB23G4MHK6DNZDZSUEIAT3KPP4BDAIK6GY5SIZORSIDKJN3WHQZCFZFH` | [2.50 EURC TX](https://stellar.expert/explorer/testnet/tx/3f9f332d29d249ea0d1052b29d5492cc5c5342ccff15245026158d215e3c8841) | Soroswap EURC/XLM LP (`CCM5B3CL...WQZS`), Soroswap EURC/USDC LP (`CDJGFF4N...T4CP`) |
+| **Vane USDC Vault (`vUSDC`)** | Circle USDC (`CBIELTK6...AMA`) | `CA5DFCQON7C7CW2FOWZPM7W2O2QI3WJINJCJTNEPZFH4GO5OECWZAWD5` | [25 USDC TX](https://stellar.expert/explorer/testnet/tx/4ef34abb3272fd201d221b7605a13aa007e0a0251a078a42bda8bfd99a584a3a) | Soroswap USDC/XLM LP (`CAAC2GN6...WDPH`), Soroswap USDC/EURC LP (`CCCN6BFT...MHTL`) |
+| **Vane XLM Vault (`vXLM`)** | Native XLM (`CDLZFC3S...YSC`) | `CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ` | [100 XLM CAP-84 TX](https://stellar.expert/explorer/testnet/tx/1ed5ff30cfd358469b1f9258918f5fc3b4074737bc7b4913815db7a7bfdfdc6c) | Blend v2.1 (`CCLSDFEK...FWY3`), DeFindex (`CAH2MOSP...UW7N`), Soroswap XLM/USDC (`CA6S3RQN...NCBV`), Soroswap XLM/bUSDC (`CBBTNGYZ...X2X2`), Aquarius (`CBIVBKNF...MFF4`) |
+| **Vane EUR Vault (`vEUR`)** | Circle EURC (`CCUUDM43...CGZ`) | `CDMKDXO3XEFIR3FPZ6F6JAP3DSQ7OEGF3QE4B5VFTA7K5766GF62HUS4` | [2.50 EURC TX](https://stellar.expert/explorer/testnet/tx/651c4cd68755f9adeaf52eeb1e616bbb9386eece8737412a4b9154ece288d81d) | Soroswap EURC/XLM LP (`CDQB6MSR...7HB4`), Soroswap EURC/USDC LP (`CDTULLBF...RJIL`) |
 
 ## Protocol 30 ("Bell") & Vault Hardening Architecture
 
@@ -51,8 +51,8 @@
 
 | Capability | Proof Detail | Stellar Expert |
 |---|---|---|
-| **CAP-84 `W...` Muxed Sub-Account** | `deposit_muxed` on `vXLM` (`muxed_id: 1042`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/7121818b5949947dcd3706dee86d0f35d6c32d4a393d6666862ed90df435ce0a) |
-| **CAP-87 `ML-DSA-65` PQ Key (`vXLM`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/360eb6c0103ec615df2fe3b36345ec3e5d28eb3b9e9c5d48d6c27c3d6a427c80) |
+| **CAP-84 `W...` Muxed Sub-Account** | `deposit_muxed` on `vXLM` (`muxed_id: 1042`) | [Verify TX](https://stellar.expert/explorer/testnet/tx/1ed5ff30cfd358469b1f9258918f5fc3b4074737bc7b4913815db7a7bfdfdc6c) |
+| **CAP-87 `ML-DSA-65` PQ Key (`vXLM`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/fa260d1d864357d3392794e66327477a83363ba577d80368ec0cebcb08038074) |
 | **CAP-87 `ML-DSA-65` PQ Key (`vUSDC`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/bcd42d700cba58fc05ca4bc10866f5478a44bdf46e991a026e0ba49712c38e32) |
 | **CAP-87 `ML-DSA-65` PQ Key (`vEUR`)** | `set_guardian_pq_key` (`1,952`-byte FIPS-204 key) | [Verify TX](https://stellar.expert/explorer/testnet/tx/a0dfc400d5a4aabe0d39632a57bd680c7577c5c098fc99e3e28d22f0b4a1af4f) |
 | **CAP-87 `ML-DSA-65` PQ Emergency Pause** | `pq_emergency_pause(true)` + `network_id` | [Verify TX](https://stellar.expert/explorer/testnet/tx/65b4c451b61a378a2ae4e356346fed0edfbe2e9cfa665ec783500354882f0d64) |

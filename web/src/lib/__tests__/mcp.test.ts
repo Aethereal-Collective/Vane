@@ -79,7 +79,7 @@ describe("Vane Hosted MCP Server", () => {
       params: { uri: "vane://contracts" },
     });
     const contents = (contractsRes.result as { contents: Array<{ text: string }> }).contents;
-    expect(contents[0].text).toContain("CBNNCQSF47VCBXU672TW6TZOBQQWM5I55JU33IY7NDMOZSAJDPXQBO2U");
+    expect(contents[0].text).toContain("CBNGQQMKT4TV76SXFQHWBNXKPDGLBT5GVOT72RSPDMY2MCA27T7OBHB7");
   });
 
   it("returns JSON-RPC -32601 for unknown methods and -32602 for unknown tools", async () => {
