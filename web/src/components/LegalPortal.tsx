@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, CheckCircle2, FileText, RotateCcw, SearchCheck, ShieldAlert, ShieldCheck } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { StatusIcon } from "@/components/motion/status-icon";
@@ -18,6 +18,7 @@ interface LegalPortalProps {
   termsAccepted: boolean;
   cookieConsent: "all" | "essential" | null;
   onResetConsent: () => void;
+  initialVerifyInput?: string;
 }
 
 const LEGAL_TABS: { id: LegalDocId; title: string; subtitle: string }[] = [
@@ -50,13 +51,71 @@ export function LegalPortal({
   termsAccepted,
   cookieConsent,
   onResetConsent,
+  initialVerifyInput = "",
 }: LegalPortalProps) {
   const [resetConfirmed, setResetConfirmed] = useState(false);
   const [verifyChannel, setVerifyChannel] = useState<"contract" | "website" | "x" | "email">(
     "contract"
   );
-  const [verifyInput, setVerifyInput] = useState("");
+  const [verifyInput, setVerifyInput] = useState(initialVerifyInput);
   const [verifyResult, setVerifyResult] = useState<"verified" | "unverified" | null>(null);
+
+  const checkVerification = useCallback(
+    (channel: "contract" | "website" | "x" | "email", value: string): "verified" | "unverified" | null => {
+      const raw = value.trim().toLowerCase();
+      if (!raw) return null;
+      const officialContracts = [
+        VANE_CONTRACTS.routerId,
+        VANE_CONTRACTS.assetId,
+        ...Object.values(VANE_CONTRACTS.adapters),
+        ...VAULT_LIST.flatMap((v) => [v.routerId, v.assetId]),
+        "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
+        "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
+        "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
+        "CD4CIPW7IA2C4CYZNKKX5DABK3VVITP4Q5J3YM4K2CUGO6OGFN667DLK",
+        "CCUSWBQ4V4HQTMJXQEA66TK3TKA4VWZFJGPN7UQMYSUAM2BBWGCTUXG3",
+        "CAZEILBOTAPTQ4UOVJ446GEK6TDISUSXRTQTSYFP3BOGOFEP5UJ72YGZ",
+        "CDGDBPHGONHM6EH2DMY2O5A4VH2BTFCFZDLJW3RX4A452EXLQB7J4OK7",
+        "CBCE7P5EBRO4KUQ3O3EJQG5B73SJUVVD7VCKQR24HYIZD37UW4LR5MZQ",
+        "CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q",
+        "CBGSFY6NR5TSCQJH5EGVMCFTHLZBCAO7YPIW426WSD46V3TESPA3U6DI",
+        VANE_ZAPPER_ID,
+      ]
+        .filter(Boolean)
+        .map((s) => s.toLowerCase());
+
+      if (channel === "contract") {
+        return officialContracts.includes(raw) ? "verified" : "unverified";
+      }
+      if (channel === "website") {
+        const normalized = raw.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+        return normalized === "aethereal.top" || normalized === "vane.aethereal.top"
+          ? "verified"
+          : "unverified";
+      }
+      if (channel === "x") {
+        const normalized = raw
+          .replace(/^https?:\/\/(x\.com|twitter\.com)\//, "")
+          .replace(/^@/, "")
+          .replace(/\/+$/, "");
+        return normalized === "aethereal_co" || normalized === "usevane" || normalized === "vanefinance"
+          ? "verified"
+          : "unverified";
+      }
+      return raw === "vanefinance.hq@gmail.com" || raw === "hello.vanefinance@gmail.com"
+        ? "verified"
+        : "unverified";
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (activeDoc === "verify" && initialVerifyInput.trim()) {
+      setVerifyChannel("contract");
+      setVerifyInput(initialVerifyInput);
+      setVerifyResult(checkVerification("contract", initialVerifyInput));
+    }
+  }, [activeDoc, initialVerifyInput, checkVerification]);
 
   const handleReset = () => {
     onResetConsent();
@@ -65,61 +124,7 @@ export function LegalPortal({
   };
 
   const handleVerify = () => {
-    const raw = verifyInput.trim().toLowerCase();
-    if (!raw) {
-      setVerifyResult(null);
-      return;
-    }
-    const officialContracts = [
-      VANE_CONTRACTS.routerId,
-      VANE_CONTRACTS.assetId,
-      ...Object.values(VANE_CONTRACTS.adapters),
-      ...VAULT_LIST.flatMap((v) => [v.routerId, v.assetId]),
-      "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS",
-      "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
-      "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
-      "CD4CIPW7IA2C4CYZNKKX5DABK3VVITP4Q5J3YM4K2CUGO6OGFN667DLK",
-      "CCUSWBQ4V4HQTMJXQEA66TK3TKA4VWZFJGPN7UQMYSUAM2BBWGCTUXG3",
-      "CAZEILBOTAPTQ4UOVJ446GEK6TDISUSXRTQTSYFP3BOGOFEP5UJ72YGZ",
-      "CDGDBPHGONHM6EH2DMY2O5A4VH2BTFCFZDLJW3RX4A452EXLQB7J4OK7",
-      "CBCE7P5EBRO4KUQ3O3EJQG5B73SJUVVD7VCKQR24HYIZD37UW4LR5MZQ",
-      "CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q",
-      "CBGSFY6NR5TSCQJH5EGVMCFTHLZBCAO7YPIW426WSD46V3TESPA3U6DI",
-      VANE_ZAPPER_ID,
-    ]
-      .filter(Boolean)
-      .map((s) => s.toLowerCase());
-
-    if (verifyChannel === "contract") {
-      setVerifyResult(officialContracts.includes(raw) ? "verified" : "unverified");
-      return;
-    }
-    if (verifyChannel === "website") {
-      const normalized = raw.replace(/^https?:\/\//, "").replace(/\/+$/, "");
-      setVerifyResult(
-        normalized === "aethereal.top" || normalized === "vane.aethereal.top"
-          ? "verified"
-          : "unverified"
-      );
-      return;
-    }
-    if (verifyChannel === "x") {
-      const normalized = raw
-        .replace(/^https?:\/\/(x\.com|twitter\.com)\//, "")
-        .replace(/^@/, "")
-        .replace(/\/+$/, "");
-      setVerifyResult(
-        normalized === "aethereal_co" || normalized === "usevane" || normalized === "vanefinance"
-          ? "verified"
-          : "unverified"
-      );
-      return;
-    }
-    setVerifyResult(
-      raw === "vanefinance.hq@gmail.com" || raw === "hello.vanefinance@gmail.com"
-        ? "verified"
-        : "unverified"
-    );
+    setVerifyResult(checkVerification(verifyChannel, verifyInput));
   };
 
   return (

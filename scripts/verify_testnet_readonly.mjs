@@ -25,7 +25,7 @@ const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOM
 
 const FALLBACK_ROUTER_ID = "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT";
 const FALLBACK_ADAPTERS = {
-  blend: "CDESEGG6YUUCJEBKDRL65FKGVDUKUD4XQLJRPBSCOLTFCVIEHQM2DRHK",
+  blend: "CBCE7P5EBRO4KUQ3O3EJQG5B73SJUVVD7VCKQR24HYIZD37UW4LR5MZQ",
   defindex: "CCIMAOYTM4GVJK36CZLGOHGSNEAFTWKS6GAC62RXKZX6G6SAIYMBSBVO",
   soroswap: "CD522NYPNL4B5UNRDXHQPMDZNFTOYPTV7UX5VIZGN2AFK52DFGKSETJX",
   soroswap_b: "CBAVW372WOXLSF4MIGD6ZEFFUOJIO2BYSRLWP6YRFGHRB2LLE7SIT76U",
@@ -326,7 +326,7 @@ async function main() {
     return `rejected as expected: ${err.slice(0, 60)}`;
   });
 
-  await check("Adversarial #4: rebalance into WindDown Blend V2 adapter rejects", async () => {
+  await check("Adversarial #4: rebalance into WindDown Blend v2.1 adapter rejects", async () => {
     const err = await simExpectReject(
       routerId,
       "rebalance",

@@ -269,11 +269,13 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
   const [agentOpen, setAgentOpen] = useState<boolean>(false);
+  const [verifyContractPrefill, setVerifyContractPrefill] = useState<string>("");
   const [agentPrefill, setAgentPrefill] = useState<{
     targetVault: VaultId;
     tab: ActionTab;
     payAsset?: VaultId;
     amount?: string;
+    percent?: 10 | 25 | 50 | 75 | 100;
     nonce: number;
   } | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -2150,6 +2152,7 @@ export default function App() {
                 termsAccepted={termsAccepted}
                 cookieConsent={cookieConsent}
                 onResetConsent={handleResetConsent}
+                initialVerifyInput={verifyContractPrefill}
               />
             ) : view === "ops" ? (
               <OpsConsole
@@ -2347,8 +2350,21 @@ export default function App() {
                 }, 2500);
                 return;
               }
+              if (action.kind === "set_slippage" && typeof action.slippageBps === "number") {
+                setSlippageBps(action.slippageBps);
+                pushToast({
+                  status: "success",
+                  title: `Slippage set to ${(action.slippageBps / 100).toFixed(2)}%`,
+                }, 2500);
+                return;
+              }
               if (action.kind === "toggle_hide_balances") {
                 setHideBalances((prev) => !prev);
+                return;
+              }
+              if (action.kind === "toggle_compact_numbers") {
+                setCompactNumbers((prev) => !prev);
+                pushToast({ status: "success", title: "Toggled compact number format" }, 2200);
                 return;
               }
               if (action.kind === "execute_harvest") {
@@ -2362,6 +2378,15 @@ export default function App() {
               if (action.kind === "claim_faucet") {
                 setAgentOpen(false);
                 void handleFundTestnet();
+                return;
+              }
+              if (action.kind === "request_redeem") {
+                if (action.amount) setAmountInput(action.amount);
+                if (action.vaultId && action.vaultId !== vaultId) {
+                  navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
+                }
+                setAgentOpen(false);
+                void handleRequestRedeem();
                 return;
               }
               if (action.kind === "cancel_redeem") {
@@ -2378,7 +2403,7 @@ export default function App() {
                 return;
               }
               if (action.kind === "open_docs") {
-                openDocs("api");
+                openDocs(action.docChapter ?? "api");
                 setAgentOpen(false);
                 return;
               }
@@ -2387,8 +2412,20 @@ export default function App() {
                 setAgentOpen(false);
                 return;
               }
+              if (action.kind === "open_legal") {
+                if (action.contractId) setVerifyContractPrefill(action.contractId);
+                openLegal(action.legalDoc ?? "terms");
+                setAgentOpen(false);
+                return;
+              }
               if (action.kind === "open_verify") {
+                if (action.contractId) setVerifyContractPrefill(action.contractId);
                 openLegal("verify");
+                setAgentOpen(false);
+                return;
+              }
+              if (action.kind === "open_home_section" && action.sectionId) {
+                jumpToSection(action.sectionId);
                 setAgentOpen(false);
                 return;
               }
@@ -2419,6 +2456,7 @@ export default function App() {
                   tab: "deposit",
                   payAsset: action.payAsset ?? action.vaultId,
                   amount: action.amount,
+                  percent: action.percent,
                   nonce: Date.now(),
                 });
                 navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
@@ -2432,6 +2470,7 @@ export default function App() {
                   targetVault: action.vaultId,
                   tab: "withdraw",
                   amount: action.amount,
+                  percent: action.percent,
                   nonce: Date.now(),
                 });
                 navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
@@ -2447,6 +2486,7 @@ export default function App() {
                   targetVault: targetV,
                   tab: "transfer",
                   amount: action.amount,
+                  percent: action.percent,
                   nonce: Date.now(),
                 });
                 navigateTo({ view: "vaults", vaultId: targetV, vaultTab: "overview" });

@@ -27,7 +27,7 @@ const VAULTS = {
   xlm: {
     router: "CCGE6SKW3CDJJVLDC4L4LMVGS63SUXL7TVURSZKRIBOPBJIJOELNDZTT",
     asset: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-    blendAdapter: "CDESEGG6YUUCJEBKDRL65FKGVDUKUD4XQLJRPBSCOLTFCVIEHQM2DRHK",
+    blendAdapter: "CBCE7P5EBRO4KUQ3O3EJQG5B73SJUVVD7VCKQR24HYIZD37UW4LR5MZQ",
   },
   eur: {
     router: "CCG5YFBVMQSB2LZWLF5VVIJWC5KQ2PZB7UB6BBN3ITNYMCPYT6VWFJWN",
@@ -177,7 +177,7 @@ await check("Edge", "max_withdraw(empty address) == 0", async () => {
   return "max_withdraw=0";
 });
 
-await check("Edge", "Blend V2 @ 97.97% util dynamic cap == 0", async () => {
+await check("Edge", "Blend v2.1 @ >90% util dynamic cap == 0", async () => {
   const r = await sim(VAULTS.xlm.router, "get_dynamic_cap", [new Address(VAULTS.xlm.blendAdapter).toScVal()]);
   assert(r.ok && BigInt(r.value) === 0n, `expected 0, got ${r.value}`);
   return "Blend dynamic_cap=0";

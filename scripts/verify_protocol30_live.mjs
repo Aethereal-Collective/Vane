@@ -374,10 +374,10 @@ async function main() {
   );
   console.log("CAP-84 claim_quarantined_deposit(#9999) TX:", claimQuarantineTx.hash);
 
-  // 7. Live Blend V2 CPI Adapter metrics verification
+  // 7. Live Blend v2.1 CPI Adapter metrics verification
   const blendMetrics = await readContract(BLEND_ADAPTER_ID, "metrics");
   console.log(
-    "Live Blend V2 Adapter Metrics:",
+    "Live Blend v2.1 Adapter Metrics:",
     JSON.stringify(blendMetrics, (_, v) => (typeof v === "bigint" ? v.toString() : v))
   );
 

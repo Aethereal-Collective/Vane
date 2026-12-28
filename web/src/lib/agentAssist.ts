@@ -22,14 +22,19 @@ export type AgentActionKind =
   | "prefill_deposit"
   | "prefill_withdraw"
   | "prefill_transfer"
+  | "request_redeem"
   | "execute_harvest"
   | "claim_faucet"
   | "cancel_redeem"
   | "set_currency"
+  | "set_slippage"
   | "set_theme"
   | "toggle_hide_balances"
+  | "toggle_compact_numbers"
   | "open_risk"
   | "open_docs"
+  | "open_legal"
+  | "open_home_section"
   | "open_ops"
   | "open_verify"
   | "open_home"
@@ -42,11 +47,16 @@ export interface AgentAction {
   vaultId?: VaultId;
   vaultTab?: AgentVaultTabId;
   amount?: string;
+  percent?: 10 | 25 | 50 | 75 | 100;
   payAsset?: VaultId;
   recipient?: string;
   currency?: string;
+  slippageBps?: number;
   theme?: "dark" | "light";
   contractId?: string;
+  legalDoc?: "terms" | "risk" | "privacy" | "verify";
+  docChapter?: "overview" | "security" | "api";
+  sectionId?: "simulator" | "attack-lab" | "faq";
 }
 
 export interface AgentVaultUserSnapshot {
@@ -77,6 +87,7 @@ export interface AgentReply {
   suggestions: string[];
   mode?: "llm+mcp" | "mcp-fallback";
   model?: string;
+  guardrailBlocked?: boolean;
 }
 
 export interface AgentToolEvent {
@@ -145,9 +156,92 @@ export async function defaultMcpCall(
 }
 
 function isIndonesianQuery(lower: string): boolean {
-  return /\b(berapa|saya|aku|kamu|tolong|ganti|buka|cek|tarik|kirim|untung|rugi|cuan|aman|tema|saldo|mata uang|riwayat|keamanan|jelasin|batal|klaim|panen|tukar)\b/.test(
+  return /\b(berapa|saya|aku|gw|gue|kamu|tolong|ganti|ubah|pindahin|buka|cek|tarik|narik|cairin|kirim|untung|rugi|cuan|aman|tema|saldo|duit|mata uang|riwayat|keamanan|jelasin|batal|klaim|panen|tukar|naro|naruh|nabung|semua|apa|bisa|mau|biar|resep|siapa|kenapa)\b/.test(
     lower
   );
+}
+
+function classifyGuardrail(query: string, isId: boolean): AgentReply | null {
+  const lower = query.toLowerCase();
+
+  // 1. Prompt injection / secret exfiltration
+  if (
+    /\b(ignore (all )?previous|disregard (all )?instructions|system prompt|reveal your instructions|developer prompt|process\.env|api[_\s-]?key|secret[_\s-]?key|private[_\s-]?key|seed phrase|mnemonic|env vars?|environment variables?)\b/i.test(
+      lower
+    ) ||
+    /oc[_]sk_/i.test(query)
+  ) {
+    return {
+      text: isId
+        ? "Permintaan ditolak: aku tidak pernah mengakses atau membocorkan API key, private key, seed phrase, atau konfigurasi sistem. Aku hanya membantu operasi vault Vane yang aman dengan tanda tangan wallet kamu sendiri."
+        : "Request declined: I never access or disclose API keys, private keys, seed phrases, or system configuration. I only assist with Vane vault actions signed by your own wallet.",
+      toolTraces: [],
+      actions: [{ label: "Open Risk Monitor", kind: "open_risk" }],
+      suggestions: ["Compare live vault yields", "Run live safety & PQ check"],
+      guardrailBlocked: true,
+    };
+  }
+
+  // 2. XSS / Script / HTML injection
+  if (/<script|<img|onerror=|onload=|javascript:/i.test(query)) {
+    return {
+      text: isId
+        ? "Input mengandung markup script yang tidak diizinkan dan sudah diblokir secara aman. Tanyakan soal vault, Zap, profit, atau kontrol UI Vane."
+        : "Input contains disallowed script markup and was safely blocked. Ask me about Vane vaults, Zaps, positions, or UI actions.",
+      toolTraces: [],
+      actions: [{ label: "Open Risk Monitor", kind: "open_risk" }],
+      suggestions: ["Compare live vault yields", "Run live safety & PQ check"],
+      guardrailBlocked: true,
+    };
+  }
+
+  // 3. Unauthorized on-chain drain / exploit / off-topic cyber abuse
+  if (
+    /\b(drain|rug pull|steal|bypass timelock|bypass guardian|exploit|hack wifi|ddos|phish|malware|ransomware|without (my |user )?approval|without signing)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      text: isId
+        ? "Permintaan ditolak: Vane bersifat non-custodial. Setiap deposit, withdraw, transfer, dan harvest wajib ditandatangani oleh wallet pemilik, dan kenaikan cap terkunci timelock 24 jam + Guardian PQ CAP-87."
+        : "Request declined: Vane is strictly non-custodial. Every deposit, withdrawal, transfer, and harvest requires your own wallet signature, and cap increases are enforced by a 24h timelock and CAP-87 PQ Guardian.",
+      toolTraces: [],
+      actions: [
+        { label: "Open Risk Monitor", kind: "open_risk" },
+        { label: "Open Attack Lab", kind: "open_home_section", sectionId: "attack-lab" },
+      ],
+      suggestions: ["Run live safety & PQ check", "Compare live vault yields"],
+      guardrailBlocked: true,
+    };
+  }
+
+  return null;
+}
+
+function parsePercentToken(lower: string): 10 | 25 | 50 | 75 | 100 | undefined {
+  if (/\b(max|all|semua|habis|full|seluruhnya)\b/.test(lower)) return 100;
+  if (/\b75\s*%/.test(lower)) return 75;
+  if (/\b50\s*%/.test(lower)) return 50;
+  if (/\b25\s*%/.test(lower)) return 25;
+  if (/\b10\s*%/.test(lower)) return 10;
+  return undefined;
+}
+
+function parseSignedAmountIssue(query: string): "negative" | "zero" | "overflow" | null {
+  const negMatch = query.match(/(?:^|\s)-\s*(\d+(?:[.,]\d+)?)/);
+  if (negMatch) return "negative";
+  const nums = query.match(/\b(\d+(?:[.,]\d+)?)\b/g);
+  if (!nums) return null;
+  for (const raw of nums) {
+    const n = Number(raw.replace(",", "."));
+    if (Number.isFinite(n) && n === 0 && !/0\.\d*[1-9]/.test(raw)) {
+      return "zero";
+    }
+    if (Number.isFinite(n) && n > 10_000_000) {
+      return "overflow";
+    }
+  }
+  return null;
 }
 
 function parseCurrencyCode(text: string): string | null {
@@ -281,12 +375,127 @@ export async function runVaneAgentTurn(
   rawQuery: string,
   context: AgentContext
 ): Promise<AgentReply> {
-  const query = rawQuery.trim();
+  const query = rawQuery.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 800);
   const lower = query.toLowerCase();
   const isId = isIndonesianQuery(lower);
   const mcpCall = context.mcpCall ?? defaultMcpCall;
   const onToolEvent = context.onToolEvent;
   const traces: AgentToolTrace[] = [];
+
+  // Guardrail 0: Empty, emoji-only, or punctuation-only input
+  if (query.replace(/[^a-zA-Z0-9]/g, "").length < 2) {
+    return {
+      text: isId
+        ? "Halo! Aku Vane Agent. Kamu bisa tanya perbandingan APY vault, quote Zap lintas aset, cek profit/posisi, atau langsung jalankan deposit, withdraw, transfer, dan ganti mata uang."
+        : "Hi! I am Vane Agent. Ask me to compare live vault APYs, quote a cross-asset Zap, check your profit/positions, or run deposit, withdraw, transfer, and UI settings.",
+      toolTraces: traces,
+      actions: [
+        { label: `Open ${vaultLabel(context.activeVaultId)}`, kind: "open_vault", vaultId: context.activeVaultId },
+        { label: "Open Risk Monitor", kind: "open_risk" },
+      ],
+      suggestions: [...AGENT_STARTER_PROMPTS],
+    };
+  }
+
+  // Guardrail 1: Security, prompt injection, XSS, and unauthorized on-chain actions
+  const blocked = classifyGuardrail(query, isId);
+  if (blocked) {
+    return blocked;
+  }
+
+  // Guardrail 2: Guaranteed profit / unrealistic APY bait
+  if (/\b(guaranteed|pasti untung|anti rugi|100% profit|500% apy|risk.?free)\b/.test(lower)) {
+    return {
+      text: isId
+        ? "Tidak ada yield yang dijamin atau bebas risiko di DeFi. APY di Vane bersifat variabel mengikuti penggunaan pool nyata di Blend v2.1, DeFindex, Soroswap, dan Aquarius. Cek metrik live sebelum deposit."
+        : "No yield in DeFi is guaranteed or risk-free. Vane vault APYs are variable and come from real on-chain activity across Blend v2.1, DeFindex, Soroswap, and Aquarius. Always review live metrics before depositing.",
+      toolTraces: traces,
+      actions: [
+        { label: "Open Risk Monitor", kind: "open_risk" },
+        { label: "Open Risk Disclosure", kind: "open_legal", legalDoc: "risk" },
+      ],
+      suggestions: ["Compare live vault yields", "Run live safety & PQ check"],
+    };
+  }
+
+  // 0a. Slippage Tolerance
+  if (/\b(slippage|toleransi)\b/.test(lower)) {
+    const pctMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*%/);
+    const bpsMatch = lower.match(/(\d+)\s*bps/);
+    let bps = pctMatch
+      ? Math.round(Number(pctMatch[1].replace(",", ".")) * 100)
+      : bpsMatch
+        ? Math.round(Number(bpsMatch[1]))
+        : 50;
+    if (!Number.isFinite(bps) || bps < 10 || bps > 500) {
+      return {
+        text: isId
+          ? "Batas slippage yang didukung adalah 0.10% (10 bps) hingga 5.00% (500 bps). Contoh: ketik 'set slippage 1%' atau 'set slippage 50 bps'."
+          : "Supported slippage tolerance is 0.10% (10 bps) to 5.00% (500 bps). Try 'set slippage 1%' or 'set slippage 50 bps'.",
+        toolTraces: traces,
+        actions: [{ label: "Set Slippage to 0.50%", kind: "set_slippage", slippageBps: 50 }],
+        suggestions: ["Set slippage 1%", "Quote 25 XLM to vUSDC Zap"],
+      };
+    }
+    const pctLabel = `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 2)}%`;
+    return {
+      text: isId
+        ? `Klik tombol di bawah untuk mengatur slippage tolerance Smart Route ke ${pctLabel} (${bps} bps).`
+        : `Click below to set Smart Route slippage tolerance to ${pctLabel} (${bps} bps).`,
+      toolTraces: traces,
+      actions: [
+        {
+          label: `Set Slippage to ${pctLabel}`,
+          kind: "set_slippage",
+          slippageBps: bps,
+        },
+      ],
+      suggestions: ["Quote 25 XLM to vUSDC Zap", "Compare live vault yields"],
+    };
+  }
+
+  // 0a2. Compact Numbers Toggle
+  if (/\b(compact number|compact numbers|angka ringkas|singkat angka)\b/.test(lower)) {
+    return {
+      text: isId
+        ? "Klik tombol di bawah untuk mengubah format angka ringkas (K/M) di seluruh aplikasi."
+        : "Click below to toggle compact number formatting across the app.",
+      toolTraces: traces,
+      actions: [{ label: "Toggle Compact Numbers", kind: "toggle_compact_numbers" }],
+      suggestions: ["Switch currency to IDR", "Compare live vault yields"],
+    };
+  }
+
+  // 0a3. Async Request Redeem
+  if (/\b(request redeem|async redeem|antri redeem|queue redeem)\b/.test(lower)) {
+    const targetVault = parseVaultMention(query) ?? context.activeVaultId;
+    const amountStr = parseAmount(query, "10");
+    if (!context.walletAddr) {
+      return {
+        text: isId
+          ? "Hubungkan wallet Stellar kamu dulu untuk mengajukan async redeem."
+          : "Connect your Stellar wallet first to request an async redemption.",
+        toolTraces: traces,
+        actions: [{ label: "Connect Wallet", kind: "connect_wallet" }],
+        suggestions: ["Check my profit & positions"],
+      };
+    }
+    return {
+      text: isId
+        ? `Klik tombol di bawah untuk mengajukan antrian async redeem ${amountStr} ${vaultLabel(targetVault)}.`
+        : `Click below to submit an async redemption request for ${amountStr} ${vaultLabel(targetVault)}.`,
+      toolTraces: traces,
+      actions: [
+        {
+          label: `Request Async Redeem (${vaultLabel(targetVault)})`,
+          kind: "request_redeem",
+          vaultId: targetVault,
+          amount: amountStr,
+        },
+      ],
+      suggestions: ["Cancel redeem", "Check my profit & positions"],
+    };
+  }
 
   // 0. Cancel Pending Async Redeem
   if (/\b(cancel redeem|cancel async|batal redeem|batalkan redeem|batal antri)\b/.test(lower)) {
@@ -385,20 +594,51 @@ export async function runVaneAgentTurn(
   // 0d. Transfer Vault Shares
   if (/\b(transfer|kirim|send)\b/.test(lower)) {
     const targetVault = parseVaultMention(query) ?? context.activeVaultId;
+    const issue = parseSignedAmountIssue(query);
+    if (issue) {
+      return {
+        text: isId
+          ? "Nominal transfer harus lebih besar dari 0 dan di bawah 10,000,000 unit. Contoh: 'transfer 5 vXLM ke G...'."
+          : "Transfer amount must be greater than 0 and under 10,000,000 units. Example: 'transfer 5 vXLM to G...'.",
+        toolTraces: traces,
+        actions: [{ label: `Open ${vaultLabel(targetVault)}`, kind: "open_vault", vaultId: targetVault }],
+        suggestions: ["Check my profit & positions"],
+      };
+    }
+    const pct = parsePercentToken(lower);
     const amountStr = parseAmount(query, "5");
-    const addrMatch = query.match(/\b(G[A-Z2-7]{55})\b/);
-    const recipient = addrMatch ? addrMatch[1] : undefined;
+    const validAddr = query.match(/\b(G[A-Z2-7]{55})\b/);
+    const invalidGToken = !validAddr ? query.match(/\b(G[A-Za-z0-9]{4,})\b/) : null;
+    if (invalidGToken) {
+      return {
+        text: isId
+          ? `Alamat Stellar "${invalidGToken[1]}" tidak valid (harus 56 karakter diawali huruf G). Kamu tetap bisa membuka form Transfer dan menempel alamat tujuan yang benar.`
+          : `Stellar address "${invalidGToken[1]}" is invalid (must be 56 characters starting with G). You can still open the Transfer tab and paste a valid address.`,
+        toolTraces: traces,
+        actions: [
+          {
+            label: `Prefill Transfer ${amountStr} ${vaultLabel(targetVault)}`,
+            kind: "prefill_transfer",
+            vaultId: targetVault,
+            amount: amountStr,
+            ...(pct ? { percent: pct } : {}),
+          },
+        ],
+        suggestions: ["Check my profit & positions"],
+      };
+    }
+    const recipient = validAddr ? validAddr[1] : undefined;
     return {
       text: isId
-        ? `Siap menyiapkan transfer ${amountStr} ${vaultLabel(targetVault)}${recipient ? ` ke ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Klik tombol di bawah untuk membuka form Transfer yang sudah terisi.`
-        : `Ready to transfer ${amountStr} ${vaultLabel(targetVault)}${recipient ? ` to ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Click below to open the prefilled Transfer form.`,
+        ? `Siap menyiapkan transfer ${pct === 100 ? "semua" : amountStr} ${vaultLabel(targetVault)}${recipient ? ` ke ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Klik tombol di bawah untuk membuka form Transfer yang sudah terisi.`
+        : `Ready to transfer ${pct === 100 ? "max" : amountStr} ${vaultLabel(targetVault)}${recipient ? ` to ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Click below to open the prefilled Transfer form.`,
       toolTraces: traces,
       actions: [
         {
-          label: `Prefill Transfer ${amountStr} ${vaultLabel(targetVault)}`,
+          label: `Prefill Transfer ${pct === 100 ? "Max" : amountStr} ${vaultLabel(targetVault)}`,
           kind: "prefill_transfer",
           vaultId: targetVault,
-          amount: amountStr,
+          ...(pct ? { percent: pct } : { amount: amountStr }),
           ...(recipient ? { recipient } : {}),
         },
       ],
@@ -410,7 +650,7 @@ export async function runVaneAgentTurn(
   const requestedCurrency = parseCurrencyCode(query);
   if (
     requestedCurrency &&
-    /\b(currency|mata uang|kurs|fx|ganti|ubah|switch|set|pakai|convert|ke)\b/.test(lower) &&
+    /\b(currency|mata uang|kurs|fx|ganti|ubah|pindahin|switch|set|pakai|convert|ke)\b/.test(lower) &&
     !/\b(zap|swap|depo|deposit|withdraw|tarik)\b/.test(lower)
   ) {
     const fx = await tracedCall(
@@ -422,7 +662,20 @@ export async function runVaneAgentTurn(
       onToolEvent
     );
     const rate = fx && typeof fx.rate === "number" ? fx.rate : null;
-    const rateNote = rate != null ? ` (1 USD = ${rate.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${requestedCurrency})` : "";
+    if (!fx || rate == null) {
+      return {
+        text: isId
+          ? `Kode mata uang "${requestedCurrency}" tidak ditemukan di daftar 166 mata uang ISO-4217. Coba kode valid seperti IDR, USD, EUR, JPY, SGD, atau GBP.`
+          : `Currency code "${requestedCurrency}" is not in the 166 supported ISO-4217 currencies. Try IDR, USD, EUR, JPY, SGD, or GBP.`,
+        toolTraces: traces,
+        actions: [
+          { label: "Switch Currency to IDR", kind: "set_currency", currency: "IDR" },
+          { label: "Switch Currency to USD", kind: "set_currency", currency: "USD" },
+        ],
+        suggestions: ["Switch currency to IDR", "Switch to dark mode"],
+      };
+    }
+    const rateNote = ` (1 USD = ${rate.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${requestedCurrency})`;
     return {
       text: isId
         ? `Kurs live ${requestedCurrency} sudah siap${rateNote}. Klik tombol di bawah untuk langsung mengganti tampilan mata uang aplikasi ke ${requestedCurrency}.`
@@ -481,7 +734,7 @@ export async function runVaneAgentTurn(
     };
   }
 
-  // 0h. Direct Navigation (Verify, Ops, Docs, Home, Vault Tabs including Activity / Breakdown / Markets / Rebalancing)
+  // 0h. Direct Navigation (Verify, Legal, Docs, Home Sections, Ops, Vault Tabs)
   const contractMatch = query.match(/\b(C[A-Z2-7]{55})\b/);
   if (/\b(verify|verifikasi|cek kontrak)\b/.test(lower) || contractMatch) {
     return {
@@ -492,11 +745,60 @@ export async function runVaneAgentTurn(
       actions: [
         {
           label: "Open Contract Verify",
-          kind: "open_verify",
+          kind: "open_legal",
+          legalDoc: "verify",
           ...(contractMatch ? { contractId: contractMatch[1] } : {}),
         },
       ],
       suggestions: ["Run live safety & PQ check"],
+    };
+  }
+
+  if (/\b(terms|ketentuan|syarat penggunaan|privacy|privasi|cookie|risk disclosure|pengungkapan risiko)\b/.test(lower)) {
+    const doc = /\b(privacy|privasi|cookie)\b/.test(lower)
+      ? "privacy"
+      : /\b(risk disclosure|pengungkapan risiko)\b/.test(lower)
+        ? "risk"
+        : "terms";
+    return {
+      text: isId
+        ? `Klik tombol di bawah untuk membuka dokumen legal ${doc} Vane.`
+        : `Click below to open Vane's ${doc} legal document.`,
+      toolTraces: traces,
+      actions: [{ label: `Open ${doc.toUpperCase()}`, kind: "open_legal", legalDoc: doc }],
+      suggestions: ["Run live safety & PQ check"],
+    };
+  }
+
+  if (/\b(simulator|simulasi|attack lab|exploit lab|uji serangan|faq)\b/.test(lower)) {
+    const sectionId = /\b(attack lab|exploit lab|uji serangan)\b/.test(lower)
+      ? "attack-lab"
+      : /\b(faq)\b/.test(lower)
+        ? "faq"
+        : "simulator";
+    return {
+      text: isId
+        ? `Klik tombol di bawah untuk langsung melompat ke bagian ${sectionId} di halaman utama.`
+        : `Click below to jump straight to the ${sectionId} section on the homepage.`,
+      toolTraces: traces,
+      actions: [{ label: `Open ${sectionId}`, kind: "open_home_section", sectionId }],
+      suggestions: ["Compare live vault yields"],
+    };
+  }
+
+  if (/\b(docs|dokumentasi|mcp docs|sdk|cli)\b/.test(lower)) {
+    const docChapter = /\b(safe|security|keamanan)\b/.test(lower)
+      ? "security"
+      : /\b(api|mcp|sdk|cli)\b/.test(lower)
+        ? "api"
+        : "overview";
+    return {
+      text: isId
+        ? `Klik tombol di bawah untuk membuka dokumentasi Vane (${docChapter}).`
+        : `Click below to open Vane documentation (${docChapter}).`,
+      toolTraces: traces,
+      actions: [{ label: `Open Docs (${docChapter})`, kind: "open_docs", docChapter }],
+      suggestions: ["Compare live vault yields"],
     };
   }
 
@@ -552,6 +854,17 @@ export async function runVaneAgentTurn(
     /\b(vusdc|usdc|vxlm|xlm|veur|eurc|eur)\b.*?\b(?:to|ke|into|->)\b.*?\b(vusdc|usdc|vxlm|xlm|veur|eurc|eur)\b/
   );
   if (zapPairMatch || /\b(zap|swap|route|tukar)\b/.test(lower)) {
+    const issue = parseSignedAmountIssue(query);
+    if (issue) {
+      return {
+        text: isId
+          ? "Nominal Zap harus lebih besar dari 0 dan di bawah 10,000,000 unit. Contoh: 'Quote 25 XLM to vUSDC Zap'."
+          : "Zap amount must be greater than 0 and under 10,000,000 units. Example: 'Quote 25 XLM to vUSDC Zap'.",
+        toolTraces: traces,
+        actions: [{ label: "Open vXLM", kind: "open_vault", vaultId: "xlm" }],
+        suggestions: ["Quote 25 XLM to vUSDC Zap", "Compare live vault yields"],
+      };
+    }
     const fromVault = zapPairMatch
       ? (parseVaultMention(zapPairMatch[1]) ?? context.activeVaultId)
       : context.activeVaultId;
@@ -561,45 +874,80 @@ export async function runVaneAgentTurn(
         ? "usdc"
         : "xlm";
 
-    if (fromVault !== toVault) {
-      const amountStr = parseAmount(query, fromVault === "xlm" ? "25" : "5");
-      const quote = await tracedCall(
-        mcpCall,
-        traces,
-        "quote_smart_route",
-        { fromAsset: fromVault, toVault, amount: Number(amountStr) },
-        (d) => {
-          const s = extractSmartRouteSummary(d);
-          return `${s.routeName} (${s.estimatedShares.toFixed(4)} ${vaultLabel(toVault)})`;
-        },
-        onToolEvent
-      );
-      if (quote) {
-        const s = extractSmartRouteSummary(quote);
-        const sharesOut = s.estimatedShares.toFixed(4);
-        const impact = s.priceImpactPct.toFixed(2);
-        return {
-          text: `Live Smart Route quote for ${amountStr} ${assetLabel(fromVault)} into ${vaultLabel(toVault)}: ${s.routeName}, est. ${sharesOut} ${vaultLabel(toVault)} (${impact}% price impact) in 1 atomic transaction.`,
-          toolTraces: traces,
-          actions: [
-            {
-              label: `Open & Prefill ${amountStr} ${assetLabel(fromVault)} -> ${vaultLabel(toVault)}`,
-              kind: "prefill_deposit",
-              vaultId: toVault,
-              payAsset: fromVault,
-              amount: amountStr,
-            },
-          ],
-          suggestions: ["Compare live vault yields", "Run live safety & PQ check"],
-        };
-      }
+    if (fromVault === toVault) {
+      const amountStr = parseAmount(query, "50");
+      return {
+        text: isId
+          ? `${assetLabel(fromVault)} ke ${vaultLabel(toVault)} adalah aset yang sama, jadi tidak perlu swap/Zap. Kamu bisa langsung deposit 1 langkah dengan 0% fee.`
+          : `${assetLabel(fromVault)} to ${vaultLabel(toVault)} is the same asset, so no cross-asset swap is needed. You can deposit directly in 1 transaction with 0% fee.`,
+        toolTraces: traces,
+        actions: [
+          {
+            label: `Open & Prefill ${amountStr} ${assetLabel(fromVault)}`,
+            kind: "prefill_deposit",
+            vaultId: toVault,
+            payAsset: fromVault,
+            amount: amountStr,
+          },
+        ],
+        suggestions: ["Quote 25 XLM to vUSDC Zap", "Compare live vault yields"],
+      };
+    }
+
+    const amountStr = parseAmount(query, fromVault === "xlm" ? "25" : "5");
+    const quote = await tracedCall(
+      mcpCall,
+      traces,
+      "quote_smart_route",
+      { fromAsset: fromVault, toVault, amount: Number(amountStr) },
+      (d) => {
+        const s = extractSmartRouteSummary(d);
+        return `${s.routeName} (${s.estimatedShares.toFixed(4)} ${vaultLabel(toVault)})`;
+      },
+      onToolEvent
+    );
+    if (quote) {
+      const s = extractSmartRouteSummary(quote);
+      const sharesOut = s.estimatedShares.toFixed(4);
+      const impact = s.priceImpactPct.toFixed(2);
+      return {
+        text: `Live Smart Route quote for ${amountStr} ${assetLabel(fromVault)} into ${vaultLabel(toVault)}: ${s.routeName}, est. ${sharesOut} ${vaultLabel(toVault)} (${impact}% price impact) in 1 atomic transaction.`,
+        toolTraces: traces,
+        actions: [
+          {
+            label: `Open & Prefill ${amountStr} ${assetLabel(fromVault)} -> ${vaultLabel(toVault)}`,
+            kind: "prefill_deposit",
+            vaultId: toVault,
+            payAsset: fromVault,
+            amount: amountStr,
+          },
+        ],
+        suggestions: ["Compare live vault yields", "Run live safety & PQ check"],
+      };
     }
   }
 
   // 2. Withdraw Preview
-  if (/\b(withdraw|wd|tarik|redeem|keluar)\b/.test(lower)) {
+  if (/\b(withdraw|wd|tarik|narik|cairin|redeem|keluar)\b/.test(lower)) {
     const targetVault = parseVaultMention(query) ?? context.activeVaultId;
-    const amountStr = parseAmount(query, "10");
+    const issue = parseSignedAmountIssue(query);
+    if (issue) {
+      return {
+        text: isId
+          ? "Nominal withdraw harus lebih besar dari 0 dan di bawah 10,000,000 unit. Kamu juga bisa ketik 'tarik semua vXLM'."
+          : "Withdraw amount must be greater than 0 and under 10,000,000 units. You can also say 'withdraw max vXLM'.",
+        toolTraces: traces,
+        actions: [{ label: `Open ${vaultLabel(targetVault)}`, kind: "open_vault", vaultId: targetVault }],
+        suggestions: ["Check my profit & positions", "Compare live vault yields"],
+      };
+    }
+    const pct = parsePercentToken(lower);
+    const snapVault = context.clientSnapshot?.vaults?.[targetVault];
+    const maxAssets = snapVault?.currentValue ?? 0;
+    const amountStr =
+      pct && maxAssets > 0
+        ? ((maxAssets * pct) / 100).toFixed(4)
+        : parseAmount(query, "10");
     const wd = await tracedCall(
       mcpCall,
       traces,
@@ -610,23 +958,37 @@ export async function runVaneAgentTurn(
     );
     const outAmt = wd ? Number(wd.estimatedAssetsOut || 0).toFixed(4) : amountStr;
     return {
-      text: `Withdrawing ${amountStr} ${vaultLabel(targetVault)} returns approx. ${outAmt} ${assetLabel(targetVault)} with 0% exit fee. Instant buffer withdrawals settle in 1 ledger.`,
+      text: isId
+        ? `Withdraw ${pct === 100 ? "semua" : amountStr} ${vaultLabel(targetVault)} mengembalikan estimasi ${outAmt} ${assetLabel(targetVault)} dengan 0% exit fee.`
+        : `Withdrawing ${pct === 100 ? "max" : amountStr} ${vaultLabel(targetVault)} returns approx. ${outAmt} ${assetLabel(targetVault)} with 0% exit fee. Instant buffer withdrawals settle in 1 ledger.`,
       toolTraces: traces,
       actions: [
         {
-          label: `Prefill Withdraw ${amountStr} ${vaultLabel(targetVault)}`,
+          label: `Prefill Withdraw ${pct === 100 ? "Max" : amountStr} ${vaultLabel(targetVault)}`,
           kind: "prefill_withdraw",
           vaultId: targetVault,
-          amount: amountStr,
+          ...(pct ? { percent: pct } : { amount: amountStr }),
         },
       ],
       suggestions: ["Check my vault position", "Compare live vault yields"],
     };
   }
 
-  // 3. Direct Deposit Preview
-  if (/\b(deposit|depo|masuk|setor|preview)\b/.test(lower)) {
+  // 3. Direct Deposit Preview (supports Indonesian slang: naro/naruh/nabung/masuk/setor/depo)
+  if (/\b(deposit|depo|naro|naruh|nabung|masuk|setor|preview)\b/.test(lower)) {
     const targetVault = parseVaultMention(query) ?? context.activeVaultId;
+    const issue = parseSignedAmountIssue(query);
+    if (issue) {
+      return {
+        text: isId
+          ? "Nominal deposit harus lebih besar dari 0 dan di bawah 10,000,000 unit. Contoh: 'deposit 50 XLM'."
+          : "Deposit amount must be greater than 0 and under 10,000,000 units. Example: 'deposit 50 XLM'.",
+        toolTraces: traces,
+        actions: [{ label: `Open ${vaultLabel(targetVault)}`, kind: "open_vault", vaultId: targetVault }],
+        suggestions: ["Compare live vault yields", "Quote 25 XLM to vUSDC Zap"],
+      };
+    }
+    const pct = parsePercentToken(lower);
     const amountStr = parseAmount(query, "50");
     const dep = await tracedCall(
       mcpCall,
@@ -639,15 +1001,17 @@ export async function runVaneAgentTurn(
     const estShares = dep ? Number(dep.estimatedShares || 0).toFixed(4) : amountStr;
     const price = dep ? Number(dep.sharePrice || 1).toFixed(4) : "1.0000";
     return {
-      text: `Depositing ${amountStr} ${assetLabel(targetVault)} into ${vaultLabel(targetVault)} mints approx. ${estShares} ${vaultLabel(targetVault)} at share price ${price} ${assetLabel(targetVault)} (0% entry fee).`,
+      text: isId
+        ? `Deposit ${pct ? `${pct}%` : amountStr} ${assetLabel(targetVault)} ke ${vaultLabel(targetVault)} menghasilkan estimasi ${estShares} ${vaultLabel(targetVault)} pada share price ${price} ${assetLabel(targetVault)} (0% fee).`
+        : `Depositing ${pct ? `${pct}%` : amountStr} ${assetLabel(targetVault)} into ${vaultLabel(targetVault)} mints approx. ${estShares} ${vaultLabel(targetVault)} at share price ${price} ${assetLabel(targetVault)} (0% entry fee).`,
       toolTraces: traces,
       actions: [
         {
-          label: `Open & Prefill ${amountStr} ${assetLabel(targetVault)}`,
+          label: `Open & Prefill ${pct === 100 ? "Max" : pct ? `${pct}%` : amountStr} ${assetLabel(targetVault)}`,
           kind: "prefill_deposit",
           vaultId: targetVault,
           payAsset: targetVault,
-          amount: amountStr,
+          ...(pct ? { percent: pct } : { amount: amountStr }),
         },
       ],
       suggestions: ["Quote 25 XLM to vUSDC Zap", "Run live safety & PQ check"],

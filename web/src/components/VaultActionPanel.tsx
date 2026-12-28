@@ -82,6 +82,7 @@ interface VaultActionPanelProps {
     tab: ActionTab;
     payAsset?: VaultId;
     amount?: string;
+    percent?: 10 | 25 | 50 | 75 | 100;
     nonce: number;
   } | null;
   onZapSubmit?: (params: {
@@ -254,15 +255,51 @@ export function VaultActionPanel({
     if (!prefillSignal || prefillSignal.targetVault !== activeVault.id) return;
     if (prefillSignal.nonce === lastAppliedPrefillNonceRef.current) return;
     lastAppliedPrefillNonceRef.current = prefillSignal.nonce;
-    if (prefillSignal.amount !== undefined) {
-      tabDraftsRef.current[prefillSignal.tab] = prefillSignal.amount;
-      setAmountInput(prefillSignal.amount);
+    let resolvedAmount = prefillSignal.amount;
+    if (prefillSignal.percent) {
+      const pct = prefillSignal.percent;
+      if (prefillSignal.tab === "deposit") {
+        const payId = prefillSignal.payAsset ?? activeVault.id;
+        const rawBal = payId === activeVault.id ? userAssetBal : payAssetBalance;
+        const maxStroops =
+          pct === 100 && payId === "xlm"
+            ? Math.max(0, rawBal - 20_000_000)
+            : rawBal;
+        if (maxStroops > 0) {
+          resolvedAmount = ((maxStroops * pct) / 100 / 10_000_000).toFixed(4).replace(/\.?0+$/, "");
+        }
+        setIsMaxSelected(pct === 100);
+      } else {
+        const shareAmt = (userShares / 10_000_000) * (pct / 100);
+        const outVal =
+          prefillSignal.tab === "withdraw" && withdrawUnit === "assets"
+            ? shareAmt * sharePriceRatio
+            : shareAmt;
+        if (outVal > 0) {
+          resolvedAmount = outVal.toFixed(4).replace(/\.?0+$/, "");
+        }
+        setIsMaxSelected(pct === 100);
+      }
+    }
+    if (resolvedAmount !== undefined) {
+      tabDraftsRef.current[prefillSignal.tab] = resolvedAmount;
+      setAmountInput(resolvedAmount);
     }
     if (prefillSignal.tab === "deposit") {
       setPayVaultId(prefillSignal.payAsset ?? activeVault.id);
     }
     setTab(prefillSignal.tab);
-  }, [prefillSignal, activeVault.id, setAmountInput, setTab]);
+  }, [
+    prefillSignal,
+    activeVault.id,
+    setAmountInput,
+    setTab,
+    userAssetBal,
+    payAssetBalance,
+    userShares,
+    withdrawUnit,
+    sharePriceRatio,
+  ]);
 
   useEffect(() => {
     if (tab !== "deposit") {

@@ -104,6 +104,7 @@ interface VaultsDashboardProps {
     tab: ActionTab;
     payAsset?: VaultId;
     amount?: string;
+    percent?: 10 | 25 | 50 | 75 | 100;
     nonce: number;
   } | null;
   onFundTestnet?: () => void | Promise<boolean | void>;
