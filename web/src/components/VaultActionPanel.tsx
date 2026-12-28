@@ -119,7 +119,7 @@ export function VaultActionPanel({
   onFulfillRedeem,
   onCancelRedeem,
   onTransferShares,
-  onHarvest,
+  onHarvest: _onHarvest,
   slippageBps = 50,
   setSlippageBps,
   withdrawUnit: controlledWithdrawUnit,
@@ -165,8 +165,17 @@ export function VaultActionPanel({
     transfer: "",
   });
   const prevTabRef = useRef<ActionTab>(tab);
+  const prevVaultIdRef = useRef<VaultId>(activeVault.id);
   const withdrawUnit = controlledWithdrawUnit ?? internalWithdrawUnit;
   const setWithdrawUnit = controlledSetWithdrawUnit ?? setInternalWithdrawUnit;
+
+  useEffect(() => {
+    if (prevVaultIdRef.current !== activeVault.id) {
+      prevVaultIdRef.current = activeVault.id;
+      tabDraftsRef.current = { deposit: "", withdraw: "", transfer: "" };
+      setAmountInput("");
+    }
+  }, [activeVault.id, setAmountInput]);
 
   useEffect(() => {
     if (prevTabRef.current !== tab) {
@@ -1352,36 +1361,24 @@ export function VaultActionPanel({
           </div>
         )}
 
-        {walletAddr && network === "testnet" && tab === "deposit" && (
+        {walletAddr && network === "testnet" && tab === "deposit" && onFundTestnet && userAssetBal < 50_0000000 && (
           <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               disabled={submitting}
-              onClick={onHarvest}
-              className="font-mono text-xs text-[var(--muted)] hover:text-[var(--fg)] transition-colors"
+              onClick={() => void handleFundClick()}
+              className="font-mono text-xs text-[var(--accent)] hover:underline"
             >
-              Harvest Yield
+              Get XLM
             </button>
-            {onFundTestnet && userAssetBal < 50_0000000 && (
-              <>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => void handleFundClick()}
-                  className="font-mono text-xs text-[var(--accent)] hover:underline"
-                >
-                  Get XLM
-                </button>
-                <a
-                  href="https://faucet.circle.com/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 font-mono text-xs text-[var(--muted)] hover:text-[var(--fg)] underline"
-                >
-                  USDC / EURC Faucet <ArrowUpRight className="h-3 w-3" />
-                </a>
-              </>
-            )}
+            <a
+              href="https://faucet.circle.com/"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-0.5 font-mono text-xs text-[var(--muted)] hover:text-[var(--fg)] underline"
+            >
+              USDC / EURC Faucet <ArrowUpRight className="h-3 w-3" />
+            </a>
           </div>
         )}
 

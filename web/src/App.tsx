@@ -779,6 +779,7 @@ export default function App() {
         );
       }
       setTxHash(hash);
+      setAmountInput("");
       updateToast(toastId, {
         status: "success",
         title: "Swap & Deposit confirmed",
@@ -907,6 +908,7 @@ export default function App() {
         }
       }
       setTxHash(hash);
+      setAmountInput("");
       updateToast(toastId, {
         status: "success",
         title: tab === "deposit" ? "Deposit confirmed" : "Withdrawal confirmed",
@@ -962,6 +964,7 @@ export default function App() {
     try {
       const hash = await executeRequestRedeem(walletAddr, sharesStroops);
       setTxHash(hash);
+      setAmountInput("");
       updateToast(toastId, {
         status: "success",
         title: "Redemption queued",
@@ -1086,6 +1089,7 @@ export default function App() {
     try {
       const hash = await executeTransferShares(walletAddr, dest, sharesStroops);
       setTxHash(hash);
+      setAmountInput("");
       updateToast(toastId, { status: "success", title: "Transfer confirmed", txHash: hash });
       await loadSnapshot();
       await loadActivity();

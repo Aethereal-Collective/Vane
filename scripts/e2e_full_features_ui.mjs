@@ -378,16 +378,14 @@ async function main() {
     record("Action Panel: Live Testnet Faucet (Get 10,000 XLM) funds unfunded wallet via UI", true, "10,000.00 XLM live");
 
     // ------------------------------------------------------------------
-    // 6. HARVEST YIELD + MANUAL SMART ROUTE PICKER
+    // 6. CLEAN DEPOSIT PANEL (NO HARVEST CLUTTER) + MANUAL SMART ROUTE PICKER
     // ------------------------------------------------------------------
-    await page.locator('button:has-text("Harvest Yield")').click();
-    const harvestRes = await waitTxResult(page, "Yield harvested", "Harvest failed");
+    const harvestBtnCount = await page.locator('button:has-text("Harvest Yield")').count();
     record(
-      "Action Panel: Harvest Yield executes harvest_and_accrue on-chain",
-      harvestRes.ok,
-      harvestRes.ok ? harvestRes.txLink : harvestRes.err
+      "Action Panel: Deposit panel hides Harvest Yield clutter for normal users",
+      harvestBtnCount === 0,
+      `harvestBtnCount=${harvestBtnCount}`
     );
-    await waitIdle(page);
 
     // Manual Smart Route picker on /vaults/usdc (15 XLM -> vUSDC)
     await page.locator('button:has-text("vUSDC")').first().click();
@@ -472,6 +470,24 @@ async function main() {
       { timeout: 15000 }
     );
     record("Ops Console: /ops hydrates 4-role separation & governance controls", true, "Owner/Curator/Allocator/Guardian visible");
+
+    const connectBtnOps = page.locator('header button:has-text("Connect Wallet")');
+    if (await connectBtnOps.isVisible().catch(() => false)) {
+      await connectBtnOps.click();
+      const varialOps = page.locator("li").filter({ hasText: "Varial" }).first();
+      await varialOps.waitFor({ state: "visible", timeout: 10000 });
+      await varialOps.click();
+    }
+    const harvestOpsBtn = page.locator('button:has-text("Harvest & Accrue"):not([disabled])');
+    await harvestOpsBtn.waitFor({ state: "visible", timeout: 15000 });
+    await harvestOpsBtn.click();
+    await page.waitForFunction(
+      () => document.body.innerText.includes("Harvest Yield confirmed") || document.body.innerText.includes("Harvest Yield failed"),
+      undefined,
+      { timeout: 35000 }
+    );
+    const opsHarvestOk = await page.evaluate(() => document.body.innerText.includes("Harvest Yield confirmed"));
+    record("Ops Console: Harvest Yield executes harvest_and_accrue on-chain", opsHarvestOk, `opsHarvestOk=${opsHarvestOk}`);
 
     // ------------------------------------------------------------------
     // 9. DOCS PORTAL & LIVE MCP PLAYGROUND (/docs, /docs/api, /docs/security)
