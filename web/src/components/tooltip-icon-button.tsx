@@ -1,7 +1,6 @@
 "use client";
 
 import { type ComponentPropsWithRef, forwardRef } from "react";
-import { Slot } from "@radix-ui/react-slot";
 
 import {
   Tooltip,
@@ -35,7 +34,7 @@ export const TooltipIconButton = forwardRef<
             )}
             ref={ref}
           >
-            <Slot>{children}</Slot>
+            {children}
             <span className="aui-sr-only sr-only">{tooltip}</span>
           </Button>
         </TooltipTrigger>
