@@ -1,4 +1,4 @@
-import { withRehearsalHeadroom } from "./headroom.js";
+import { withVaultHeadroom } from "./headroom.js";
 import {
   Account,
   Address,
@@ -1075,7 +1075,7 @@ export async function handleMcpRpcRequest(
         .build();
       const prepared = SorobanRpc.assembleTransaction(
         built,
-        withRehearsalHeadroom(await server.simulateTransaction(built))
+        await withVaultHeadroom(server, Networks.TESTNET, userAddress, activeRouterId, await server.simulateTransaction(built))
       ).build();
       payload = {
         networkPassphrase: Networks.TESTNET,
@@ -1136,7 +1136,7 @@ export async function handleMcpRpcRequest(
         .build();
       const prepared = SorobanRpc.assembleTransaction(
         built,
-        withRehearsalHeadroom(await server.simulateTransaction(built))
+        await withVaultHeadroom(server, Networks.TESTNET, userAddress, activeRouterId, await server.simulateTransaction(built))
       ).build();
       payload = {
         networkPassphrase: Networks.TESTNET,
@@ -1275,7 +1275,7 @@ export async function handleMcpRpcRequest(
         .build();
       const prepared = SorobanRpc.assembleTransaction(
         built,
-        withRehearsalHeadroom(await server.simulateTransaction(built))
+        await withVaultHeadroom(server, Networks.TESTNET, userAddress, toResolved.routerId, await server.simulateTransaction(built))
       ).build();
 
       payload = {

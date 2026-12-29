@@ -1,4 +1,4 @@
-import { withRehearsalHeadroom } from "./headroom";
+import { withRehearsalHeadroom, withVaultHeadroom } from "./headroom";
 import {
   Address,
   Asset,
@@ -648,7 +648,12 @@ async function submitContractCall(
 
   let prepared: ReturnType<TransactionBuilder["build"]>;
   try {
-    const sim = withRehearsalHeadroom(await server.simulateTransaction(tx));
+    const simulated = await server.simulateTransaction(tx);
+    const router = VAULT_LIST.find((v) => v.routerId === contractId) ?? (method.startsWith("zap_") ? getActiveVault() : null);
+    const sim =
+      router && /^(deposit|withdraw|zap_)/.test(method)
+        ? await withVaultHeadroom(server, NETWORK_CONFIG.testnet.networkPassphrase, userAddress, router.routerId, simulated)
+        : withRehearsalHeadroom(simulated);
     prepared = SorobanRpc.assembleTransaction(tx, sim).build();
   } catch (err) {
     throw formatContractError(err);

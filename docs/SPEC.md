@@ -61,6 +61,7 @@ Every yield venue adapter exposes:
 - `route_to` can fund Aquarius from cash. `rebalance` into it does not fit the transaction budget.
 - vXLM queues: supply = DeFindex, Blend, Soroswap, Soroswap bUSDC. Withdraw = the same order, then Aquarius. A withdrawal that empties Aquarius together with other venues exceeds the transaction budget, so callers split it.
 - Clients must add headroom to simulated `writeBytes`: the network counts entries that a rolled-back rehearsal touched, simulation does not. The CLI, keeper, SDK, MCP server and web app add 2,048 bytes. Any other client that calls `deposit` must do the same.
+- The vault picks its venue when the transaction runs. A deposit that lands first can change the pick, and Stellar rejects any entry the later transaction did not declare. The web app and MCP server therefore declare the entries of every venue, read by simulating `exit_leg` for each one. In a test with four simultaneous depositors, 5 of 12 deposits landed without this and 12 of 12 with it. The CLI, keeper and SDK do not do this yet, so on failure they must simulate and sign again.
 
 ## 2. Share & High-Water Mark Math
 - Scale factor: `SCALE = 10_000_000` (`1e7`, Stellar standard 7 decimals).

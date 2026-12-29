@@ -95,8 +95,8 @@ Transactions you can check:
 | Injected faults | `cd web && node ../scripts/mutation_test.mjs` | 20/20 caught |
 | Live testnet checks | `node scripts/uat_live_testnet.mjs` | 33/33 |
 | Zero-key verifier | `node scripts/verify_testnet_readonly.mjs` | 33/33 |
-| Browser, real transactions | `scripts/e2e_*.mjs` | 128/128 against the live app |
-| Web units | `cd web && npm test` | 59/59 |
+| Browser, real transactions | `scripts/e2e_*.mjs` | 149/149 against the live app, 7/7 on a disposable vault |
+| Web units | `cd web && npm test` | 69/69 |
 
 An injected fault counts as caught only when a test fails. A mutant that does not compile stops the run.
 

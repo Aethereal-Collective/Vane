@@ -197,6 +197,41 @@ const scenarios = {
     await ctx.close();
   },
 
+  // Someone else's deposit can change which venue comes next while this one is being signed.
+  async crowd(browser) {
+    const users = [];
+    for (let i = 0; i < 4; i++) {
+      const kp = await wallet();
+      const o = await open(browser, kp);
+      await connect(o.page);
+      o.state.signDelay = 1500 * i; // spreads the landings over several ledgers after near-equal simulations
+      users.push({ ...o, kp, amt: String(20 + i * 15) });
+    }
+    const bad = [];
+    for (let round = 1; round <= 3; round++) {
+      await Promise.all(users.map(async ({ page, amt }, i) => {
+        await amount(page).fill(amt);
+        await page.click('button:has-text("Deposit XLM")');
+        const r = await outcome(page, RESULT);
+        if (r !== "Deposit confirmed") bad.push(`round ${round} user ${i}: ${(await errorText(page)).slice(0, 170)}`);
+        await dismiss(page);
+      }));
+    }
+    check("Four people depositing at once: all 12 deposits land", bad.length === 0, bad.length ? `${bad.length} failed. ${bad.join(" | ")}` : "12/12");
+    const stuck = [];
+    await Promise.all(users.map(async ({ page, kp }, i) => {
+      await tab(page, "Withdraw");
+      await page.click('button:text-is("Max")');
+      await page.waitForTimeout(800);
+      await page.click('button:has-text("Withdraw Exact XLM")');
+      const r = await outcome(page, RESULT);
+      const left = await balance(VXLM, kp.publicKey());
+      if (r !== "Withdrawal confirmed" || left !== 0) stuck.push(`user ${i}: left=${left} ${(await errorText(page)).slice(0, 170)}`);
+    }));
+    check("Four people withdrawing everything at once: all land", stuck.length === 0, stuck.join(" | ") || "4/4");
+    for (const u of users) await u.ctx.close();
+  },
+
   // The network accepts the transaction but it never lands.
   async neverlands(browser) {
     const kp = await wallet();
