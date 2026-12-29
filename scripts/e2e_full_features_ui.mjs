@@ -225,11 +225,11 @@ async function main() {
     await page.locator('button:has-text("vXLM")').first().click();
     await page.waitForTimeout(400);
     const sim100k = page.locator('button:has-text("100K")').first();
-    if (await sim100k.isVisible()) {
-      await sim100k.click();
-      await page.waitForTimeout(250);
-    }
-    record("Homepage: vXLM Interactive Simulator buttons responsive", true, "100K clicked");
+    const simBefore = await page.evaluate(() => document.body.innerText);
+    await sim100k.click();
+    await page.waitForTimeout(1500);
+    const simChanged = (await page.evaluate(() => document.body.innerText)) !== simBefore;
+    record("Homepage: vXLM Interactive Simulator buttons responsive", simChanged, `projection changed=${simChanged}`);
 
     // Run Live On-Chain Attack Lab (5/5 probes blocked)
     await page.getByRole("tab", { name: "Safety controls" }).click();

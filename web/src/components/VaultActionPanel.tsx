@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
+import { cleanAmountInput } from "@/lib/utils";
 import { AnimatePresence, motion } from "motion/react";
 import { Skeleton } from "skullet/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
@@ -651,9 +652,7 @@ export function VaultActionPanel({
             value={amountInput}
             onChange={(e) => {
               setIsMaxSelected(false);
-              const cleaned = e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, "");
-              const [head, ...rest] = cleaned.split(".");
-              setAmountInput(rest.length > 0 ? `${head}.${rest.join("")}` : head);
+              setAmountInput(cleanAmountInput(e.target.value));
             }}
             className={`${
               isAssetInput && (isZapMode ? payVault.unitPrefix : activeVault.unitPrefix)

@@ -81,7 +81,7 @@ import {
   executeTransferShares,
   executeWithdrawAssets,
   executeWithdrawMin,
-  readCachedVaultRoles,
+  fetchVaultRoles,
   executeZapDeposit,
   executeZapDepositMultiHop,
   executeZapDepositSplit,
@@ -264,6 +264,7 @@ export default function App() {
   });
   const [transferTo, setTransferTo] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [txHash, setTxHash] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string>("");
@@ -454,10 +455,10 @@ export default function App() {
             },
           }));
         }
-      } catch (e) {
+      } catch {
         if (reqId !== snapshotReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
         if (!silent) {
-          setErrorMsg(e instanceof Error ? e.message : "Failed to read Stellar RPC");
+          setErrorMsg("Stellar is not answering, so these numbers may be out of date. Refresh to try again.");
         }
       } finally {
         if (reqId === snapshotReqIdRef.current && activeVaultIdRef.current === targetVaultId && !silent) {
@@ -536,6 +537,20 @@ export default function App() {
     };
   }, [vaultId, historyDays]);
 
+  const [allocatorAddr, setAllocatorAddr] = useState("");
+  useEffect(() => {
+    let active = true;
+    setAllocatorAddr("");
+    if (walletAddr && network === "testnet") {
+      void fetchVaultRoles().then((r) => {
+        if (active) setAllocatorAddr(r?.allocator ?? "");
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [walletAddr, vaultId, network]);
+
   // Silent background polling every 25s when tab is active on Testnet
   useEffect(() => {
     if (network !== "testnet") return;
@@ -548,7 +563,7 @@ export default function App() {
 
   // Silent auto-reconnect saved wallet session on mount
   useEffect(() => {
-    if (!termsAccepted || walletAddr) return;
+    if (walletAddr) return;
     let cancelled = false;
     void getActiveWalletAddress().then((addr) => {
       if (!cancelled && addr && !activeAddrRef.current) {
@@ -558,7 +573,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [termsAccepted, walletAddr, applyConnectedAddress]);
+  }, [walletAddr, applyConnectedAddress]);
 
   const weightedApyBps = useMemo(() => {
     return computeVaultNetApyBps(
@@ -685,6 +700,19 @@ export default function App() {
     );
   }, [isWalletConnected, network, applyConnectedAddress, pushToast, resetUserState]);
 
+  // State updates a render late, so a fast double click needs a synchronous lock.
+  function beginSubmit(): boolean {
+    if (submittingRef.current) return false;
+    submittingRef.current = true;
+    setSubmitting(true);
+    return true;
+  }
+
+  function endSubmit() {
+    submittingRef.current = false;
+    setSubmitting(false);
+  }
+
   async function handleZapDeposit(params: {
     payVaultId: VaultId;
     amountStroops: number;
@@ -710,7 +738,7 @@ export default function App() {
       setErrorMsg("Amount is below the minimum 0.0000001 Stellar unit.");
       return;
     }
-    setSubmitting(true);
+    if (!beginSubmit()) return;
     setErrorMsg("");
     setTxHash("");
     const amtNum = params.amountStroops / 10_000_000;
@@ -797,8 +825,9 @@ export default function App() {
         title: "Swap & Deposit failed",
         detail: msg,
       });
+      void loadSnapshot(true);
     } finally {
-      setSubmitting(false);
+      endSubmit();
     }
   }
 
@@ -839,7 +868,7 @@ export default function App() {
     }
 
     const fmtActionAmt = (n: number) => (n < 0.01 ? n.toFixed(4) : n.toFixed(2));
-    setSubmitting(true);
+    if (!beginSubmit()) return;
     setErrorMsg("");
     setTxHash("");
     const actionLabel =
@@ -927,7 +956,7 @@ export default function App() {
         detail: msg,
       });
     } finally {
-      setSubmitting(false);
+      endSubmit();
     }
   }
 
@@ -954,7 +983,7 @@ export default function App() {
       setErrorMsg("Amount is below the minimum 0.0000001 Stellar unit.");
       return;
     }
-    setSubmitting(true);
+    if (!beginSubmit()) return;
     setErrorMsg("");
     setTxHash("");
     const toastId = pushToast({
@@ -978,7 +1007,7 @@ export default function App() {
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Redeem request failed", detail: msg });
     } finally {
-      setSubmitting(false);
+      endSubmit();
     }
   }
 
@@ -987,7 +1016,7 @@ export default function App() {
       await handleConnect();
       return;
     }
-    setSubmitting(true);
+    if (!beginSubmit()) return;
     setErrorMsg("");
     setTxHash("");
     const toastId = pushToast({
@@ -1013,7 +1042,7 @@ export default function App() {
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Fulfill failed", detail: msg });
     } finally {
-      setSubmitting(false);
+      endSubmit();
     }
   }
 
@@ -1022,7 +1051,7 @@ export default function App() {
       await handleConnect();
       return;
     }
-    setSubmitting(true);
+    if (!beginSubmit()) return;
     setErrorMsg("");
     setTxHash("");
     const toastId = pushToast({
@@ -1041,7 +1070,7 @@ export default function App() {
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Cancel failed", detail: msg });
     } finally {
-      setSubmitting(false);
+      endSubmit();
     }
   }
 
@@ -1079,7 +1108,7 @@ export default function App() {
       return;
     }
     const fmtAmt = val < 0.01 ? val.toFixed(4) : val.toFixed(2);
-    setSubmitting(true);
+    if (!beginSubmit()) return;
     setErrorMsg("");
     setTxHash("");
     const toastId = pushToast({
@@ -1099,7 +1128,7 @@ export default function App() {
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Transfer failed", detail: msg });
     } finally {
-      setSubmitting(false);
+      endSubmit();
     }
   }
 
@@ -1108,7 +1137,7 @@ export default function App() {
       await handleConnect();
       return;
     }
-    setSubmitting(true);
+    if (!beginSubmit()) return;
     setErrorMsg("");
     setTxHash("");
     const toastId = pushToast({
@@ -1127,13 +1156,13 @@ export default function App() {
       setErrorMsg(msg);
       updateToast(toastId, { status: "error", title: "Harvest failed", detail: msg });
     } finally {
-      setSubmitting(false);
+      endSubmit();
     }
   }
 
   async function handleFundTestnet(): Promise<boolean> {
     if (!walletAddr || network !== "testnet") return false;
-    setSubmitting(true);
+    if (!beginSubmit()) return false;
     setErrorMsg("");
     try {
       const res = await fundTestnetAccount(walletAddr);
@@ -1158,7 +1187,7 @@ export default function App() {
       pushToast({ status: "error", title: "Account funding failed", detail: msg });
       return false;
     } finally {
-      setSubmitting(false);
+      endSubmit();
     }
   }
 
@@ -1502,7 +1531,7 @@ export default function App() {
                 onZapSubmit={handleZapDeposit}
                 onRequestRedeem={() => void handleRequestRedeem()}
                 onFulfillRedeem={
-                  walletAddr && readCachedVaultRoles()?.allocator === walletAddr
+                  walletAddr && allocatorAddr === walletAddr
                     ? () => void handleFulfillRedeem()
                     : undefined
                 }
@@ -2219,7 +2248,7 @@ export default function App() {
                 onZapSubmit={handleZapDeposit}
                 onRequestRedeem={() => void handleRequestRedeem()}
                 onFulfillRedeem={
-                  walletAddr && readCachedVaultRoles()?.allocator === walletAddr
+                  walletAddr && allocatorAddr === walletAddr
                     ? () => void handleFulfillRedeem()
                     : undefined
                 }

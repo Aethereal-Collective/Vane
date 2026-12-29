@@ -15,7 +15,7 @@
   - AXIS: `CAGCJTBAH6K6AE75556VYJ7MT6C3F5D7RGU5T3NTYBOKB565K3LE5FWC`
 - **Rust Test Suite:** 62 passed; 0 failed (`59` in `vane-router` + `3` in `vane-adapter-blend`).
 - **Packages & Services:** `@vane/sdk`, `@vane/cli`, `@vane/keeper`, `@vane/indexer` implemented, tested, and typechecked.
-- **Official Links:** Website `https://aethereal.top/`, Discord `https://discord.com/aethereal`, X `https://x.com/aethereal_co`, YouTube `https://www.youtube.com/@æthereal_co`.
+- **Official Links:** Website `https://aethereal.top/`, Discord `https://discord.gg/aethereal`, X `https://x.com/aethereal_co`, YouTube `https://www.youtube.com/@æthereal_co`.
 
 ## Protocol 30 ("Bell") Upgrade Deployment (2026-12-17)
 - **Router (`vane-router` with CAP-84 & CAP-87):** `CCVMOEM3VGAZXD37PCP25OXACNH3AEMTMQ353RS33RN3GJJ4VP276MQC`

@@ -1,3 +1,4 @@
+import { cleanAmountInput } from "../utils";
 import { describe, expect, it, vi } from "vitest";
 import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 
@@ -281,5 +282,22 @@ describe("fetchVaultActivity cursor pagination and Zap-In attribution", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe("cleanAmountInput", () => {
+  it.each([
+    ["1,000", "1000"],
+    ["1,234.56", "1234.56"],
+    ["1.234,56", "1234.56"],
+    ["10,000,000", "10000000"],
+    ["1,5", "1.5"],
+    ["0,125", "0.125"],
+    [",5", ".5"],
+    ["1..2..3", "1.23"],
+    ["-50", "50"],
+    ["abc", ""],
+  ])("%s becomes %s", (raw, want) => {
+    expect(cleanAmountInput(raw)).toBe(want);
   });
 });

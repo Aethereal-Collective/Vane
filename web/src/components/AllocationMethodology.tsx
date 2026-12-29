@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { cleanAmountInput } from "@/lib/utils";
 import { motion } from "motion/react";
 import { Skeleton } from "skullet/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
@@ -176,9 +177,7 @@ export function AllocationMethodology({
                     aria-label={`Simulated deposit amount in ${activeVault.assetSymbol}`}
                     value={simAmountStr ?? String(simAmount)}
                     onChange={(e) => {
-                      const cleaned = e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, "");
-                      const [head, ...rest] = cleaned.split(".");
-                      onSimAmountChange(rest.length > 0 ? `${head}.${rest.join("")}` : head);
+                      onSimAmountChange(cleanAmountInput(e.target.value));
                     }}
                     className={`h-9 ${activeVault.unitPrefix ? "pl-6" : "pl-3"} pr-14 font-mono text-base`}
                   />

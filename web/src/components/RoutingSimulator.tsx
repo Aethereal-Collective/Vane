@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
+import { cleanAmountInput } from "@/lib/utils";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -117,9 +118,7 @@ export function RoutingSimulator({
             aria-label="Simulated deposit amount in USD"
             value={simAmount}
             onChange={(e) => {
-              const cleaned = e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, "");
-              const [head, ...rest] = cleaned.split(".");
-              onSimAmountChange(rest.length > 0 ? `${head}.${rest.join("")}` : head);
+              onSimAmountChange(cleanAmountInput(e.target.value));
             }}
             className="pl-7 pr-16 text-xl"
             placeholder="1000"

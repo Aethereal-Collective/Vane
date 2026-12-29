@@ -619,7 +619,7 @@ export function RiskGraphPanel({
               </span>
             )}
             <a
-              href="https://discord.com/aethereal"
+              href="https://discord.gg/aethereal"
               target="_blank"
               rel="noreferrer"
               className="text-[var(--accent)] hover:underline"

@@ -625,6 +625,8 @@ function formatContractError(err: unknown): Error {
   return err instanceof Error ? err : new Error(raw);
 }
 
+const TX_VALID_SECONDS = 60;
+
 async function submitContractCall(
   userAddress: string,
   contractId: string,
@@ -640,7 +642,7 @@ async function submitContractCall(
     networkPassphrase: NETWORK_CONFIG.testnet.networkPassphrase,
   })
     .addOperation(contract.call(method, ...args))
-    .setTimeout(60)
+    .setTimeout(TX_VALID_SECONDS)
     .build();
 
   let prepared: ReturnType<TransactionBuilder["build"]>;
@@ -661,29 +663,47 @@ async function submitContractCall(
     NETWORK_CONFIG.testnet.networkPassphrase
   );
 
-  let sent: Awaited<ReturnType<typeof server.sendTransaction>>;
-  try {
-    sent = await server.sendTransaction(signedTx);
-  } catch (err) {
-    throw formatContractError(err);
+  const hash = Array.from(signedTx.hash(), (b) => b.toString(16).padStart(2, "0")).join("");
+  for (let attempt = 0; ; attempt++) {
+    // A dropped answer does not mean the network missed the transaction, so its status decides.
+    const sent = await server.sendTransaction(signedTx).catch(() => null);
+    if (sent?.status === "ERROR") {
+      const code = JSON.stringify(sent.errorResult ?? "unknown");
+      if (code.includes("tx_too_late")) {
+        throw new Error("The approval window ran out before the transaction was sent. No funds moved. Try again.");
+      }
+      throw formatContractError(new Error(`Transaction rejected: ${code}`));
+    }
+    if (sent?.status !== "TRY_AGAIN_LATER") break;
+    if (attempt === 4) {
+      throw new Error("Stellar is busy and did not accept the transaction. No funds moved. Try again in a minute.");
+    }
+    await new Promise((r) => setTimeout(r, 2000));
   }
-  if (sent.status === "ERROR") {
-    throw formatContractError(
-      new Error(`Transaction rejected: ${JSON.stringify(sent.errorResult)}`)
-    );
-  }
+  await waitForLanding(server, hash);
+  return hash;
+}
 
-  for (let i = 0; i < 20; i++) {
+/** Resolves only when the transaction succeeded. Every other ending throws with what is known. */
+async function waitForLanding(server: SorobanRpc.Server, hash: string): Promise<void> {
+  const deadline = Date.now() + (TX_VALID_SECONDS + 30) * 1000;
+  const expiresAt = Math.floor(Date.now() / 1000) + TX_VALID_SECONDS;
+  while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 1500));
-    const status = await server.getTransaction(sent.hash);
-    if (status.status === "SUCCESS") {
-      return sent.hash;
+    const status = await server.getTransaction(hash).catch(() => null);
+    if (status?.status === "SUCCESS") return;
+    if (status?.status === "FAILED") {
+      throw new Error(
+        `Stellar rolled the transaction back, so only the network fee was spent. The vault may have changed while you were signing. Try again. Transaction: ${hash}`
+      );
     }
-    if (status.status === "FAILED") {
-      throw new Error(`Transaction failed on-chain: ${sent.hash}`);
+    if (status?.status === "NOT_FOUND" && Number(status.latestLedgerCloseTime) > expiresAt) {
+      throw new Error("The transaction expired before Stellar included it. No funds moved. Try again.");
     }
   }
-  return sent.hash;
+  throw new Error(
+    `The result is not confirmed yet because the network is not answering. Check your balance before you try again. Transaction: ${hash}`
+  );
 }
 
 export async function executeDeposit(userAddress: string, amountUsdc: number): Promise<string> {
@@ -1119,10 +1139,17 @@ export async function executeSdexSwapAndDeposit(params: {
   }
 
   onProgress?.("Step 2/2: Approve vault deposit in your wallet...");
-  return submitContractCall(userAddress, toVault.routerId, "deposit", [
-    new Address(userAddress).toScVal(),
-    nativeToScVal(BigInt(depositStroops), { type: "i128" }),
-  ]);
+  try {
+    return await submitContractCall(userAddress, toVault.routerId, "deposit", [
+      new Address(userAddress).toScVal(),
+      nativeToScVal(BigInt(depositStroops), { type: "i128" }),
+    ]);
+  } catch (err) {
+    const reason = (err as { message?: string } | null)?.message || "The deposit was not completed.";
+    throw new Error(
+      `The swap went through, the deposit did not. Your ${(depositStroops / 10_000_000).toFixed(4)} ${toVault.assetSymbol} is in your wallet. Pay with ${toVault.assetSymbol} to finish the deposit. Reason: ${reason}`
+    );
+  }
 }
 
 export async function executeZapDeposit(

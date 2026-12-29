@@ -37,6 +37,6 @@
 
 ## 6. Official Channels
 - Website: https://aethereal.top/
-- Discord: https://discord.com/aethereal
+- Discord: https://discord.gg/aethereal
 - X: https://x.com/aethereal_co
 - YouTube: https://www.youtube.com/@æthereal_co

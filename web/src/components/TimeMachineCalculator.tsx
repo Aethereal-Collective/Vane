@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { cleanAmountInput } from "@/lib/utils";
 import { VAULTS, type VaultRegistryEntry } from "../lib/config";
 import { formatVaultAmount, type VenueRiskInput } from "../lib/risk";
 import { Button } from "./ui/button";
@@ -101,9 +102,7 @@ export function TimeMachineCalculator({
                 spellCheck={false}
                 value={amountText}
                 onChange={(e) => {
-                  const cleaned = e.target.value.replace(/,/g, ".").replace(/[^0-9.]/g, "");
-                  const [head, ...rest] = cleaned.split(".");
-                  setAmountText(rest.length > 0 ? `${head}.${rest.join("")}` : head);
+                  setAmountText(cleanAmountInput(e.target.value));
                 }}
                 className={`h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] ${
                   activeVault.unitPrefix ? "pl-7" : "pl-3"
