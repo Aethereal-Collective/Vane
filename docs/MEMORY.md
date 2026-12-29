@@ -66,4 +66,5 @@
 ## Real Wallet Findings (2026-12-29)
 - Varial (formerly Freighter) starts on Main Net and grants site access per network. After a switch to Test Net the site must request access again, or Confirm stays disabled. `ensureWalletAccess` in `web/src/lib/wallet.ts` does this before every transaction.
 - Right after the faucet, Varial can still hold the old zero balance and show "Insufficient funds for fee". Choosing "Got it" continues normally.
+- Contract fixes of 29 December (SPEC section 4) are in the code only. The live vaults in this file still run the earlier build.
 - Run `scripts/e2e_real_wallet.mjs` after any change to connecting or signing. Do not run the browser suites while CI runs its live testnet checks: both use the same vaults.

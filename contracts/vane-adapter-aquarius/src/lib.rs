@@ -84,6 +84,7 @@ pub enum AquariusAdapterError {
     InvalidAsset = 8,
     SlippageExceeded = 9,
     PoolKilled = 10,
+    PoolQuoteFailed = 11,
 }
 
 #[contractevent]
@@ -235,26 +236,35 @@ impl VaneAquariusAdapter {
             .ok_or(AquariusAdapterError::Overflow)
     }
 
-    fn refresh_cached_pool_assets(env: &Env, fallback: i128) -> i128 {
-        let pool_addr = match Self::pool(env) {
-            Ok(p) => p,
-            Err(_) => return fallback,
-        };
-        let idx = Self::coin_index(env);
-        let client = AquariusPoolClient::new(env, &pool_addr);
+    /// Reads what the position is worth now. A pool that cannot answer is an error: reporting the
+    /// last known value would let the first depositors out whole and leave the loss to the rest.
+    fn refresh_pool_value(env: &Env) -> Result<i128, AquariusAdapterError> {
+        let client = AquariusPoolClient::new(env, &Self::pool(env)?);
         let shares = client.get_user_shares(&env.current_contract_address());
         let val = if shares == 0 {
             0
         } else {
-            match client.try_calc_withdraw_one_coin(&shares, &idx) {
-                Ok(Ok(out)) => i128::try_from(out).unwrap_or(fallback),
-                _ => fallback,
+            match client.try_calc_withdraw_one_coin(&shares, &Self::coin_index(env)) {
+                Ok(Ok(out)) => {
+                    i128::try_from(out).map_err(|_| AquariusAdapterError::Overflow)?
+                }
+                _ => return Err(AquariusAdapterError::PoolQuoteFailed),
             }
         };
         env.storage()
             .instance()
             .set(&DataKey::CachedPoolAssets, &val);
-        val
+        Ok(val)
+    }
+
+    /// Used right after a completed pool transfer, where the moved amount is a known fallback.
+    fn refresh_cached_pool_assets(env: &Env, fallback: i128) -> i128 {
+        Self::refresh_pool_value(env).unwrap_or_else(|_| {
+            env.storage()
+                .instance()
+                .set(&DataKey::CachedPoolAssets, &fallback);
+            fallback
+        })
     }
 
     fn authorize_share_burn(env: &Env, share_token: &Address, amount: i128) {
@@ -591,12 +601,7 @@ impl VaneAquariusAdapter {
     pub fn accrue_yield(env: Env) -> Result<i128, AquariusAdapterError> {
         let router = Self::router(&env)?;
         router.require_auth();
-        let prev_cached: i128 = env
-            .storage()
-            .instance()
-            .get(&DataKey::CachedPoolAssets)
-            .unwrap_or(0);
-        Self::refresh_cached_pool_assets(&env, prev_cached);
+        Self::refresh_pool_value(&env)?;
         let current = Self::query_live_assets(&env)?;
         let last: i128 = env
             .storage()
@@ -701,7 +706,9 @@ impl VaneAquariusAdapter {
         let admin = Self::admin(&env)?;
         admin.require_auth();
         let asset = Self::asset(&env)?;
-        if reward_token == asset {
+        // The position token is depositor money, not a reward.
+        let share_token = AquariusPoolClient::new(&env, &Self::pool(&env)?).share_id();
+        if reward_token == asset || reward_token == share_token {
             return Err(AquariusAdapterError::InvalidAsset);
         }
         let client = token::Client::new(&env, &reward_token);
@@ -736,12 +743,7 @@ impl VaneAquariusAdapter {
     }
 
     pub fn real_assets(env: Env) -> Result<i128, AquariusAdapterError> {
-        let prev_cached: i128 = env
-            .storage()
-            .instance()
-            .get(&DataKey::CachedPoolAssets)
-            .unwrap_or(0);
-        Self::refresh_cached_pool_assets(&env, prev_cached);
+        Self::refresh_pool_value(&env)?;
         Self::query_live_assets(&env)
     }
 
@@ -789,12 +791,7 @@ impl VaneAquariusAdapter {
         } else {
             stored_util
         };
-        let prev_cached: i128 = env
-            .storage()
-            .instance()
-            .get(&DataKey::CachedPoolAssets)
-            .unwrap_or(0);
-        Self::refresh_cached_pool_assets(&env, prev_cached);
+        Self::refresh_pool_value(&env)?;
         let real_assets = Self::query_live_assets(&env)?;
 
         Ok(VenueMetrics {

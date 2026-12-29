@@ -2132,6 +2132,12 @@ impl VaneRouter {
         let mut fee_curator: i128 = 0;
         let mut fee_treasury: i128 = 0;
 
+        if total_shares == 0 && current_price > hwm {
+            // Assets left in an empty vault are not a gain of the next depositor, who must not pay a fee on them.
+            env.storage()
+                .instance()
+                .set(&DataKey::HighWaterMark, &current_price);
+        }
         if current_price > hwm && total_shares > 0 && fee_bps == 0 {
             // Gains earned at a zero fee stay fee-free if a fee is introduced later.
             env.storage()
@@ -2601,6 +2607,10 @@ impl VaneRouter {
             return Err(RouterError::AdapterNotFound);
         }
         Self::set_adapters(&env, &list);
+        // A direct change replaces any queued one, or anyone could accept the old one later and undo it.
+        env.storage()
+            .instance()
+            .remove(&DataKey::PendingCap(adapter.clone()));
         if status_changed {
             let ta = Self::compute_total_assets(&env)?;
             Self::set_last_accounted(&env, ta);
@@ -2702,6 +2712,10 @@ impl VaneRouter {
         env.storage()
             .instance()
             .set(&DataKey::PerformanceFeeBps, &fee_bps);
+        env.storage().instance().remove(&DataKey::PendingFeeBps);
+        env.storage()
+            .instance()
+            .remove(&DataKey::PendingFeeExecutableAt);
         Self::bump_instance(&env);
         FeeChangeAccepted {
             new_fee_bps: fee_bps,
@@ -4384,6 +4398,12 @@ impl VaneRouter {
         env.storage()
             .instance()
             .set(&DataKey::TimelockSeconds, &seconds);
+        env.storage()
+            .instance()
+            .remove(&DataKey::PendingTimelockSeconds);
+        env.storage()
+            .instance()
+            .remove(&DataKey::PendingTimelockExecutableAt);
         Self::bump_instance(&env);
         Ok(())
     }
@@ -4959,6 +4979,17 @@ impl VaneRouter {
                 return Err(RouterError::InsufficientShares);
             }
 
+            // The last holder also takes what is still locked, as in `withdraw`: nobody else is left to earn it.
+            let (assets, curator_fee, protocol_fee) = if shares_needed == total_shares {
+                Self::compute_full_exit_fee_split(&env, raw_total_assets, total_shares)?
+            } else {
+                (assets, 0, 0)
+            };
+            let total_payout = assets
+                .checked_add(curator_fee)
+                .and_then(|v| v.checked_add(protocol_fee))
+                .ok_or(RouterError::Overflow)?;
+
             let pending_shares = Self::get_pending_redeem(&env, &user);
             let total_user_shares_before = user_shares
                 .checked_add(pending_shares)
@@ -4997,8 +5028,8 @@ impl VaneRouter {
             }
 
             let mut available = Self::idle_balance(&env)?;
-            if available < assets {
-                let mut shortfall = assets - available;
+            if available < total_payout {
+                let mut shortfall = total_payout - available;
                 let list = Self::ordered_withdraw_adapters(&env);
                 for i in 0..list.len() {
                     if shortfall <= 0 {
@@ -5032,16 +5063,25 @@ impl VaneRouter {
                         }
                     }
                 }
-                if available < assets {
+                if available < total_payout {
                     return Err(RouterError::InsufficientLiquidity);
                 }
             }
 
-            Self::sub_tracked_idle(&env, assets)?;
-            Self::adjust_last_accounted(&env, -assets)?;
+            Self::sub_tracked_idle(&env, total_payout)?;
+            Self::adjust_last_accounted(&env, -total_payout)?;
             let asset = Self::asset(&env)?;
             let token_client = token::Client::new(&env, &asset);
             token_client.transfer(&env.current_contract_address(), &user, &assets);
+            if curator_fee > 0 || protocol_fee > 0 {
+                let roles = Self::roles(&env)?;
+                if curator_fee > 0 {
+                    token_client.transfer(&env.current_contract_address(), &roles.fee_receiver, &curator_fee);
+                }
+                if protocol_fee > 0 {
+                    token_client.transfer(&env.current_contract_address(), &roles.protocol_treasury, &protocol_fee);
+                }
+            }
             Self::bump_instance(&env);
 
             Withdrawn {
@@ -5061,6 +5101,8 @@ impl VaneRouter {
         if amount <= 0 {
             return Err(RouterError::InvalidAmount);
         }
+        // Charge the fee on past gains first: the burn raises the high-water mark below.
+        Self::run_nonreentrant(env, || Self::internal_harvest(env).map(|_| ()))?;
         let user_shares = Self::get_shares(env, from);
         if amount > user_shares {
             return Err(RouterError::InsufficientShares);
@@ -5758,3 +5800,6 @@ mod test;
 
 #[cfg(test)]
 mod test_exit;
+
+#[cfg(test)]
+mod test_audit;

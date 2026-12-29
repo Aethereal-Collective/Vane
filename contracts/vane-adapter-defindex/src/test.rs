@@ -207,6 +207,10 @@ fn test_defindex_reward_sweep_metrics_and_admin_transfer() {
         adapter.try_sweep_reward_token(&asset, &admin),
         Err(Ok(DefindexAdapterError::InvalidAsset))
     );
+    assert_eq!(
+        adapter.try_sweep_reward_token(&vault_id, &admin),
+        Err(Ok(DefindexAdapterError::InvalidAsset))
+    );
 
     // Reward token sweep succeeds
     StellarAssetClient::new(&env, &reward).mint(&adapter_id, &50_0000000);

@@ -46,9 +46,9 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 - **Revenue:** 10% of gains above the high-water mark. No deposit, withdrawal or management fee.
 
 ### Code quality (20)
-- 137 contract tests. 20 of 20 injected faults are caught, and a fault that does not compile does not count.
+- 142 contract tests. 20 of 20 injected faults are caught, and a fault that does not compile does not count.
 - 33 live testnet checks with exact error codes, including an exit rehearsal of every venue, and a 33-check verifier that needs no keys.
-- 128 browser checks against the live app, with real testnet transactions.
+- 15 browser checks with the real Varial wallet extension, plus 149 with a scripted test signer. All use real testnet transactions.
 - `scripts/replay_yieldblox.mjs` rebuilds the February exploit from mainnet ledger data, so our numbers can be checked.
 
 ## What the replay shows
@@ -57,6 +57,8 @@ With the limits vXLM uses for Blend, the USDC cap would have gone from 10.7% to 
 ## Limits
 - Testnet only, not audited. The deposits in the current vaults come from us and from our tests.
 - A rehearsal describes the present moment. It does not stop later price moves or impermanent loss.
+- LP positions are priced from the pool itself, without an oracle. A large trade can push that price for a moment and profit from it. This must be solved before mainnet.
+- Our last review found contract bugs that are fixed and tested in the repository but not yet in the live vaults. The spec lists them.
 - Only Blend's rate is read live. Other rates are curator estimates and are labelled that way in the app.
 - Each deposit funds one venue. A large one can leave extra cash until the next deposit or an allocator call.
 - Aquarius is too heavy to test inside a deposit, so the allocator funds it. A withdrawal that empties it together with the other venues must be split.
@@ -64,6 +66,6 @@ With the limits vXLM uses for Blend, the USDC cap would have gone from 10.7% to 
 ## Demo video script (under 2 minutes)
 1. **0:00 to 0:20.** The question: "You see 8%. Can you get out?" Show the February numbers.
 2. **0:20 to 0:50.** Homepage exit test on live vXLM. Point at one row: what the vault holds there and what comes back today.
-3. **0:50 to 1:20.** Deposit XLM, then the allocator funds one venue. Open the transaction on Stellar Expert.
+3. **0:50 to 1:20.** Deposit XLM. Open the transaction on Stellar Expert and point at the exit test and the venue transfer inside the same deposit.
 4. **1:20 to 1:40.** Attack lab: the curator key tries to switch off the exit test and gets `#19`.
 5. **1:40 to 1:55.** Limits, said plainly: testnet, not audited, no confirmed outside depositors yet.

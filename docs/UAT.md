@@ -8,13 +8,13 @@ Results from 29 December 2026.
 
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
-| **Smart contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (112), `vane-zapper` (11), `vane-adapter-soroswap` (5), `vane-adapter-blend` (4), `vane-adapter-defindex` (3), `vane-adapter-aquarius` (2) | **137/137** |
+| **Smart contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (117), `vane-zapper` (11), `vane-adapter-soroswap` (5), `vane-adapter-blend` (4), `vane-adapter-defindex` (3), `vane-adapter-aquarius` (2) | **142/142** |
 | **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 20 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **20/20 caught** |
 | **Live testnet checks** | `cd web && npm run uat:live` | Real RPC calls with exact error codes, plus an exit rehearsal of every venue | **33/33** |
 | **Zero-key verifier** | `node scripts/verify_testnet_readonly.mjs` | State, roles, storage lifetime, transaction proofs | **33/33** |
 | **Browser, real wallet** | `VARIAL_DIR=<unzipped extension> node scripts/e2e_real_wallet.mjs` | The Varial 5.54.0 extension holds the key and every approval is a click in its own window: Main Net start, faucet, deposit, decline, reload, withdrawal, transfer, one-step and two-step swaps, locked wallet | **15/15** |
 | **Browser, scripted signer** | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | Real testnet transactions signed by a test key that answers in place of the extension. Covers network faults and simultaneous users | **149/149** (35 + 30 + 33 + 30 + 21), plus **7/7** for pause and the redemption queue on a disposable vault |
-| **Web units** | `cd web && npm test` | Risk, routing, API, MCP, currency, agent, amounts | **69/69** |
+| **Web units** | `cd web && npm test` | Risk, routing, API, MCP, currency, agent, amounts | **73/73** |
 | **Packages and services** | `npm test` in each folder | SDK (4), CLI (4), MCP (3), keeper (4), indexer (2) | **17/17** |
 | **Production build** | `cd web && npm run build` | `tsc -b && vite build` | **0 errors** |
 
@@ -35,6 +35,10 @@ Results from 29 December 2026.
 ### Exit Rehearsal
 - **Contracts (`test_exit.rs`, 12 tests):** a venue that cannot pay back gets nothing and the same venue is funded with the guard off; the exact floor passes and one basis point less is refused; a rehearsal changes no balance; a venue cannot forge a pass; rebalancing into a failing venue reverts; the floor only rises under a timelock; one broken venue does not trap depositors; a new fee never reaches old gains; each deposit funds one tested venue without an operator; a refused venue does not block the next deposit; deposits only reach venues in the supply queue.
 - **Live testnet (`4/4`):** vXLM deposits from 1 to 5,000 XLM fit one transaction, every funded venue returns at least 99%, the curator key cannot lower the floor (`#19`), and `withdraw_degraded` is refused while all venues answer (`#43`).
+
+### Contract Review Fixes
+- **Contracts (`test_audit.rs`, 5 tests, all fail on the previous code):** burning a share does not skip the performance fee; a queued cap, fee or timelock change cannot undo a later one; assets left in an empty vault do not cost the next depositor; the last holder takes locked profit through `withdraw_assets`.
+- **Adapters:** the admin cannot sweep the position token of Soroswap, DeFindex or Aquarius; an Aquarius pool that cannot quote is an error.
 
 ### A. Normal Cases
 - **Contracts (`test_uat_normal_isolated_multi_vault_metadata_and_lifecycle`):** 3 isolated vaults (`vUSDC`, `vXLM`, `vEUR`) with independent SACs, metadata, deposit, yield accrual, HWM fee split, and full withdrawal.

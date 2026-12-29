@@ -91,13 +91,13 @@ Transactions you can check:
 
 | Suite | Command | Result |
 |---|---|---|
-| Contracts | `cd contracts && cargo test` | 137/137 |
+| Contracts | `cd contracts && cargo test` | 142/142 |
 | Injected faults | `cd web && node ../scripts/mutation_test.mjs` | 20/20 caught |
 | Live testnet checks | `node scripts/uat_live_testnet.mjs` | 33/33 |
 | Zero-key verifier | `node scripts/verify_testnet_readonly.mjs` | 33/33 |
 | Browser, real Varial extension | `scripts/e2e_real_wallet.mjs` | 15/15 against the live app |
 | Browser, scripted test signer | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | 149/149 against the live app, 7/7 on a disposable vault |
-| Web units | `cd web && npm test` | 69/69 |
+| Web units | `cd web && npm test` | 73/73 |
 
 An injected fault counts as caught only when a test fails. A mutant that does not compile stops the run.
 
@@ -110,7 +110,8 @@ An injected fault counts as caught only when a test fails. A mutant that does no
 - **One venue per deposit.** A large deposit can leave extra cash in the vault until the next deposit, or until the allocator routes it.
 - **Very large withdrawals need several steps.** Aquarius is the heaviest venue, so it is emptied last. A withdrawal large enough to empty the other venues and Aquarius together does not fit one Stellar transaction and must be split.
 - **Aquarius is not funded automatically.** Testing its exit inside a deposit does not fit either, so the curator leaves it out of the deposit queue and the allocator funds it.
-- **LP adapters have no price oracle set** on testnet. Slippage limits protect trades, but not a slow drift in value.
+- **LP positions are priced from the pool itself.** No price oracle is set on testnet. Someone with enough capital can push a pool's price, deposit cheaply, and push it back. In a mock test with 40% of a vault in one pool, this earned the attacker 305 on a 50,000 deposit and cost the other depositor 375 of 10,000. The 5% price anchor limits one round but does not stop it. Slippage limits do not help, because they are measured against the same pushed price. This must be solved before mainnet.
+- **The live vaults run contract code from before our last review.** The review found six bugs. They are fixed and tested in this repository, but not yet deployed. Until then the adapter admin, which is our deployer key, could move the LP tokens of the Soroswap, DeFindex and Aquarius adapters. [The full list is in the spec](docs/SPEC.md#4-contract-review-29-december-2026).
 - **The post-quantum pause is a demonstration.** Its private key was created for the test and then discarded. The guardian's normal key is the one in use.
 - **No confirmed outside depositors yet.** The deposits in the current vaults come from us and from our tests.
 

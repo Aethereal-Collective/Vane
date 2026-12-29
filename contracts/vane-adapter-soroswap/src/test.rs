@@ -171,6 +171,12 @@ fn test_soroswap_adapter_deposit_withdraw_and_unwind() {
     let real_after = adapter.deposit(&500_0000000);
     assert!(real_after >= 490_0000000 && real_after <= 500_0000000);
 
+    // The pair token is the depositors' position, so the admin cannot sweep it as a reward
+    assert_eq!(
+        adapter.try_sweep_reward_token(&pair_id, &admin),
+        Err(Ok(SoroswapAdapterError::InvalidAsset))
+    );
+
     let got = adapter.withdraw(&200_0000000);
     assert!(got >= 198_0000000 && got <= 200_0000000);
 

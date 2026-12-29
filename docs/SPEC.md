@@ -74,7 +74,34 @@ Every yield venue adapter exposes:
   - `fee_assets = gain_assets * performance_fee_bps / 10_000`
   - Mint `fee_shares` split 70% to `fee_receiver` and 30% to `protocol_treasury`, then set `high_water_mark = share_price`.
 
-## 3. Live Network Targets
+## 3. Public API Rules
+- An unknown `vault` is refused (`400`, or a tool error over MCP). `usdc`, `xlm`, `eur`, `eurc` and the share names are accepted. Leaving it out means vXLM.
+- `blendedApyBps` is measured against all vault assets, so idle cash lowers it. It matches the app.
+- `totalAssetsUsd`, `idleAssetsUsd`, `realAssetsUsd` and `usdPerUnit` are `null` when the price oracle does not answer. USDC is counted at one dollar.
+- `poolTvlUsd` is `null` on testnet. `mainnetReferenceTvlUsd` holds the mainnet figure of the same protocol.
+- `/api/v1/vault/history` returns only prices the chain reported, plus the current one. The public RPC keeps about a week of events.
+- MCP transaction builders always set a minimum. The default is the preview less 0.5%. `slippageBps` must be a whole number from 1 to 2000.
+- An `x402` proof is marked used only when the data is ready. Two parallel uses on one server instance give one answer and one `409`. Two instances hit at the same moment can both answer, because the shared cache has no atomic insert.
+
+## 4. Contract Review (29 December 2026)
+Fixed and tested in this repository. **Not in the live vaults yet**, which need new adapters and a router upgrade or a fresh deployment.
+
+| Finding | Fix |
+| :--- | :--- |
+| The adapter admin could sweep the position token of Soroswap, DeFindex and Aquarius adapters as a "reward" | `sweep_reward_token` refuses the pair, vault or share token |
+| Assets sent to a venue while the vault had no shares were charged as profit to the next depositor, who lost about 10% | The high-water mark follows the price while no shares exist |
+| Anyone could accept an old queued cap, fee or timelock change after a newer direct change | A direct change deletes the queued one |
+| Burning one share unit raised the high-water mark without charging the fee | `burn` settles the fee first |
+| The last holder lost locked profit when leaving through `withdraw_assets` | It pays out in full, as `withdraw` does |
+| An Aquarius pool that could not quote still reported its last value, which blocked `withdraw_degraded` | It now returns `PoolQuoteFailed` (#11) |
+
+Checked on 29 December 2026: no live vault has a queued cap, fee or timelock change, and none is empty, so the second and third findings cannot be used against them now.
+
+Still open:
+- LP value is read from the pool's current reserves, so a large trade can move the share price for a moment. `set_oracle_guard` exists on the Soroswap adapter but is not enabled, because testnet pool prices sit far from the oracle. Aquarius has no oracle path yet.
+- A venue marked `Impaired` cannot be reopened under a timelock. The guardian can only unwind it in full.
+
+## 5. Live Network Targets
 - **Stellar Testnet RPC:** `https://soroban-testnet.stellar.org`
 - **Stellar Mainnet RPC:** `https://mainnet.sorobanrpc.com`
 - **Testnet USDC SAC:** `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`

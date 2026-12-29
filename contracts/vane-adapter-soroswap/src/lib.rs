@@ -828,7 +828,8 @@ impl VaneSoroswapAdapter {
         let admin = Self::admin(&env)?;
         admin.require_auth();
         let asset = Self::asset(&env)?;
-        if reward_token == asset {
+        // The position token is depositor money, not a reward.
+        if reward_token == asset || reward_token == Self::pair(&env)? {
             return Err(SoroswapAdapterError::InvalidAsset);
         }
         let client = token::Client::new(&env, &reward_token);

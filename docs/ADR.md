@@ -35,7 +35,7 @@
 
 ## ADR-009: A Broken Venue Must Not Trap Everyone
 - **Decision:** `withdraw_degraded` lets a depositor leave while a venue cannot be read. That venue counts as zero for the person leaving, who states the minimum they accept.
-- **Rationale:** Normal withdrawals need every venue to report a balance, so one failing venue could block all exits. Those who leave early give up their claim on it, and those who stay keep any later recovery.
+- **Rationale:** Normal withdrawals need every venue to report a balance, so one failing venue could block all exits. Those who leave early give up their claim on it, and those who stay keep any later recovery. An adapter must therefore fail when it cannot price its position. Reporting the last known value would hide the problem and let the first to leave take everyone's share.
 
 ## ADR-010: A Deposit Funds One Tested Venue by Itself
 - **Decision:** With the exit floor on, `deposit` and `route_idle` rehearse and fund the one venue with the most room under its caps. Score breaks ties. A refused venue is skipped for one hour. When a supply queue is set, only venues in it take part.

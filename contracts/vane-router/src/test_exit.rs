@@ -11,7 +11,7 @@ const T: i128 = 10_000_000;
 
 /// Books deposits at full value but only pays `exit_bps` back. `broken` makes every read fail.
 #[contract]
-struct ThinVenue;
+pub(crate) struct ThinVenue;
 
 #[contractimpl]
 impl ThinVenue {

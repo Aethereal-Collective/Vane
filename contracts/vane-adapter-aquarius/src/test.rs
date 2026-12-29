@@ -19,6 +19,7 @@ pub enum MockAquaKey {
     TotalShares,
     Shares(Address),
     Killed,
+    Broken,
 }
 
 #[contractimpl]
@@ -131,6 +132,8 @@ impl MockAquaPool {
     }
 
     pub fn calc_withdraw_one_coin(env: Env, share_amount: u128, _i: u32) -> u128 {
+        let broken: bool = env.storage().instance().get(&MockAquaKey::Broken).unwrap_or(false);
+        assert!(!broken, "pool cannot quote");
         let r: u128 = env.storage().instance().get(&MockAquaKey::Reserve).unwrap_or(0);
         let ts: u128 = env
             .storage()
@@ -286,6 +289,24 @@ fn test_aquarius_killed_pool_slippage_and_admin_controls() {
         adapter.try_sweep_reward_token(&asset, &admin),
         Err(Ok(AquariusAdapterError::InvalidAsset))
     );
+    assert_eq!(
+        adapter.try_sweep_reward_token(&pool_client.share_id(), &admin),
+        Err(Ok(AquariusAdapterError::InvalidAsset))
+    );
+
+    // A pool that cannot quote is an error, never the last known value
+    env.as_contract(&pool_id, || {
+        env.storage().instance().set(&MockAquaKey::Broken, &true);
+    });
+    assert_eq!(
+        adapter.try_real_assets(),
+        Err(Ok(AquariusAdapterError::PoolQuoteFailed))
+    );
+    assert!(adapter.try_metrics().is_err());
+    env.as_contract(&pool_id, || {
+        env.storage().instance().set(&MockAquaKey::Broken, &false);
+    });
+    assert_eq!(adapter.real_assets(), 100_0000000);
 
     // Two-step admin transfer
     adapter.propose_admin(&new_admin);
