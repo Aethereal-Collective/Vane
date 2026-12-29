@@ -7,9 +7,9 @@ export interface AlertPayload {
 }
 
 export interface AlertConfig {
-  telegramBotToken?: string;
-  telegramChatId?: string;
-  discordWebhookUrl?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
+  DISCORD_WEBHOOK_URL?: string;
 }
 
 export async function dispatchAlert(
@@ -20,15 +20,15 @@ export async function dispatchAlert(
   let sentTelegram = false;
   let sentDiscord = false;
 
-  if (cfg.telegramBotToken && cfg.telegramChatId) {
+  if (cfg.TELEGRAM_BOT_TOKEN && cfg.TELEGRAM_CHAT_ID) {
     try {
       const res = await fetch(
-        `https://api.telegram.org/bot${cfg.telegramBotToken}/sendMessage`,
+        `https://api.telegram.org/bot${cfg.TELEGRAM_BOT_TOKEN}/sendMessage`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            chat_id: cfg.telegramChatId,
+            chat_id: cfg.TELEGRAM_CHAT_ID,
             text: formatted,
           }),
         }
@@ -39,9 +39,9 @@ export async function dispatchAlert(
     }
   }
 
-  if (cfg.discordWebhookUrl) {
+  if (cfg.DISCORD_WEBHOOK_URL) {
     try {
-      const res = await fetch(cfg.discordWebhookUrl, {
+      const res = await fetch(cfg.DISCORD_WEBHOOK_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: formatted }),

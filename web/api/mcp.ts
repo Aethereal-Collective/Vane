@@ -49,7 +49,7 @@ export async function POST(req: Request): Promise<Response> {
     body as Parameters<typeof handleMcpRpcRequest>[0],
     env
   );
-  return new Response(JSON.stringify(rpcResponse, null, 2), {
+  return new Response(JSON.stringify(rpcResponse), {
     status: 200,
     headers: {
       "Content-Type": "application/json",

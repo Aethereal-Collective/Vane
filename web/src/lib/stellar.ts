@@ -1,3 +1,4 @@
+import { swapPayout } from "./smartRouter";
 import { withRehearsalHeadroom, withVaultHeadroom } from "./headroom";
 import {
   Address,
@@ -1086,7 +1087,6 @@ export async function executeSdexSwapAndDeposit(params: {
   const passphrase = NETWORK_CONFIG.testnet.networkPassphrase;
   const toVault = VAULTS[toVaultId];
 
-  const beforeBal = await fetchSacBalance(userAddress, toVault.assetId).catch(() => 0);
   onProgress?.("Step 1/2: Approve Stellar SDEX swap in your wallet...");
 
   await ensureWalletAccess(userAddress);
@@ -1135,14 +1135,20 @@ export async function executeSdexSwapAndDeposit(params: {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: `tx=${encodeURIComponent(signedSwapXdr)}`,
   });
+  if (submitRes.status === 504) {
+    throw new Error(
+      `${UNCONFIRMED} because the network is slow. The swap may still go through. Check your balance before you try again.`
+    );
+  }
   if (!submitRes.ok) {
     const errText = await submitRes.text().catch(() => "");
     throw new Error(`SDEX swap failed (${submitRes.status}): ${errText.slice(0, 180)}`);
   }
 
-  const afterBal = await fetchSacBalance(userAddress, toVault.assetId).catch(() => 0);
-  const swappedDelta = afterBal > beforeBal ? afterBal - beforeBal : 0;
-  let depositStroops = swappedDelta > 0 ? swappedDelta : Math.max(1, Math.floor(minSwappedOut));
+  // Deposit what the swap paid out, never a balance difference: a failed balance read would deposit everything.
+  const submitted = (await submitRes.json().catch(() => null)) as { result_xdr?: string } | null;
+  let depositStroops = swapPayout(submitted?.result_xdr) ?? Math.max(1, Math.floor(minSwappedOut));
+  const afterBal = await fetchSacBalance(userAddress, toVault.assetId);
   if (toVaultId === "xlm" && afterBal > 20_000_000) {
     depositStroops = Math.min(depositStroops, afterBal - 20_000_000);
   }

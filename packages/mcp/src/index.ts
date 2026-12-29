@@ -56,7 +56,8 @@ export async function forwardMcpMessage(
         error: { code: -32000, message: `Upstream HTTP ${res.status}: ${text.slice(0, 240)}` },
       });
     }
-    return text.trim();
+    // The stdio transport reads one message per line, so a pretty-printed reply must be flattened.
+    return JSON.stringify(JSON.parse(text));
   } catch (err) {
     if (parsed.id === undefined && parsed.method?.startsWith("notifications/")) {
       return null;

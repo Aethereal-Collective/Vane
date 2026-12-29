@@ -1,3 +1,4 @@
+import { xdr } from "@stellar/stellar-sdk";
 import { SOROSWAP_ZAP_PAIRS, VAULTS, type VaultId } from "./config";
 
 export type ZapRouteKind = "direct" | "multi_hop" | "split" | "sdex";
@@ -246,4 +247,24 @@ export function rankSmartRoutes(
     savingsVsRunnerUpPct,
     sdexBenchmark: sdexBenchmark ?? null,
   };
+}
+
+/** What the last operation of a swap transaction paid out, in stroops, or null when it cannot be read. */
+export function swapPayout(resultXdr?: string): number | null {
+  if (!resultXdr) return null;
+  try {
+    const parsed = JSON.parse(JSON.stringify(xdr.TransactionResult.fromXDR(resultXdr, "base64"))) as {
+      result?: {
+        tx_success?: Array<{
+          op_inner?: { path_payment_strict_send?: { success?: { last?: { amount?: string } } } };
+        }>;
+      };
+    };
+    const paid = Number(
+      parsed.result?.tx_success?.at(-1)?.op_inner?.path_payment_strict_send?.success?.last?.amount
+    );
+    return Number.isSafeInteger(paid) && paid > 0 ? paid : null;
+  } catch {
+    return null;
+  }
 }

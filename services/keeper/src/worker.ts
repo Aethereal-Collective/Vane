@@ -7,7 +7,8 @@ export default {
       return Response.json({ ok: true, service: "vane-keeper", dryRun: env.DRY_RUN !== "false" });
     }
     if (request.method === "POST" && url.pathname === "/run") {
-      const result = await runKeeperCycle(env);
+      // Anyone can call this route, so it only ever plans. Live runs come from the schedule.
+      const result = await runKeeperCycle({ ...env, DRY_RUN: "true" });
       return Response.json(result, {
         headers: { "Content-Type": "application/json" },
       });

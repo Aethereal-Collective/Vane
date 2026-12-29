@@ -1,4 +1,4 @@
-import { fetchLiveOnChainExposure } from "../../../src/lib/apiHandlers.js";
+import { fetchLiveOnChainExposure, unknownVaultResponse } from "../../../src/lib/apiHandlers.js";
 
 export async function GET(req?: Request): Promise<Response> {
   let vault: string | undefined;
@@ -9,6 +9,8 @@ export async function GET(req?: Request): Promise<Response> {
   } catch {
     vault = undefined;
   }
+  const badVault = unknownVaultResponse(vault);
+  if (badVault) return badVault;
   const out = await fetchLiveOnChainExposure(
     typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {},
     vault

@@ -10,6 +10,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { getCache } from "@vercel/functions";
+import { computeVaultNetApyBps } from "./risk.js";
 import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID =
@@ -42,18 +43,45 @@ const VAULT_ROUTERS: Record<
   },
 };
 
+/** Undefined when no vault is named. An unknown name is an error, never a different vault. */
+export function parseVaultKey(raw?: string | null): "usdc" | "xlm" | "eur" | undefined {
+  const key = (raw ?? "").trim().toLowerCase();
+  if (!key) return undefined;
+  if (key === "usdc" || key === "vusdc") return "usdc";
+  if (key === "xlm" || key === "vxlm") return "xlm";
+  if (key === "eur" || key === "veur" || key === "eurc") return "eur";
+  throw new Error(`Unknown vault "${key.slice(0, 40)}". Use usdc, xlm or eur.`);
+}
+
+/** The 400 answer for a request that names a vault Vane does not have, or null when the name is fine. */
+export function unknownVaultResponse(raw?: string): Response | null {
+  try {
+    parseVaultKey(raw);
+    return null;
+  } catch (err) {
+    return new Response(JSON.stringify({ error: (err as Error).message }), {
+      status: 400,
+      headers: {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+}
+
 export function resolveVaultParam(
   vaultParam?: string,
   env: Record<string, string | undefined> = {}
 ) {
-  const key = (vaultParam || "").toLowerCase();
+  const key = parseVaultKey(vaultParam);
   if (key === "usdc") {
     return {
       ...VAULT_ROUTERS.usdc,
       routerId: env.VITE_VANE_USDC_ROUTER_ID || VAULT_ROUTERS.usdc.routerId,
     };
   }
-  if (key === "eur" || key === "eurc") {
+  if (key === "eur") {
     return {
       ...VAULT_ROUTERS.eur,
       routerId: env.VITE_VANE_EUR_ROUTER_ID || VAULT_ROUTERS.eur.routerId,
@@ -230,57 +258,6 @@ async function fetchLiveDefiLlamaTvls(): Promise<Record<string, number>> {
   return out;
 }
 
-const DEFILLAMA_YIELD_PROJECT_MAP: Record<string, string[]> = {
-  blend: ["blend-pools-v2.1", "blend-pools-v2", "blend-pools"],
-  defindex: ["defindex"],
-  aquarius: ["aquarius-stellar", "aquarius"],
-  soroswap: ["soroswap-amm", "soroswap"],
-  soroswap_b: ["soroswap-amm", "soroswap"],
-};
-
-async function fetchLiveDefiLlamaYieldSplits(): Promise<
-  Record<string, { baseRatio: number; rewardRatio: number }>
-> {
-  const out: Record<string, { baseRatio: number; rewardRatio: number }> = {};
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const res = await fetch("https://yields.llama.fi/pools", {
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return out;
-    const json = (await res.json()) as {
-      data?: Array<{
-        chain?: string;
-        project?: string;
-        symbol?: string;
-        tvlUsd?: number;
-        apyBase?: number | null;
-        apyReward?: number | null;
-      }>;
-    };
-    const stellarPools = (json.data ?? []).filter(
-      (p) => String(p.chain ?? "").toLowerCase() === "stellar"
-    );
-    for (const [tag, projects] of Object.entries(DEFILLAMA_YIELD_PROJECT_MAP)) {
-      const candidates = stellarPools
-        .filter((p) => projects.includes(String(p.project ?? "").toLowerCase()))
-        .sort((a, b) => Number(b.tvlUsd ?? 0) - Number(a.tvlUsd ?? 0));
-      const best = candidates[0];
-      if (!best) continue;
-      const base = Math.max(0, Number(best.apyBase ?? 0));
-      const reward = Math.max(0, Number(best.apyReward ?? 0));
-      if (base + reward > 0) {
-        out[tag] = { baseRatio: base, rewardRatio: reward };
-      }
-    }
-  } catch {
-    // DeFiLlama yields unreachable; leave split empty.
-  }
-  return out;
-}
-
 export interface LiveExposurePayload {
   vaultId?: "usdc" | "xlm" | "eur";
   vault: string;
@@ -293,9 +270,9 @@ export interface LiveExposurePayload {
   paused: boolean;
   totalAssets?: number;
   idleAssets?: number;
-  totalAssetsUsd: number;
-  idleAssetsUsd: number;
-  usdPerUnit?: number;
+  totalAssetsUsd: number | null;
+  idleAssetsUsd: number | null;
+  usdPerUnit?: number | null;
   idleBufferPct: number;
   sharePrice: number;
   highWaterMark: number;
@@ -317,7 +294,7 @@ export interface LiveExposurePayload {
     realAssets?: number;
     principal?: number;
     apySource?: "live-reserve" | "curator-estimate";
-    realAssetsUsd: number;
+    realAssetsUsd: number | null;
     poolTvlUsd: number | null;
     mainnetReferenceTvlUsd?: number | null;
     adapterId: string;
@@ -337,12 +314,11 @@ export async function fetchLiveOnChainExposure(
 
   try {
     const server = new SorobanRpc.Server(rpcUrl);
-    const [latest, rawState, rawAdapters, tvlMap, yieldSplitMap] = await Promise.all([
+    const [latest, rawState, rawAdapters, tvlMap] = await Promise.all([
       server.getLatestLedger(),
       simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
       simulateSorobanRead<Array<Record<string, unknown>>>(rpcUrl, routerId, "get_adapters"),
       fetchLiveDefiLlamaTvls(),
-      fetchLiveDefiLlamaYieldSplits(),
     ]);
 
     const totalAssetsRaw = Number(rawState.total_assets || 0);
@@ -350,26 +326,27 @@ export async function fetchLiveOnChainExposure(
     const totalAssets = Number((totalAssetsRaw / STROOPS).toFixed(4));
     const idleAssets = Number((idleAssetsRaw / STROOPS).toFixed(4));
 
-    let usdPerUnit = 1;
-    if (resolvedVault.id === "xlm" || resolvedVault.id === "eur") {
+    // USDC is counted at one dollar. Other assets need a live price; without one the dollar fields are null.
+    let usdPerUnit: number | null = resolvedVault.id === "usdc" ? 1 : null;
+    if (usdPerUnit === null) {
       try {
         const sym = resolvedVault.id === "xlm" ? "XLM" : "EURC";
         const assetVal = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Other"), xdr.ScVal.scvSymbol(sym)]);
         const [dec, spot] = await Promise.all([
-          simulateSorobanRead<number>(rpcUrl, REFLECTOR_ORACLE_ID, "decimals").catch(() => 14),
-          simulateSorobanRead<{ price?: bigint | number } | null>(rpcUrl, REFLECTOR_ORACLE_ID, "lastprice", [assetVal]).catch(() => null),
+          simulateSorobanRead<number>(rpcUrl, REFLECTOR_ORACLE_ID, "decimals"),
+          simulateSorobanRead<{ price?: bigint | number } | null>(rpcUrl, REFLECTOR_ORACLE_ID, "lastprice", [assetVal]),
         ]);
-        if (spot?.price != null) {
-          const p = Number(spot.price) / Math.pow(10, Number(dec || 14));
-          if (Number.isFinite(p) && p > 0) usdPerUnit = p;
-        }
+        const p = Number(spot?.price ?? 0) / Math.pow(10, Number(dec));
+        if (Number.isFinite(p) && p > 0) usdPerUnit = p;
       } catch {
-        usdPerUnit = resolvedVault.id === "eur" ? 1.08 : 0.11;
+        usdPerUnit = null;
       }
     }
+    const toUsd = (units: number) =>
+      usdPerUnit === null ? null : Number((units * usdPerUnit).toFixed(2));
 
-    const totalAssetsUsd = Number((totalAssets * usdPerUnit).toFixed(2));
-    const idleAssetsUsd = Number((idleAssets * usdPerUnit).toFixed(2));
+    const totalAssetsUsd = toUsd(totalAssets);
+    const idleAssetsUsd = toUsd(idleAssets);
     const sharePrice = Number(rawState.share_price || STROOPS) / STROOPS;
     const highWaterMark = Number(rawState.high_water_mark || STROOPS) / STROOPS;
 
@@ -384,7 +361,7 @@ export async function fetchLiveOnChainExposure(
         const tag = String(m.protocol_tag || "stellar").toLowerCase();
         const realAssetsRaw = Number(m.real_assets || 0);
         const realAssets = Number((realAssetsRaw / STROOPS).toFixed(4));
-        const realAssetsUsd = Number((realAssets * usdPerUnit).toFixed(2));
+        const realAssetsUsd = toUsd(realAssets);
         const allocationPct =
           totalAssetsRaw > 0
             ? Number(((realAssetsRaw / totalAssetsRaw) * 100).toFixed(2))
@@ -394,7 +371,8 @@ export async function fetchLiveOnChainExposure(
         const backstopBps = Number(m.backstop_bps || 0);
         const status = parseStatus(cfg.status);
         const mainnetReferenceTvlUsd = tvlMap[tag] ?? null;
-        const poolTvlUsd = tag === "soroswap" ? null : mainnetReferenceTvlUsd;
+        // The venues here are testnet pools; the only TVL index covers mainnet, so it is reported apart.
+        const poolTvlUsd = null;
         const liveProfile = buildLiveRiskProfile({
           protocolTag: tag,
           name: String(m.name || adapterId.slice(0, 10)),
@@ -407,13 +385,6 @@ export async function fetchLiveOnChainExposure(
         });
 
         const apyBps = Number(m.apy_bps || 0);
-        const split = yieldSplitMap[tag];
-        const baseApyBps =
-          split && split.baseRatio + split.rewardRatio > 0
-            ? Math.round((apyBps * split.baseRatio) / (split.baseRatio + split.rewardRatio))
-            : apyBps;
-        const rewardApyBps = Math.max(0, apyBps - baseApyBps);
-
         return {
           protocol: liveProfile.name,
           tag,
@@ -422,8 +393,8 @@ export async function fetchLiveOnChainExposure(
           grade: liveProfile.grade,
           status,
           apyBps,
-          baseApyBps,
-          rewardApyBps,
+          baseApyBps: apyBps,
+          rewardApyBps: 0,
           utilizationBps,
           backstopBps,
           allocationPct,
@@ -439,13 +410,16 @@ export async function fetchLiveOnChainExposure(
       })
     );
 
-    const activeDeployed = exposures.reduce((s, e) => s + e.realAssetsUsd, 0);
-    const weightedApy = exposures.reduce(
-      (s, e) => s + e.realAssetsUsd * e.apyBps,
-      0
+    const blendedApyBps = computeVaultNetApyBps(
+      exposures.map((e) => ({
+        status: e.status,
+        apyBps: e.apyBps,
+        realAssets: e.realAssets,
+        maxAllocationBps: Math.round(e.capPct * 100),
+      })),
+      totalAssets,
+      Number(rawState.idle_buffer_bps ?? 1000)
     );
-    const blendedApyBps =
-      activeDeployed > 0 ? Math.round(weightedApy / activeDeployed) : 0;
 
     return {
       status: 200,
@@ -548,12 +522,42 @@ interface HorizonOp {
   asset_issuer?: string;
 }
 
+const REDEEMING = new Set<string>();
+
+/**
+ * One proof buys one answer. Parallel requests inside one server instance are refused here.
+ * ponytail: the shared cache has no set-if-absent, so two instances hit in the same second can both answer.
+ * A durable store with an atomic insert closes that.
+ */
 export async function handleRiskGraphRequest(
   paymentHeader: string | null | undefined,
   env: Record<string, string | undefined> = {},
   deps: RiskGraphDeps = {},
   vaultParam?: string
-) {
+): ReturnType<typeof redeemRiskGraph> {
+  const txHash = (paymentHeader?.trim() || "").toLowerCase();
+  if (!txHash) return redeemRiskGraph(paymentHeader, env, deps, vaultParam);
+  if (REDEEMING.has(txHash)) {
+    return {
+      status: 409,
+      headers: {},
+      body: { error: "This payment proof is already being redeemed by another request." },
+    };
+  }
+  REDEEMING.add(txHash);
+  try {
+    return await redeemRiskGraph(paymentHeader, env, deps, vaultParam);
+  } finally {
+    REDEEMING.delete(txHash);
+  }
+}
+
+async function redeemRiskGraph(
+  paymentHeader: string | null | undefined,
+  env: Record<string, string | undefined> = {},
+  deps: RiskGraphDeps = {},
+  vaultParam?: string
+): Promise<{ status: number; headers: Record<string, string>; body: Record<string, unknown> }> {
   const routerId = vaultParam ? resolveVaultParam(vaultParam, env).routerId : (env.VITE_VANE_ROUTER_ID || DEFAULT_ROUTER_ID);
   const payTo = env.X402_PAY_TO || DEFAULT_X402_PAY_TO;
   const usdcIssuer = env.X402_USDC_ISSUER || DEFAULT_TESTNET_USDC_ISSUER;
@@ -699,23 +703,31 @@ export async function handleRiskGraphRequest(
       };
     }
 
-    await replayStore.add(txHash);
     const exposureRes = await loadExposureFn(env, vaultParam);
-    const profiles: Record<string, ProtocolRiskProfile> = {};
-    if (exposureRes.status === 200) {
-      for (const exp of exposureRes.body.exposures) {
-        profiles[exp.tag] = buildLiveRiskProfile({
-          protocolTag: exp.tag,
-          name: exp.protocol,
-          riskTier: exp.tier === "TIER A" ? 1 : exp.tier === "TIER B" ? 2 : 3,
-          utilizationBps: exp.utilizationBps,
-          backstopBps: exp.backstopBps,
-          maxAllocationBps: Math.round(exp.capPct * 100),
-          status: exp.status,
-          poolTvlUsd: exp.poolTvlUsd,
-        });
-      }
+    if (exposureRes.status !== 200) {
+      return {
+        status: 503,
+        headers: {},
+        body: {
+          error: "Live vault data is unavailable. Your payment proof was not used, so send it again shortly.",
+          txHash,
+        },
+      };
     }
+    const profiles: Record<string, ProtocolRiskProfile> = {};
+    for (const exp of exposureRes.body.exposures) {
+      profiles[exp.tag] = buildLiveRiskProfile({
+        protocolTag: exp.tag,
+        name: exp.protocol,
+        riskTier: exp.tier === "TIER A" ? 1 : exp.tier === "TIER B" ? 2 : 3,
+        utilizationBps: exp.utilizationBps,
+        backstopBps: exp.backstopBps,
+        maxAllocationBps: Math.round(exp.capPct * 100),
+        status: exp.status,
+        poolTvlUsd: exp.poolTvlUsd,
+      });
+    }
+    await replayStore.add(txHash);
 
     return {
       status: 200,
@@ -731,7 +743,7 @@ export async function handleRiskGraphRequest(
         sourceAccount: txData.source_account ?? null,
         explorerUrl: `https://stellar.expert/explorer/testnet/tx/${txHash}`,
         routerId,
-        liveVault: exposureRes.status === 200 ? exposureRes.body : null,
+        liveVault: exposureRes.body,
         profiles,
       },
     };
@@ -887,52 +899,23 @@ export async function fetchLiveVaultHistory(
       return { price: null, label: "Event" };
     };
 
-    if (orderedEvents.length > 0) {
-      const first = orderedEvents[0];
-      const firstLedger = Number(first.ledger ?? Math.max(1, latest.sequence - 100));
-      const firstTs = first.ledgerClosedAt
-        ? Math.floor(new Date(first.ledgerClosedAt).getTime() / 1000)
-        : nowSec - 3600;
-      seenLedgers.add(firstLedger);
+    // Only prices the chain reported. The RPC keeps about a week of events, so older ones are absent.
+    let runningHwm = 1; // The contract never starts it lower.
+    for (const ev of orderedEvents) {
+      const { price, label } = decodeEventPrice(ev);
+      if (price === null) continue;
+      runningHwm = Math.max(runningHwm, price);
+      const ledger = Number(ev.ledger ?? 0);
+      if (!ledger || !ev.ledgerClosedAt || seenLedgers.has(ledger)) continue;
+      seenLedgers.add(ledger);
+      const iso = new Date(ev.ledgerClosedAt).toISOString();
       points.push({
-        ts: firstTs,
-        ledger: firstLedger,
-        day: new Date(firstTs * 1000).toISOString().slice(5, 10),
-        sharePrice: 1,
-        highWaterMark: 1,
-        label: "Genesis Par",
-      });
-
-      let runningHwm = 1;
-      for (const ev of orderedEvents) {
-        const { price, label } = decodeEventPrice(ev);
-        if (price === null) continue;
-        runningHwm = Math.max(runningHwm, price);
-        const l = Number(ev.ledger ?? 0);
-        const ts = ev.ledgerClosedAt
-          ? Math.floor(new Date(ev.ledgerClosedAt).getTime() / 1000)
-          : firstTs;
-        const keyLedger = l || firstLedger;
-        if (seenLedgers.has(keyLedger)) continue;
-        seenLedgers.add(keyLedger);
-        points.push({
-          ts,
-          ledger: keyLedger,
-          day: `${new Date(ts * 1000).toISOString().slice(5, 10)} ${new Date(ts * 1000).toISOString().slice(11, 16)}`,
-          sharePrice: price,
-          highWaterMark: runningHwm,
-          label: `On-Chain ${label}`,
-        });
-      }
-    } else {
-      const genesisTs = nowSec - 3600;
-      points.push({
-        ts: genesisTs,
-        ledger: Math.max(1, latest.sequence - 720),
-        day: new Date(genesisTs * 1000).toISOString().slice(5, 10),
-        sharePrice: 1,
-        highWaterMark: 1,
-        label: "Genesis Par",
+        ts: Math.floor(Date.parse(iso) / 1000),
+        ledger,
+        day: `${iso.slice(5, 10)} ${iso.slice(11, 16)}`,
+        sharePrice: price,
+        highWaterMark: runningHwm,
+        label: `On-Chain ${label}`,
       });
     }
 

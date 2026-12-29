@@ -96,11 +96,12 @@ export class D1SnapshotStore implements SnapshotStore {
     const res = await this.db
       .prepare(
         `SELECT ts, ledger, total_assets_usd, idle_assets_usd, share_price, high_water_mark, blended_apy_bps, paused
-         FROM vault_snapshots WHERE ts >= ?1 ORDER BY ts ASC LIMIT ?2`
+         FROM vault_snapshots WHERE ts >= ?1 ORDER BY ts DESC LIMIT ?2`
       )
       .bind(sinceTs, limit)
       .all<Record<string, unknown>>();
-    return (res.results ?? []).map((r) => ({
+    // Newest rows win the limit; callers get them oldest first.
+    return (res.results ?? []).reverse().map((r) => ({
       ts: Number(r.ts),
       ledger: Number(r.ledger),
       totalAssetsUsd: Number(r.total_assets_usd),

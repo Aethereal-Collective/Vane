@@ -1,6 +1,7 @@
 import {
   dispatchSafetyWebhookAlerts,
   fetchLiveSafetyAlerts,
+  unknownVaultResponse,
 } from "../../../src/lib/apiHandlers.js";
 
 export async function GET(req?: Request): Promise<Response> {
@@ -14,6 +15,8 @@ export async function GET(req?: Request): Promise<Response> {
   } catch {
     vault = undefined;
   }
+  const badVault = unknownVaultResponse(vault);
+  if (badVault) return badVault;
   const out = await fetchLiveSafetyAlerts(env, vault);
   return new Response(JSON.stringify(out.body, null, 2), {
     status: out.status,

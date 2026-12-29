@@ -37,11 +37,11 @@ function createMockMcp(): McpTransport {
           priceImpactPct: 0.42,
         };
       case "preview_deposit":
-        return { estimatedShares: 44.8123, sharePrice: 1.1157 };
+        return { sharesOut: 44.8123, exchangeRate: 1.1157 };
       case "preview_withdraw":
-        return { estimatedAssetsOut: 11.1573 };
+        return { assetsOut: 11.1573 };
       case "get_user_position":
-        return { shares: 10.5, assetsValue: 11.7149 };
+        return { shares: 10.5, currentValueAssets: 11.7149 };
       default:
         return {};
     }
@@ -299,7 +299,7 @@ describe("Vane Agent MCP Assistant (agentAssist.ts)", () => {
   it("supports full Another-UI actions: personal P&L, FX currency, transfer, harvest, faucet, theme, and tabs", async () => {
     const mcp = vi.fn(async (toolName: string, args: Record<string, unknown>) => {
       if (toolName === "get_user_position") {
-        return { shares: args.vault === "xlm" ? 100 : 0, assetsValue: args.vault === "xlm" ? 114.5 : 0 };
+        return { shares: args.vault === "xlm" ? 100 : 0, currentValueAssets: args.vault === "xlm" ? 114.5 : 0 };
       }
       if (toolName === "get_fx_rates") {
         return { base: "USD", toCurrency: "IDR", rate: 16250, convertedAmount: 16250 };

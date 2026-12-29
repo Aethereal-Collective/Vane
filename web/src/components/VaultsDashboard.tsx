@@ -566,7 +566,7 @@ export function VaultsDashboard({
                             className="h-7 w-7 justify-center rounded-md border-transparent"
                           />
                           <a
-                            href={`${explorerContractBase}${routerId}`}
+                            aria-label="View router contract on Stellar Expert" href={`${explorerContractBase}${routerId}`}
                             target="_blank"
                             rel="noreferrer"
                             className="text-[var(--accent)] hover:underline"

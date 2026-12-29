@@ -521,7 +521,7 @@ export function RiskGraphPanel({
 
             <Skeleton loading={apiLoading && !apiBody}>
               <AnimatePresence mode="wait" initial={false}>
-                <motion.pre
+                <motion.pre tabIndex={0}
                   key={`${activeEndpoint}-${apiStatus}-${apiBody.length}`}
                   initial={{ opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -581,7 +581,7 @@ export function RiskGraphPanel({
               href="https://stellar.expert/explorer/testnet/tx/2a729c1e113ab3808442479d23b953cc117b0a635a0bd42b85b689d4c5a05aae"
               target="_blank"
               rel="noreferrer"
-              className="text-[var(--accent)] hover:underline"
+              className="text-[var(--accent)] underline"
             >
               PQ Pause TX
             </a>
@@ -589,7 +589,7 @@ export function RiskGraphPanel({
               href="https://stellar.expert/explorer/testnet/tx/dbe881d906be397beba2bf36ded03595a467a5b12dbf9cb2164b903516cc06b7"
               target="_blank"
               rel="noreferrer"
-              className="text-[var(--accent)] hover:underline"
+              className="text-[var(--accent)] underline"
             >
               PQ Unpause TX
             </a>
@@ -597,7 +597,7 @@ export function RiskGraphPanel({
               href="https://stellar.expert/explorer/testnet/tx/7e86aacf5a676b9b9e3dd2c8c37c93f70b95474f3a44e38c324076447cfa8f27"
               target="_blank"
               rel="noreferrer"
-              className="text-[var(--accent)] hover:underline"
+              className="text-[var(--accent)] underline"
             >
               Timelocked Upgrade TX
             </a>
@@ -622,7 +622,7 @@ export function RiskGraphPanel({
               href="https://discord.gg/aethereal"
               target="_blank"
               rel="noreferrer"
-              className="text-[var(--accent)] hover:underline"
+              className="text-[var(--accent)] underline"
             >
               Join Discord for live alerts
             </a>

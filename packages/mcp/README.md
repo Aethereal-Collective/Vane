@@ -4,7 +4,9 @@ Connect any AI agent or MCP client (Claude Desktop, Cursor, Antigravity, Windsur
 
 ## Endpoints
 - **Streamable HTTP:** `https://vane.aethereal.top/api/mcp`
-- **Stdio Bridge CLI:** `npx -y @vane/mcp` (or `vane-mcp`)
+- **Stdio Bridge CLI:** `node packages/mcp/dist/index.js`
+
+The bridge is not on npm. Build it from this repository first: `cd packages/mcp && npm install && npm run build`.
 
 ## Quick Setup
 
@@ -24,8 +26,8 @@ Connect any AI agent or MCP client (Claude Desktop, Cursor, Antigravity, Windsur
 {
   "mcpServers": {
     "vane-protocol": {
-      "command": "npx",
-      "args": ["-y", "@vane/mcp"],
+      "command": "node",
+      "args": ["/path/to/Vane/packages/mcp/dist/index.js"],
       "env": {
         "VANE_MCP_URL": "https://vane.aethereal.top/api/mcp"
       }

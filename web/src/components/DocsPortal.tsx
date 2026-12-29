@@ -253,8 +253,8 @@ const vane = new VaneClient({
 //    Tools: list_vaults, get_vault_exposure, get_user_position, get_safety_alerts, get_risk_graph,
 //           get_vault_history, preview_deposit, preview_withdraw, quote_smart_route, get_fx_rates,
 //           get_protocol30_status, build_deposit_xdr, build_withdraw_xdr, build_zap_deposit_xdr
-// 2. Stdio MCP Connector (Claude Desktop / Cursor / Antigravity):
-//    { "mcpServers": { "vane-protocol": { "command": "npx", "args": ["-y", "@vane/mcp"] } } }`;
+// 2. Stdio MCP Connector, built from packages/mcp in the Vane repository:
+//    { "mcpServers": { "vane-protocol": { "command": "node", "args": ["/path/to/Vane/packages/mcp/dist/index.js"] } } }`;
 
   const muxedSnippet = `// Send XLM/USDC directly to this deterministic CAP-84 W... address from any Stellar wallet:
 // ${muxedPartnerAddress}
@@ -362,8 +362,8 @@ const vane = new VaneClient({
     claude: `{
   "mcpServers": {
     "vane-protocol": {
-      "command": "npx",
-      "args": ["-y", "@vane/mcp"],
+      "command": "node",
+      "args": ["/path/to/Vane/packages/mcp/dist/index.js"],
       "env": {
         "VANE_MCP_URL": "https://vane.aethereal.top/api/mcp"
       }
@@ -1013,7 +1013,7 @@ const riskGraph = await paid.json();`;
                   </Button>
                 </CardHeader>
                 <CardContent className="p-4">
-                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
+                  <pre tabIndex={0} className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
                     {cliCommand}
                   </pre>
 
@@ -1103,7 +1103,7 @@ const riskGraph = await paid.json();`;
                         {copiedId === curlExposure ? "Copied" : "Copy"}
                       </button>
                     </div>
-                    <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
+                    <pre tabIndex={0} className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
                       {curlExposure}
                     </pre>
                   </div>
@@ -1119,7 +1119,7 @@ const riskGraph = await paid.json();`;
                         {copiedId === tsX402Example ? "Copied" : "Copy"}
                       </button>
                     </div>
-                    <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
+                    <pre tabIndex={0} className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
                       {tsX402Example}
                     </pre>
                   </div>
@@ -1197,7 +1197,7 @@ const riskGraph = await paid.json();`;
                   </div>
 
                   <Skeleton loading={apiLoading}>
-                    <pre className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
+                    <pre tabIndex={0} className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
                       {apiBody || '{\n  "vault": "Vane USDC Vault",\n  "blendedApyBps": 581,\n  "totalAssets": 25747100000\n}'}
                     </pre>
                   </Skeleton>
@@ -1270,7 +1270,7 @@ const riskGraph = await paid.json();`;
                   </div>
 
                   <Skeleton loading={mcpLoading}>
-                    <pre className="max-h-72 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
+                    <pre tabIndex={0} className="max-h-72 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
                       {mcpBody || "Click any MCP tool above to send a live JSON-RPC 2.0 request to /api/mcp."}
                     </pre>
                   </Skeleton>
@@ -1279,7 +1279,7 @@ const riskGraph = await paid.json();`;
 
               <Card>
                 <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-                  <CardTitle className="text-sm">MCP Client Connector (@vane/mcp)</CardTitle>
+                  <CardTitle className="text-sm">MCP Client Connector</CardTitle>
                   <button
                     type="button"
                     onClick={() => onCopy(mcpConnectorConfigs[mcpClientTab])}
@@ -1311,7 +1311,7 @@ const riskGraph = await paid.json();`;
                       </button>
                     ))}
                   </div>
-                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
+                  <pre tabIndex={0} className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-xs text-[#E5E2DC]">
                     {mcpConnectorConfigs[mcpClientTab]}
                   </pre>
                 </CardContent>
@@ -1847,7 +1847,7 @@ const riskGraph = await paid.json();`;
                     </button>
                   </div>
 
-                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3.5 font-mono text-xs text-[#E5E2DC]">
+                  <pre tabIndex={0} className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3.5 font-mono text-xs text-[#E5E2DC]">
                     {integrationTab === "iframe"
                       ? iframeSnippet
                       : integrationTab === "sdk"

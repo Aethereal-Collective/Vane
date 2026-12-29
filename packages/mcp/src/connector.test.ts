@@ -23,7 +23,7 @@ describe("@vane/mcp connector", () => {
     const outputs: string[] = [];
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const req = JSON.parse(String(init?.body || "{}"));
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { ok: true } }), {
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { ok: true } }, null, 2), {
         status: 200,
       });
     }) as unknown as typeof fetch;

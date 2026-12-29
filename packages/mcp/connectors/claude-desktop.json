@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "vane-protocol": {
-      "command": "npx",
-      "args": ["-y", "@vane/mcp"],
+      "command": "node",
+      "args": ["/path/to/Vane/packages/mcp/dist/index.js"],
       "env": {
         "VANE_MCP_URL": "https://vane.aethereal.top/api/mcp"
       }

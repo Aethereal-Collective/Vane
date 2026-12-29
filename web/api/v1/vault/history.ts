@@ -1,4 +1,4 @@
-import { fetchLiveVaultHistory } from "../../../src/lib/apiHandlers.js";
+import { fetchLiveVaultHistory, unknownVaultResponse } from "../../../src/lib/apiHandlers.js";
 
 export async function GET(req?: Request): Promise<Response> {
   let days = 30;
@@ -21,6 +21,8 @@ export async function GET(req?: Request): Promise<Response> {
     days = 30;
   }
 
+  const badVault = unknownVaultResponse(vault);
+  if (badVault) return badVault;
   const out = await fetchLiveVaultHistory(
     typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {},
     days,

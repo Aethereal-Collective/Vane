@@ -953,10 +953,10 @@ export async function runVaneAgentTurn(
       traces,
       "preview_withdraw",
       { vault: targetVault, shares: Number(amountStr) },
-      (d) => `${Number(d.estimatedAssetsOut || 0).toFixed(4)} ${assetLabel(targetVault)}`,
+      (d) => `${Number(d.assetsOut || 0).toFixed(4)} ${assetLabel(targetVault)}`,
       onToolEvent
     );
-    const outAmt = wd ? Number(wd.estimatedAssetsOut || 0).toFixed(4) : amountStr;
+    const outAmt = wd ? Number(wd.assetsOut || 0).toFixed(4) : amountStr;
     return {
       text: isId
         ? `Withdraw ${pct === 100 ? "semua" : amountStr} ${vaultLabel(targetVault)} mengembalikan estimasi ${outAmt} ${assetLabel(targetVault)} dengan 0% exit fee.`
@@ -995,11 +995,11 @@ export async function runVaneAgentTurn(
       traces,
       "preview_deposit",
       { vault: targetVault, amountUsdc: Number(amountStr) },
-      (d) => `${Number(d.estimatedShares || 0).toFixed(4)} ${vaultLabel(targetVault)}`,
+      (d) => `${Number(d.sharesOut || 0).toFixed(4)} ${vaultLabel(targetVault)}`,
       onToolEvent
     );
-    const estShares = dep ? Number(dep.estimatedShares || 0).toFixed(4) : amountStr;
-    const price = dep ? Number(dep.sharePrice || 1).toFixed(4) : "1.0000";
+    const estShares = dep ? Number(dep.sharesOut || 0).toFixed(4) : amountStr;
+    const price = dep ? Number(dep.exchangeRate || 1).toFixed(4) : "1.0000";
     return {
       text: isId
         ? `Deposit ${pct ? `${pct}%` : amountStr} ${assetLabel(targetVault)} ke ${vaultLabel(targetVault)} menghasilkan estimasi ${estShares} ${vaultLabel(targetVault)} pada share price ${price} ${assetLabel(targetVault)} (0% fee).`
@@ -1053,7 +1053,7 @@ export async function runVaneAgentTurn(
       const p = positions[i];
       const snap = context.clientSnapshot?.vaults?.[v];
       const sh = p ? Number(p.shares || 0) : (snap?.shares ?? 0) / 10_000_000;
-      const val = p ? Number(p.assetsValue || 0) : (snap?.currentValue ?? 0);
+      const val = p ? Number(p.currentValueAssets || 0) : (snap?.currentValue ?? 0);
       const cost = snap?.costBasis ?? null;
       const profit =
         snap?.netProfit !== undefined && snap?.netProfit !== null

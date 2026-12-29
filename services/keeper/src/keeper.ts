@@ -10,7 +10,7 @@ import {
   xdr,
   rpc as SorobanRpc,
 } from "@stellar/stellar-sdk";
-import { dispatchAlert, type AlertConfig } from "./alerts";
+import { dispatchAlert, type AlertConfig, type AlertPayload } from "./alerts";
 import {
   planWaterFillRebalances,
   riskAdjustedScore,
@@ -49,6 +49,7 @@ export interface KeeperCycleResult {
   rebalanceTxs: string[];
   plannedMoves: RebalanceMove[];
   alertsSent: number;
+  errors: string[];
 }
 
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -121,13 +122,18 @@ async function submitSignedCall(
   if (sent.status === "ERROR") {
     throw new Error(`Transaction rejected: ${JSON.stringify(sent.errorResult)}`);
   }
-  for (let i = 0; i < 20; i++) {
+  if (sent.status === "TRY_AGAIN_LATER") {
+    throw new Error(`The network is busy and did not take ${method}.`);
+  }
+  // The transaction is valid for 60 seconds, so by the end of this loop it has landed or expired.
+  for (let i = 0; i < 50; i++) {
     await new Promise((r) => setTimeout(r, 1500));
-    const st = await server.getTransaction(sent.hash);
+    const st = await server.getTransaction(sent.hash).catch(() => null);
+    if (!st) continue;
     if (st.status === "SUCCESS") return sent.hash;
     if (st.status === "FAILED") throw new Error(`Transaction failed: ${sent.hash}`);
   }
-  return sent.hash;
+  throw new Error(`No result for ${method}: ${sent.hash}`);
 }
 
 function parseStatus(raw: unknown): VenueSnapshot["status"] {
@@ -138,13 +144,11 @@ function parseStatus(raw: unknown): VenueSnapshot["status"] {
   return "Active";
 }
 
-export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
-  const dryRun = env.DRY_RUN !== "false";
-  const server = new SorobanRpc.Server(env.STELLAR_RPC_URL);
-  const passphrase = env.STELLAR_NETWORK_PASSPHRASE;
-  const routerId = env.VANE_ROUTER_ID;
-
-  let alertsSent = 0;
+async function readSnapshot(
+  server: SorobanRpc.Server,
+  passphrase: string,
+  routerId: string
+): Promise<{ vault: VaultStateSnapshot; venues: VenueSnapshot[] }> {
   const rawState = await simulateRead<Record<string, unknown>>(
     server,
     passphrase,
@@ -159,104 +163,6 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     highWaterMark: BigInt(String(rawState.high_water_mark ?? 10_000_000)),
     idleBufferBps: Number(rawState.idle_buffer_bps ?? 1000),
   };
-
-  if (vault.paused) {
-    await dispatchAlert(
-      {
-        severity: "CRITICAL",
-        title: "Vault is PAUSED",
-        details: `Router ${routerId} is currently paused. Guardian action required.`,
-      },
-      env
-    );
-    alertsSent++;
-  }
-
-  const anchorHealthy = await simulateRead<boolean>(
-    server,
-    passphrase,
-    routerId,
-    "check_price_anchor"
-  );
-  if (!anchorHealthy) {
-    await dispatchAlert(
-      {
-        severity: "CRITICAL",
-        title: "Price Anchor Deviation Detected",
-        details: `check_price_anchor() returned false on ${routerId}.`,
-      },
-      env
-    );
-    alertsSent++;
-  }
-
-  const oracleId = env.REFLECTOR_ORACLE_ID || DEFAULT_REFLECTOR_ORACLE_ID;
-  let pegHealthy = true;
-  try {
-    const usdcAsset = xdr.ScVal.scvVec([
-      xdr.ScVal.scvSymbol("Other"),
-      xdr.ScVal.scvSymbol("USDC"),
-    ]);
-    const [dec, spot] = await Promise.all([
-      simulateRead<number>(server, passphrase, oracleId, "decimals"),
-      simulateRead<{ price: bigint | number; timestamp: bigint | number } | null>(
-        server,
-        passphrase,
-        oracleId,
-        "lastprice",
-        [usdcAsset]
-      ),
-    ]);
-    if (spot && spot.price != null) {
-      const priceUsd = Number(spot.price) / 10 ** Number(dec || 14);
-      const ageSecs = Math.max(0, Math.floor(Date.now() / 1000) - Number(spot.timestamp || 0));
-      if (!isReflectorUsdcHealthy(priceUsd, ageSecs)) {
-        pegHealthy = false;
-        await dispatchAlert(
-          {
-            severity: "CRITICAL",
-            title: "USDC Peg Guard Triggered",
-            details: `Reflector USDC=$${priceUsd.toFixed(4)} (age ${ageSecs}s). Rebalance halted.`,
-          },
-          env
-        );
-        alertsSent++;
-      }
-    }
-  } catch {
-    // Non-fatal if oracle RPC temporarily unreachable
-  }
-
-  try {
-    const latestInfo = await server.getLatestLedger();
-    const instanceKey = xdr.LedgerKey.contractData(
-      new xdr.LedgerKeyContractData({
-        contract: xdr.ScAddress.scAddressTypeContract(
-          StrKey.decodeContract(routerId) as unknown as xdr.ContractId
-        ),
-        key: xdr.ScVal.scvLedgerKeyContractInstance(),
-        durability: xdr.ContractDataDurability.persistent,
-      })
-    );
-    const entriesRes = await server.getLedgerEntries(instanceKey);
-    const entry = entriesRes.entries?.[0];
-    if (entry?.liveUntilLedgerSeq != null) {
-      const rem = Number(entry.liveUntilLedgerSeq) - latestInfo.sequence;
-      if (!isTtlHealthy(rem)) {
-        await dispatchAlert(
-          {
-            severity: rem < 34_560 ? "CRITICAL" : "WARN",
-            title: "Router Contract Storage TTL Low",
-            details: `Remaining TTL is ${rem} ledgers (~${(rem / 17_280).toFixed(1)} days). Extend instance TTL.`,
-          },
-          env
-        );
-        alertsSent++;
-      }
-    }
-  } catch {
-    // Non-fatal if TTL check skipped
-  }
 
   const rawAdapters = await simulateRead<Array<Record<string, unknown>>>(
     server,
@@ -284,6 +190,104 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     })
   );
 
+  return { vault, venues };
+}
+
+export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
+  const dryRun = env.DRY_RUN !== "false";
+  const server = new SorobanRpc.Server(env.STELLAR_RPC_URL);
+  const passphrase = env.STELLAR_NETWORK_PASSPHRASE;
+  const routerId = env.VANE_ROUTER_ID;
+
+  let alertsSent = 0;
+  const alert = async (payload: AlertPayload) => {
+    const { sentTelegram, sentDiscord } = await dispatchAlert(payload, env);
+    if (sentTelegram || sentDiscord) alertsSent++;
+  };
+  const { vault, venues } = await readSnapshot(server, passphrase, routerId);
+
+  if (vault.paused) {
+    await alert({
+      severity: "CRITICAL",
+      title: "Vault is PAUSED",
+      details: `Router ${routerId} is currently paused. Guardian action required.`,
+    });
+  }
+
+  const anchorHealthy = await simulateRead<boolean>(
+    server,
+    passphrase,
+    routerId,
+    "check_price_anchor"
+  );
+  if (!anchorHealthy) {
+    await alert({
+      severity: "CRITICAL",
+      title: "Price Anchor Deviation Detected",
+      details: `check_price_anchor() returned false on ${routerId}.`,
+    });
+  }
+
+  const oracleId = env.REFLECTOR_ORACLE_ID || DEFAULT_REFLECTOR_ORACLE_ID;
+  let pegHealthy = true;
+  try {
+    const usdcAsset = xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol("Other"),
+      xdr.ScVal.scvSymbol("USDC"),
+    ]);
+    const [dec, spot] = await Promise.all([
+      simulateRead<number>(server, passphrase, oracleId, "decimals"),
+      simulateRead<{ price: bigint | number; timestamp: bigint | number } | null>(
+        server,
+        passphrase,
+        oracleId,
+        "lastprice",
+        [usdcAsset]
+      ),
+    ]);
+    if (spot && spot.price != null) {
+      const priceUsd = Number(spot.price) / 10 ** Number(dec || 14);
+      const ageSecs = Math.max(0, Math.floor(Date.now() / 1000) - Number(spot.timestamp || 0));
+      if (!isReflectorUsdcHealthy(priceUsd, ageSecs)) {
+        pegHealthy = false;
+        await alert({
+          severity: "CRITICAL",
+          title: "USDC Peg Guard Triggered",
+          details: `Reflector USDC=$${priceUsd.toFixed(4)} (age ${ageSecs}s). Rebalance halted.`,
+        });
+      }
+    }
+  } catch {
+    // Non-fatal if oracle RPC temporarily unreachable
+  }
+
+  try {
+    const latestInfo = await server.getLatestLedger();
+    const instanceKey = xdr.LedgerKey.contractData(
+      new xdr.LedgerKeyContractData({
+        contract: xdr.ScAddress.scAddressTypeContract(
+          StrKey.decodeContract(routerId) as unknown as xdr.ContractId
+        ),
+        key: xdr.ScVal.scvLedgerKeyContractInstance(),
+        durability: xdr.ContractDataDurability.persistent,
+      })
+    );
+    const entriesRes = await server.getLedgerEntries(instanceKey);
+    const entry = entriesRes.entries?.[0];
+    if (entry?.liveUntilLedgerSeq != null) {
+      const rem = Number(entry.liveUntilLedgerSeq) - latestInfo.sequence;
+      if (!isTtlHealthy(rem)) {
+        await alert({
+          severity: rem < 34_560 ? "CRITICAL" : "WARN",
+          title: "Router Contract Storage TTL Low",
+          details: `Remaining TTL is ${rem} ledgers (~${(rem / 17_280).toFixed(1)} days). Extend instance TTL.`,
+        });
+      }
+    }
+  } catch {
+    // Non-fatal if TTL check skipped
+  }
+
   const minMoveUsd = BigInt(Math.max(1, Number(env.MIN_REBALANCE_USD ?? "25")));
   const plannedMoves = planWaterFillRebalances(vault, venues, {
     minMoveStroops: minMoveUsd * SCALE_STROOPS,
@@ -293,6 +297,7 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
   const rebalanceTxs: string[] = [];
   let harvestedTx: string | undefined;
   const routeTxs: string[] = [];
+  const errors: string[] = [];
 
   if (!dryRun && env.ALLOCATOR_SECRET && !vault.paused && pegHealthy) {
     const signer = Keypair.fromSecret(env.ALLOCATOR_SECRET);
@@ -302,43 +307,61 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     }
     harvestedTx = await submitSignedCall(server, passphrase, signer, routerId, "harvest_and_accrue");
 
-    const targetBuffer = (vault.totalAssets * BigInt(vault.idleBufferBps)) / 10_000n;
-    if (vault.idleAssets > targetBuffer + minMoveUsd * SCALE_STROOPS) {
-      // One venue per transaction: the router rehearses the exit and sends nothing if the test fails.
-      const ranked = venues
-        .filter((v) => v.status === "Active")
-        .sort((a, b) => riskAdjustedScore(b.apyBps, b.riskTier) - riskAdjustedScore(a.apyBps, a.riskTier));
-      for (const v of ranked) {
-        routeTxs.push(
-          await submitSignedCall(server, passphrase, signer, routerId, "route_to", [
-            new Address(v.adapter).toScVal(),
-            nativeToScVal(vault.idleAssets, { type: "i128" }),
-          ])
-        );
+    const minMove = minMoveUsd * SCALE_STROOPS;
+    const attempt = async (what: string, txs: string[], method: string, args: xdr.ScVal[]) => {
+      try {
+        txs.push(await submitSignedCall(server, passphrase, signer, routerId, method, args));
+        return true;
+      } catch (err) {
+        errors.push(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
       }
+    };
+
+    // One venue per transaction: the router rehearses the exit and sends nothing if the test fails.
+    const ranked = venues
+      .filter((v) => v.status === "Active")
+      .sort((a, b) => riskAdjustedScore(b.apyBps, b.riskTier) - riskAdjustedScore(a.apyBps, a.riskTier));
+    let live = await readSnapshot(server, passphrase, routerId);
+    for (const v of ranked) {
+      const targetBuffer = (live.vault.totalAssets * BigInt(live.vault.idleBufferBps)) / 10_000n;
+      if (live.vault.idleAssets <= targetBuffer + minMove) break;
+      await attempt(`route to ${v.name}`, routeTxs, "route_to", [
+        new Address(v.adapter).toScVal(),
+        nativeToScVal(live.vault.idleAssets, { type: "i128" }),
+      ]);
+      live = await readSnapshot(server, passphrase, routerId);
     }
 
-    for (const move of plannedMoves) {
-      const tx = await submitSignedCall(server, passphrase, signer, routerId, "rebalance", [
+    // Routing changed the balances, so the moves are planned again from what is on chain now.
+    const doneMoves: RebalanceMove[] = [];
+    for (const move of planWaterFillRebalances(live.vault, live.venues, {
+      minMoveStroops: minMove,
+      maxMovesPerCycle: 4,
+    })) {
+      const ok = await attempt(move.reason, rebalanceTxs, "rebalance", [
         new Address(move.fromAdapter).toScVal(),
         new Address(move.toAdapter).toScVal(),
         nativeToScVal(move.amountStroops, { type: "i128" }),
       ]);
-      rebalanceTxs.push(tx);
+      if (ok) doneMoves.push(move);
     }
 
+    if (errors.length > 0) {
+      await alert({
+        severity: "WARN",
+        title: `${errors.length} keeper transaction(s) did not go through`,
+        details: errors.join("\n"),
+      });
+    }
     if (rebalanceTxs.length > 0) {
-      await dispatchAlert(
-        {
-          severity: "INFO",
-          title: `Executed ${rebalanceTxs.length} rebalance(s)`,
-          details: plannedMoves
-            .map((m) => `${m.reason} ($${(Number(m.amountStroops) / 1e7).toFixed(2)})`)
-            .join("\n"),
-        },
-        env
-      );
-      alertsSent++;
+      await alert({
+        severity: "INFO",
+        title: `Executed ${rebalanceTxs.length} rebalance(s)`,
+        details: doneMoves
+          .map((m) => `${m.reason} ($${(Number(m.amountStroops) / 1e7).toFixed(2)})`)
+          .join("\n"),
+      });
     }
   }
 
@@ -351,5 +374,6 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     rebalanceTxs,
     plannedMoves,
     alertsSent,
+    errors,
   };
 }

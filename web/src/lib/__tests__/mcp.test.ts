@@ -5,11 +5,53 @@ import {
   MCP_TOOLS,
   getMcpManifest,
   handleMcpRpcRequest,
+  minimumStroops,
+  parseSlippageBps,
 } from "../mcpHandler";
+import { parseVaultKey, unknownVaultResponse } from "../apiHandlers";
+import { swapPayout } from "../smartRouter";
 
 describe("Vane Hosted MCP Server", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("refuses unknown vaults instead of answering for another one", async () => {
+    expect(parseVaultKey(undefined)).toBeUndefined();
+    expect(["vUSDC", "XLM", " eurc "].map((v) => parseVaultKey(v))).toEqual(["usdc", "xlm", "eur"]);
+    expect(() => parseVaultKey("btc")).toThrow(/Unknown vault/);
+    expect(unknownVaultResponse("btc")?.status).toBe(400);
+    expect(unknownVaultResponse("vusdc")).toBeNull();
+
+    const call = (name: string, args: Record<string, unknown>) =>
+      handleMcpRpcRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    const bad = (await call("get_vault_exposure", { vault: "btc" })).result as { isError?: boolean };
+    expect(bad.isError).toBe(true);
+    const noTarget = (await call("quote_smart_route", { fromAsset: "xlm", amount: 1 })).result as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    expect(noTarget.content[0].text).toMatch(/toVault is required/);
+    expect((await handleMcpRpcRequest(null as never)).error?.code).toBe(-32600);
+  });
+
+  it("never builds a transaction without a sane minimum", () => {
+    expect(parseSlippageBps(undefined)).toBe(50);
+    for (const bad of [0, -5, 2001, 10_000, 1.5, "abc"]) {
+      expect(() => parseSlippageBps(bad)).toThrow(/slippageBps/);
+    }
+    expect(minimumStroops(undefined, "minSharesOut", 1_000_000n)).toBe(995_000n);
+    expect(minimumStroops("2.5", "minSharesOut", 0n)).toBe(25_000_000n);
+    for (const bad of [0, -1, "abc", NaN]) {
+      expect(() => minimumStroops(bad, "minSharesOut", 1n)).toThrow(/positive/);
+    }
+  });
+
+  it("reads the swap payout from the network result and refuses to guess", () => {
+    // Testnet transaction 9feb9932470d611e56ef8b6a99b0106b99fe18c2131324796bc929fef01d48f0
+    expect(swapPayout("AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAANAAAAAAAAAAEAAAACTNH23vuiN+7Lxf7+JZ+J68S17dSRFr61U2xANPxI1j8AAAABVVNEQwAAAABCPn0F8uyvv+wZKyFaPxvpau242OcCVKvjQT4CB95WsgAAAAAIOsb7AAAAAAAAAAAFSMG1AAAAADOx7zY7N0DGPCWphpiFUfatuUCHI9HqrlSe8oS4lAWNAAAAAVVTREMAAAAAQj59BfLsr7/sGSshWj8b6WrtuNjnAlSr40E+AgfeVrIAAAAACDrG+wAAAAA=")).toBe(138_069_755);
+    expect(swapPayout("AAAA")).toBeNull();
+    expect(swapPayout(undefined)).toBeNull();
   });
 
   it("exposes discovery manifest with all 14 services and 3 resources", () => {

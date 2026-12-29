@@ -64,6 +64,8 @@ const TabsTrigger = React.forwardRef<
     <TabsPrimitive.Trigger
       ref={ref}
       value={value}
+      // No panel uses TabsContent, so the id Radix would point at does not exist.
+      aria-controls={undefined}
       className={cn(
         "relative inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 data-[state=active]:font-semibold data-[state=active]:text-[var(--fg)]",
         className

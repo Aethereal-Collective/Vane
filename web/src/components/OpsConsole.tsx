@@ -349,7 +349,7 @@ export function OpsConsole({
               <div className="sm:col-span-3">
                 <label className="mb-1 block text-xs text-[var(--muted)]">Target Adapter</label>
                 <Select value={selectedAdapter} onValueChange={setSelectedAdapter}>
-                  <SelectTrigger className="h-9 w-full bg-[var(--surface)] font-mono text-xs">
+                  <SelectTrigger aria-label="Target Adapter" className="h-9 w-full bg-[var(--surface)] font-mono text-xs">
                     <SelectValue placeholder="Select adapter" />
                   </SelectTrigger>
                   <SelectContent>
@@ -363,15 +363,15 @@ export function OpsConsole({
               </div>
               <div>
                 <label className="mb-1 block text-xs text-[var(--muted)]">Max Alloc (bps)</label>
-                <Input
+                <Input aria-label="Max Alloc (bps)"
                   value={capBpsInput}
                   onChange={(e) => setCapBpsInput(e.target.value)}
                   className="h-9 font-mono text-xs"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-[var(--muted)]">Abs Cap ($ USDC)</label>
-                <Input
+                <label className="mb-1 block text-xs text-[var(--muted)]">Abs Cap (asset units)</label>
+                <Input aria-label="Abs Cap (asset units)"
                   value={absCapUsdInput}
                   onChange={(e) => setAbsCapUsdInput(e.target.value)}
                   className="h-9 font-mono text-xs"
@@ -440,7 +440,7 @@ export function OpsConsole({
               <div className="flex items-end gap-2">
                 <div className="flex-1">
                   <label className="mb-1 block text-xs text-[var(--muted)]">Profit Unlock (sec)</label>
-                  <Input
+                  <Input aria-label="Profit Unlock (sec)"
                     value={unlockSecondsInput}
                     onChange={(e) => setUnlockSecondsInput(e.target.value)}
                     className="h-9 font-mono text-xs"
@@ -462,7 +462,7 @@ export function OpsConsole({
               <div className="flex items-end gap-2">
                 <div className="flex-1">
                   <label className="mb-1 block text-xs text-[var(--muted)]">Idle Buffer (bps)</label>
-                  <Input
+                  <Input aria-label="Idle Buffer (bps)"
                     value={idleBufferBpsInput}
                     onChange={(e) => setIdleBufferBpsInput(e.target.value)}
                     className="h-9 font-mono text-xs"
@@ -487,9 +487,9 @@ export function OpsConsole({
               <div className="flex items-end gap-2">
                 <div className="flex-1">
                   <label className="mb-1 block text-xs text-[var(--muted)]">
-                    Global Deposit Limit ($ USDC, 0 = unlimited)
+                    Global Deposit Limit (asset units, 0 = unlimited)
                   </label>
-                  <Input
+                  <Input aria-label="Global Deposit Limit (asset units, 0 = unlimited)"
                     value={depositLimitUsdInput}
                     onChange={(e) => setDepositLimitUsdInput(e.target.value)}
                     className="h-9 font-mono text-xs"
@@ -515,7 +515,7 @@ export function OpsConsole({
               <div className="grid gap-2 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs text-[var(--muted)]">Group Symbol</label>
-                  <Input
+                  <Input aria-label="Group Symbol"
                     value={groupNameInput}
                     onChange={(e) => setGroupNameInput(e.target.value)}
                     placeholder="lending"
@@ -524,7 +524,7 @@ export function OpsConsole({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs text-[var(--muted)]">Group Cap (bps)</label>
-                  <Input
+                  <Input aria-label="Group Cap (bps)"
                     value={groupCapBpsInput}
                     onChange={(e) => setGroupCapBpsInput(e.target.value)}
                     className="h-9 font-mono text-xs"
@@ -596,7 +596,7 @@ export function OpsConsole({
             <div className="flex items-end gap-2">
               <div className="flex-1">
                 <label className="mb-1 block text-xs text-[var(--muted)]">2-Step New Owner (G...)</label>
-                <Input
+                <Input aria-label="2-Step New Owner (G...)"
                   placeholder="G..."
                   value={newOwnerInput}
                   onChange={(e) => setNewOwnerInput(e.target.value)}
@@ -631,7 +631,7 @@ export function OpsConsole({
                   <label className="mb-1 block text-xs text-[var(--muted)]">
                     Sweep Recipient (Donations / Rewards)
                   </label>
-                  <Input
+                  <Input aria-label="Sweep Recipient (Donations / Rewards)"
                     placeholder="G... Treasury"
                     value={sweepToInput}
                     onChange={(e) => setSweepToInput(e.target.value)}
@@ -643,7 +643,7 @@ export function OpsConsole({
                   variant="outline"
                   disabled={busy || !isOwner || !sweepToInput.trim() || network === "mainnet"}
                   onClick={() =>
-                    void runAction("Sweep Excess USDC", () =>
+                    void runAction("Sweep Excess Assets", () =>
                       executeSweepExcessTokens(walletAddr, sweepToInput.trim())
                     )
                   }
@@ -656,7 +656,7 @@ export function OpsConsole({
                   <label className="mb-1 block text-xs text-[var(--muted)]">
                     Non-Underlying Reward Token (C...)
                   </label>
-                  <Input
+                  <Input aria-label="Non-Underlying Reward Token (C...)"
                     placeholder="C..."
                     value={otherTokenInput}
                     onChange={(e) => setOtherTokenInput(e.target.value)}
@@ -691,7 +691,7 @@ export function OpsConsole({
               <label className="block text-xs text-[var(--muted)]">
                 Timelocked WASM Upgrade (64-hex SHA-256, 24h Exit Window)
               </label>
-              <Input
+              <Input aria-label="Timelocked WASM Upgrade (64-hex SHA-256, 24h Exit Window)"
                 placeholder="64-hex WASM hash..."
                 value={upgradeHashInput}
                 onChange={(e) => setUpgradeHashInput(e.target.value)}

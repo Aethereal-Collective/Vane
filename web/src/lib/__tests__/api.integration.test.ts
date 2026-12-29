@@ -133,6 +133,41 @@ describe("Vane Live x402 & Horizon Verification Handlers", () => {
     expect((spoofedUsdc.body as { error?: string }).error).toMatch(/qualifying/i);
   });
 
+  it("sells one answer for parallel requests and keeps the proof when data is down", async () => {
+    const spentSet = new Set<string>();
+    const fetchFn = async (input: RequestInfo | URL) =>
+      new Response(
+        JSON.stringify(
+          String(input).endsWith("/operations?limit=20")
+            ? {
+                _embedded: {
+                  records: [{ type: "payment", to: PAY_TO, amount: "0.01", asset_type: "native" }],
+                },
+              }
+            : { successful: true, ledger: 6265001 }
+        ),
+        { status: 200 }
+      );
+    const down = await handleRiskGraphRequest(VALID_TX_HASH, {}, {
+      spentSet,
+      fetchFn,
+      loadExposureFn: async () => ({ status: 503, body: { error: "x", detail: "x", routerId: "x" } }),
+    });
+    expect(down.status).toBe(503);
+    expect(spentSet.size).toBe(0);
+
+    const both = await Promise.all(
+      [1, 2].map(() =>
+        handleRiskGraphRequest(VALID_TX_HASH, {}, {
+          spentSet,
+          fetchFn,
+          loadExposureFn: async () => makeExposurePayload(),
+        })
+      )
+    );
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
   it("blocks replay across separate serverless instances via async replayStore", async () => {
     const sharedStore = new Map<string, number>();
     const replayStore = {

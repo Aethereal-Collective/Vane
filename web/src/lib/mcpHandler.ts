@@ -16,6 +16,7 @@ import {
   fetchLiveSafetyAlerts,
   fetchLiveVaultHistory,
   handleRiskGraphRequest,
+  parseVaultKey,
   resolveVaultParam,
 } from "./apiHandlers.js";
 import { buildLiveRiskProfile } from "./riskGraph.js";
@@ -100,11 +101,33 @@ const SOROSWAP_ZAP_PAIRS: Record<string, string> = {
   "xlm-eur": "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
 };
 
-function normalizeVaultKey(raw?: string): VaultKey {
-  const k = (raw || "").toLowerCase();
-  if (k === "usdc" || k === "vusdc") return "usdc";
-  if (k === "eur" || k === "eurc" || k === "veur") return "eur";
-  return "xlm";
+function requireVaultKey(raw: unknown, field: string): VaultKey {
+  const key = parseVaultKey(raw == null ? "" : String(raw));
+  if (!key) throw new Error(`${field} is required: usdc, xlm or eur.`);
+  return key;
+}
+
+const DEFAULT_SLIPPAGE_BPS = 50;
+
+export function parseSlippageBps(raw: unknown): number {
+  if (raw == null) return DEFAULT_SLIPPAGE_BPS;
+  const bps = Number(raw);
+  if (!Number.isInteger(bps) || bps < 1 || bps > 2_000) {
+    throw new Error("slippageBps must be a whole number from 1 to 2000.");
+  }
+  return bps;
+}
+
+/** The caller's own minimum, or the previewed amount less the default slippage. Never "no minimum". */
+export function minimumStroops(raw: unknown, field: string, previewed: bigint): bigint {
+  if (raw == null) {
+    const min = (previewed * BigInt(10_000 - DEFAULT_SLIPPAGE_BPS)) / 10_000n;
+    return min > 0n ? min : 1n;
+  }
+  const units = Number(raw);
+  const stroops = Number.isFinite(units) ? Math.round(units * STROOPS) : 0;
+  if (stroops <= 0) throw new Error(`${field} must be a positive number.`);
+  return BigInt(stroops);
 }
 
 function getZapTopology(fromVault: VaultKey, toVault: VaultKey) {
@@ -374,7 +397,7 @@ export const MCP_TOOLS = [
         },
         minSharesOut: {
           type: "number",
-          description: "Optional minimum vault shares out (slippage protection).",
+          description: "Optional minimum vault shares out. Default: the previewed shares less 0.5%.",
         },
         muxedId: {
           type: "number",
@@ -407,7 +430,7 @@ export const MCP_TOOLS = [
         },
         minAssetsOut: {
           type: "number",
-          description: "Optional minimum underlying asset amount out (slippage protection).",
+          description: "Optional minimum underlying asset amount out. Default: the previewed amount less 0.5%.",
         },
         partnerId: {
           type: "number",
@@ -543,7 +566,7 @@ async function quoteSmartRouteOnChain(
     ]
   );
 
-  const slipFactor = Math.max(0.01, 1 - slippageBps / 10_000);
+  const slipFactor = 1 - slippageBps / 10_000;
   const bestKindNum = Number(raw.best_kind ?? 0);
   const bestKind = bestKindNum === 1 ? "multi_hop" : bestKindNum === 2 ? "split" : "direct";
   const bestAmountOut = Number(raw.best_amount_out ?? 0);
@@ -619,7 +642,7 @@ export function getMcpManifest() {
     endpoint: "/api/mcp",
     connectors: {
       streamableHttp: "https://vane.aethereal.top/api/mcp",
-      stdioCommand: "npx -y @vane/mcp",
+      stdioSource: "https://github.com/Aethereal-Collective/Vane/tree/main/packages/mcp",
     },
     tools: MCP_TOOLS,
     resources: MCP_RESOURCES,
@@ -630,12 +653,12 @@ export async function handleMcpRpcRequest(
   req: JsonRpcRequest,
   env: Record<string, string | undefined> = {}
 ): Promise<JsonRpcResponse> {
-  const id = req.id ?? null;
-  const method = req.method;
+  const id = req?.id ?? null;
+  const method = req?.method;
   const rpcUrl = env.SOROBAN_RPC_URL || DEFAULT_RPC_URL;
   const routerId = env.VITE_VANE_ROUTER_ID || env.VANE_ROUTER_ID || DEFAULT_ROUTER_ID;
 
-  if (req.jsonrpc !== "2.0" || !method) {
+  if (req?.jsonrpc !== "2.0" || !method) {
     return {
       jsonrpc: "2.0",
       id,
@@ -738,11 +761,11 @@ export async function handleMcpRpcRequest(
 
   const toolName = String(req.params?.name || "");
   const args = (req.params?.arguments as Record<string, unknown> | undefined) ?? {};
-  const vaultParam = typeof args.vault === "string" ? args.vault : undefined;
-  const resolvedVault = resolveVaultParam(vaultParam, env);
-  const activeRouterId = resolvedVault.routerId || routerId;
 
   try {
+    const vaultParam = args.vault == null ? undefined : String(args.vault);
+    const resolvedVault = resolveVaultParam(vaultParam, env);
+    const activeRouterId = resolvedVault.routerId || routerId;
     let payload: unknown;
 
     if (toolName === "list_vaults") {
@@ -769,7 +792,7 @@ export async function handleMcpRpcRequest(
           },
         };
       }
-      const vKey = normalizeVaultKey(vaultParam);
+      const vKey = resolvedVault.id;
       const userSc = new Address(userAddress).toScVal();
       const [posRaw, sacBalRaw] = await Promise.all([
         simSorobanRead<Record<string, unknown>>(rpcUrl, activeRouterId, "get_user_position", [
@@ -883,10 +906,10 @@ export async function handleMcpRpcRequest(
         instantFromIdleBuffer: assetsOut <= idleAssets,
       };
     } else if (toolName === "quote_smart_route") {
-      const fromVault = normalizeVaultKey(String(args.fromAsset || ""));
-      const toVault = normalizeVaultKey(String(args.toVault || ""));
+      const fromVault = requireVaultKey(args.fromAsset, "fromAsset");
+      const toVault = requireVaultKey(args.toVault, "toVault");
       const amount = Number(args.amount);
-      const slippageBps = args.slippageBps != null ? Number(args.slippageBps) : 50;
+      const slippageBps = parseSlippageBps(args.slippageBps);
       if (fromVault === toVault) {
         return {
           jsonrpc: "2.0",
@@ -913,7 +936,7 @@ export async function handleMcpRpcRequest(
         fromVault,
         toVault,
         amount,
-        Math.max(1, Math.min(2000, slippageBps))
+        slippageBps
       );
       payload = {
         zapperId: quote.zapperId,
@@ -1017,7 +1040,6 @@ export async function handleMcpRpcRequest(
     } else if (toolName === "build_deposit_xdr") {
       const userAddress = String(args.userAddress || "").trim();
       const amountUsdc = Number(args.amountUsdc);
-      const minSharesOut = args.minSharesOut != null ? Number(args.minSharesOut) : 0;
       if (!StrKey.isValidEd25519PublicKey(userAddress)) {
         return {
           jsonrpc: "2.0",
@@ -1039,17 +1061,19 @@ export async function handleMcpRpcRequest(
         };
       }
       const stroops = BigInt(Math.round(amountUsdc * STROOPS));
-      const minSharesStroops = BigInt(Math.max(0, Math.round(minSharesOut * STROOPS)));
+      const minSharesStroops = minimumStroops(
+        args.minSharesOut,
+        "minSharesOut",
+        await simSorobanRead<bigint>(rpcUrl, activeRouterId, "preview_deposit", [
+          nativeToScVal(stroops, { type: "i128" }),
+        ])
+      );
       const server = new SorobanRpc.Server(rpcUrl);
       const account = await server.getAccount(userAddress);
       const contract = new Contract(activeRouterId);
       const userSc = new Address(userAddress).toScVal();
       const hasMuxed = args.muxedId != null && Number.isFinite(Number(args.muxedId));
-      const methodName = hasMuxed
-        ? "deposit_muxed"
-        : minSharesStroops > 0n
-          ? "deposit_with_partner"
-          : "deposit";
+      const methodName = hasMuxed ? "deposit_muxed" : "deposit_with_partner";
       const opArgs = hasMuxed
         ? [
             userSc,
@@ -1057,14 +1081,12 @@ export async function handleMcpRpcRequest(
             nativeToScVal(stroops, { type: "i128" }),
             nativeToScVal(minSharesStroops, { type: "i128" }),
           ]
-        : minSharesStroops > 0n
-          ? [
-              userSc,
-              nativeToScVal(stroops, { type: "i128" }),
-              nativeToScVal(minSharesStroops, { type: "i128" }),
-              nativeToScVal(0, { type: "u32" }),
-            ]
-          : [userSc, nativeToScVal(stroops, { type: "i128" })];
+        : [
+            userSc,
+            nativeToScVal(stroops, { type: "i128" }),
+            nativeToScVal(minSharesStroops, { type: "i128" }),
+            nativeToScVal(0, { type: "u32" }),
+          ];
 
       const built = new TransactionBuilder(account, {
         fee: "100000",
@@ -1084,12 +1106,12 @@ export async function handleMcpRpcRequest(
         routerId: activeRouterId,
         method: methodName,
         amount: amountUsdc,
+        minSharesOut: Number(minSharesStroops) / STROOPS,
         unsignedXdr: prepared.toXDR(),
       };
     } else if (toolName === "build_withdraw_xdr") {
       const userAddress = String(args.userAddress || "").trim();
       const shares = Number(args.shares);
-      const minAssetsOut = args.minAssetsOut != null ? Number(args.minAssetsOut) : 0;
       if (!StrKey.isValidEd25519PublicKey(userAddress)) {
         return {
           jsonrpc: "2.0",
@@ -1111,21 +1133,24 @@ export async function handleMcpRpcRequest(
         };
       }
       const shareStroops = BigInt(Math.round(shares * STROOPS));
-      const minAssetsStroops = BigInt(Math.max(0, Math.round(minAssetsOut * STROOPS)));
+      const minAssetsStroops = minimumStroops(
+        args.minAssetsOut,
+        "minAssetsOut",
+        await simSorobanRead<bigint>(rpcUrl, activeRouterId, "preview_redeem", [
+          nativeToScVal(shareStroops, { type: "i128" }),
+        ])
+      );
       const server = new SorobanRpc.Server(rpcUrl);
       const account = await server.getAccount(userAddress);
       const contract = new Contract(activeRouterId);
-      const methodName = minAssetsStroops > 0n ? "withdraw_min" : "withdraw";
+      const methodName = "withdraw_min";
       const partnerId = args.partnerId != null && Number.isFinite(Number(args.partnerId)) ? Math.max(0, Math.trunc(Number(args.partnerId))) : 0;
-      const opArgs =
-        minAssetsStroops > 0n
-          ? [
-              new Address(userAddress).toScVal(),
-              nativeToScVal(shareStroops, { type: "i128" }),
-              nativeToScVal(minAssetsStroops, { type: "i128" }),
-              nativeToScVal(partnerId, { type: "u32" }),
-            ]
-          : [new Address(userAddress).toScVal(), nativeToScVal(shareStroops, { type: "i128" })];
+      const opArgs = [
+        new Address(userAddress).toScVal(),
+        nativeToScVal(shareStroops, { type: "i128" }),
+        nativeToScVal(minAssetsStroops, { type: "i128" }),
+        nativeToScVal(partnerId, { type: "u32" }),
+      ];
 
       const built = new TransactionBuilder(account, {
         fee: "100000",
@@ -1145,15 +1170,19 @@ export async function handleMcpRpcRequest(
         routerId: activeRouterId,
         method: methodName,
         shares,
+        minAssetsOut: Number(minAssetsStroops) / STROOPS,
         unsignedXdr: prepared.toXDR(),
       };
     } else if (toolName === "build_zap_deposit_xdr") {
       const userAddress = String(args.userAddress || "").trim();
-      const fromVault = normalizeVaultKey(String(args.fromAsset || ""));
-      const toVault = normalizeVaultKey(String(args.toVault || ""));
+      const fromVault = requireVaultKey(args.fromAsset, "fromAsset");
+      const toVault = requireVaultKey(args.toVault, "toVault");
       const amount = Number(args.amount);
-      const slippageBps = args.slippageBps != null ? Number(args.slippageBps) : 50;
+      const slippageBps = parseSlippageBps(args.slippageBps);
       const requestedKind = String(args.routeKind || "best");
+      if (!["best", "direct", "multi_hop", "split"].includes(requestedKind)) {
+        throw new Error("routeKind must be best, direct, multi_hop or split.");
+      }
 
       if (!StrKey.isValidEd25519PublicKey(userAddress)) {
         return {
@@ -1192,10 +1221,10 @@ export async function handleMcpRpcRequest(
         fromVault,
         toVault,
         amount,
-        Math.max(1, Math.min(2000, slippageBps))
+        slippageBps
       );
       const chosenKind = requestedKind === "best" ? quote.bestRoute.kind : requestedKind;
-      const slipFactor = Math.max(0.01, 1 - slippageBps / 10_000);
+      const slipFactor = 1 - slippageBps / 10_000;
       const toResolved = resolveVaultParam(toVault, env);
       const stroops = BigInt(Math.round(amount * STROOPS));
 
@@ -1210,6 +1239,10 @@ export async function handleMcpRpcRequest(
       } else if (chosenKind === "split") {
         minOut = Math.max(1, Math.floor(quote.rawComparison.splitAmountOut * slipFactor));
         minShares = Math.max(1, Math.floor(quote.rawComparison.splitEstimatedShares * slipFactor));
+      }
+
+      if (minOut <= 1 || minShares <= 1) {
+        throw new Error(`The ${chosenKind} route has no usable quote for this amount.`);
       }
 
       const userSc = new Address(userAddress).toScVal();
@@ -1286,6 +1319,9 @@ export async function handleMcpRpcRequest(
         fromAsset: quote.fromAsset,
         toVault: quote.toVault,
         amountIn: amount,
+        slippageBps,
+        minSwappedOut: minOut / STROOPS,
+        minSharesOut: minShares / STROOPS,
         unsignedXdr: prepared.toXDR(),
       };
     } else {

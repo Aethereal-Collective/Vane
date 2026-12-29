@@ -3,6 +3,7 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import {
+  unknownVaultResponse,
   fetchLiveOnChainExposure,
   fetchLiveSafetyAlerts,
   fetchLiveVaultHistory,
@@ -17,8 +18,16 @@ function vaneApiPlugin(env: Record<string, string>): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url?.split("?")[0];
+        const vault = new URL(req.url ?? "/", "http://localhost").searchParams.get("vault") || undefined;
+        const badVault = url?.startsWith("/api/") ? unknownVaultResponse(vault) : null;
+        if (badVault) {
+          res.statusCode = badVault.status;
+          res.setHeader("Content-Type", "application/json");
+          res.end(await badVault.text());
+          return;
+        }
         if (url === "/api/v1/vault/exposure") {
-          const out = await fetchLiveOnChainExposure(env);
+          const out = await fetchLiveOnChainExposure(env, vault);
           res.statusCode = out.status;
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(out.body, null, 2));
@@ -26,7 +35,7 @@ function vaneApiPlugin(env: Record<string, string>): Plugin {
         }
 
         if (url === "/api/v1/vault/history") {
-          const out = await fetchLiveVaultHistory(env);
+          const out = await fetchLiveVaultHistory(env, 30, vault);
           res.statusCode = out.status;
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(out.body, null, 2));
@@ -34,7 +43,7 @@ function vaneApiPlugin(env: Record<string, string>): Plugin {
         }
 
         if (url === "/api/v1/alerts/check") {
-          const out = await fetchLiveSafetyAlerts(env);
+          const out = await fetchLiveSafetyAlerts(env, vault);
           res.statusCode = out.status;
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(out.body, null, 2));
