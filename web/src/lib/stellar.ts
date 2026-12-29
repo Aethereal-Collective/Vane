@@ -626,6 +626,7 @@ function formatContractError(err: unknown): Error {
 }
 
 const TX_VALID_SECONDS = 60;
+const UNCONFIRMED = "The result is not confirmed yet";
 
 async function submitContractCall(
   userAddress: string,
@@ -702,7 +703,7 @@ async function waitForLanding(server: SorobanRpc.Server, hash: string): Promise<
     }
   }
   throw new Error(
-    `The result is not confirmed yet because the network is not answering. Check your balance before you try again. Transaction: ${hash}`
+    `${UNCONFIRMED} because the network is not answering. Check your balance before you try again. Transaction: ${hash}`
   );
 }
 
@@ -1146,6 +1147,7 @@ export async function executeSdexSwapAndDeposit(params: {
     ]);
   } catch (err) {
     const reason = (err as { message?: string } | null)?.message || "The deposit was not completed.";
+    if (reason.startsWith(UNCONFIRMED)) throw err;
     throw new Error(
       `The swap went through, the deposit did not. Your ${(depositStroops / 10_000_000).toFixed(4)} ${toVault.assetSymbol} is in your wallet. Pay with ${toVault.assetSymbol} to finish the deposit. Reason: ${reason}`
     );
