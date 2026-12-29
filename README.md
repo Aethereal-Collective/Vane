@@ -32,7 +32,7 @@ Limits set after launch only tighten quickly. Raising a cap, a fee or the upgrad
 1. Open https://vane.aethereal.top and scroll to **We test the way out before your money goes in**. The table is a live rehearsal of every venue in the vault.
 2. Open the **Safety controls** tab and press **Run Live On-Chain Attack Lab**. Five calls go to the live vXLM contract, including the owner doubling the fee and the curator switching off the exit test. Each result shows the contract's own error.
 
-From a terminal, with Node 24 and `npm install` done in `web/`:
+From a terminal, with Node 22 and `npm install` done in `web/`:
 
 ```bash
 node scripts/uat_live_testnet.mjs      # rehearses every funded venue, checks exact error codes
