@@ -1,0 +1,49 @@
+name: Vane Keeper
+
+# Refills cash, brings venues back under their caps and routes spare cash, one vault after the other.
+# Needs the repository secret ALLOCATOR_SECRET. That key can only move money between approved venues.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vane-keeper
+  cancel-in-progress: false
+
+jobs:
+  cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ALLOCATOR_SECRET: ${{ secrets.ALLOCATOR_SECRET }}
+    steps:
+      - name: Check for the allocator key
+        id: key
+        run: |
+          if [ -n "$ALLOCATOR_SECRET" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::ALLOCATOR_SECRET is not set, so nothing was moved."; fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ready
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.ready
+        with:
+          node-version: "22"
+      - name: Run one cycle per vault
+        if: steps.key.outputs.ready
+        working-directory: services/keeper
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          npm ci
+          router() { sed 's/^\xEF\xBB\xBF//' ../../scripts/fresh_deployment.json | jq -r ".$1.routerId"; }
+          failed=0
+          VANE_ROUTER_ID=$(router vXLM)  MIN_REBALANCE_USD=25   npx tsx src/cli.ts --live || failed=1
+          VANE_ROUTER_ID=$(router vUSDC) MIN_REBALANCE_USD=1    npx tsx src/cli.ts --live || failed=1
+          VANE_ROUTER_ID=$(router vEUR)  MIN_REBALANCE_USD=0.02 npx tsx src/cli.ts --live || failed=1
+          exit $failed

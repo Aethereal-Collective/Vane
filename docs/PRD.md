@@ -44,5 +44,5 @@ Taken from what Morpho asks of apps that list its vaults, and from how YO explai
 
 ## 6. Not ready
 - No external audit. Mainnet waits for it.
-- The keeper runs on demand. It needs hosting with its own allocator key before mainnet.
+- The keeper runs every 30 minutes from GitHub Actions once the repository secret `ALLOCATOR_SECRET` is set. Mainnet needs its own allocator key.
 - Only Blend reports a live rate. The other rates are curator estimates and the app labels them that way.

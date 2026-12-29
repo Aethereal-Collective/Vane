@@ -49,7 +49,18 @@
   - Morpho V2 / Timelock Config: `max_rate_bps = 5000`, `profit_unlock_period = 21600`, `timelock_seconds = 86400`
 - **Verification Matrix:** `103/103` Rust `cargo test`, `10/10` Mutation Testing KILLED (`scripts/mutation_test.mjs`), `28/28` Live Testnet UAT (`npm run uat:live`), `24/24` Web Vitest, `4/4` `@vane/sdk`, `2/2` `@vane/cli`.
 
-## Exit Rehearsal Deployment (2026-12-29)
+## Current Deployment (2026-12-30)
+- **Why:** the adapters cannot be upgraded, so only new vaults could carry the review fixes (SPEC section 4), the two-step rebalance and the SEP-56 views.
+- **vXLM Router (main product):** `CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`
+  - Blend `CANEIFPYCS3PMUSG7L7PURY7SCNWLELIK4QM32OXEMFNP7LGOAJ7J2R2`, DeFindex `CBHFZHAQQ4KC7QW35MGS6CSKQNLC4SVZSQZL6EFU4IGRQW6AF7G53Z3J`, Soroswap `CCIIICRTRJMK3RC34AH5WVLSO7VSDN4KSZA7FT6JIHU7MEH7M7AGIIOI`, Soroswap bUSDC `CAHYAN7UXYXBZW23CHHWWAVHGTOTSJGOJ7TJNRHRGB5TI7Q2WHQMWAAC`, Aquarius `CDW5CVHKOJNFRVO3QCATPD6OLEPN3JNN3LQHUXFTLLPRJLKRHA2IX3KF`
+- **vUSDC Router (experimental):** `CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY`
+- **vEUR Router (experimental):** `CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT`
+- **Settings:** the same as the deployment of 29 December below.
+- **Lesson:** the 40 MB memory limit is reached long before the instruction limit. Each call into another contract costs memory, so an adapter must remember what never changes.
+- **Keeper:** `.github/workflows/keeper.yml` runs every 30 minutes and needs the repository secret `ALLOCATOR_SECRET`. Without it the job only warns.
+
+## Exit Rehearsal Deployment (2026-12-29, replaced on 2026-12-30)
+- The app no longer shows these vaults. Depositors can still withdraw by calling `withdraw` on the router.
 - **vXLM Router (main product):** `CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB`
   - Blend `CCB6GLLMH4EWU44LXUO2GFOG4SIHT2ZGZMC4FGEORFNH6IWAQJOI5MNA`, DeFindex `CAIJ533ZJXYSS6EXHQ472PICRR7PLJ25FE4NA5ZAXMUQH6DXYDB73OUW`, Soroswap `CBZ5ZNTUSANJQBPQ3BYLXUJLMZDXCM35WT5DGCFNXR5USSNU752H45AS`, Soroswap bUSDC `CA6AFZTYUC3X22L5MML4XEYOYXL5GFHTJKUE2NCEDYRJKSTAQR4VZMRD`, Aquarius `CCEGUG2UQ7TTERKUWCF5IK7H2COJWBVK35XJKAV5SQ327LSCXBY4J67N`
 - **vUSDC Router (experimental):** `CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU`
@@ -66,7 +77,6 @@
 ## Real Wallet Findings (2026-12-29)
 - Varial (formerly Freighter) starts on Main Net and grants site access per network. After a switch to Test Net the site must request access again, or Confirm stays disabled. `ensureWalletAccess` in `web/src/lib/wallet.ts` does this before every transaction.
 - Right after the faucet, Varial can still hold the old zero balance and show "Insufficient funds for fee". Choosing "Got it" continues normally.
-- Contract fixes of 29 December (SPEC section 4) are in the code only. The live vaults in this file still run the earlier build.
 - Run `scripts/e2e_real_wallet.mjs` after any change to connecting or signing. Do not run the browser suites while CI runs its live testnet checks: both use the same vaults.
 - Vercel runs `web/api` as plain Node modules. On 29 December an import without `.js` in `risk.ts` took every API route down for a few minutes while the build and CI stayed green. `serverlessImports.test.ts` now catches this.
 - `/api/v1/vault/history` samples `harvested` events at 24 even points, because one `getEvents` call scans only part of the week the RPC keeps.

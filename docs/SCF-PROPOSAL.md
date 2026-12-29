@@ -11,12 +11,12 @@ Yield pages show a rate, not whether you can leave. On 22 February 2026 the Yiel
 - Adapters for four live protocols, with no mock venues.
 - A web app, SDK, CLI, MCP server, keeper and indexer.
 - 164 contract tests, 23 of 23 injected faults caught, 33 live testnet checks.
-- Live vXLM router: `CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB`
+- Live vXLM router: `CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`
 
-It has not been audited. The latest contract fixes are in the repository and not yet in the live testnet vaults.
+It has not been audited. The live testnet vaults run the latest contract code since 30 December 2026.
 
 ## 4. Milestones (12 weeks)
-1. **Weeks 1 to 4, ready for audit.** Redeploy the current contracts, host the keeper and indexer with a separate allocator key, freeze the code.
+1. **Weeks 1 to 4, ready for audit.** Host the keeper and indexer with a separate allocator key, freeze the code.
 2. **Weeks 5 to 8, external audit.** One Soroban audit firm covers the router and all adapters. Findings are fixed and the report is published.
 3. **Weeks 9 to 12, capped mainnet launch.** vXLM only, with a deposit limit, multisig roles and one wallet partner through `deposit_with_partner`. The limit rises only after a month without an incident.
 

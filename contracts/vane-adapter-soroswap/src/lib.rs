@@ -93,6 +93,8 @@ pub enum DataKey {
     MaxSlippageBps,
     OracleGuard,
     RefPrice,
+    /// The pool's other token, and whether the vault asset is token 0.
+    OtherToken,
 }
 
 /// The pool price the adapter last accepted. Deposits must trade close to it.
@@ -413,15 +415,29 @@ impl VaneSoroswapAdapter {
         let pair_addr = Self::pair(env)?;
         let asset = Self::asset(env)?;
         let client = SoroswapPairClient::new(env, &pair_addr);
-        let t0 = client.token_0();
-        let t1 = client.token_1();
+        // A pool never changes its tokens. Every call into it costs memory, and a deposit that rehearses the exit
+        // runs into the network's memory limit when it asks for them each time.
+        let s = env.storage().instance();
+        let (other, asset_is_0): (Address, bool) = match s.get(&DataKey::OtherToken) {
+            Some(known) => known,
+            None => {
+                let (t0, t1) = (client.token_0(), client.token_1());
+                let found = if t0 == asset {
+                    (t1, true)
+                } else if t1 == asset {
+                    (t0, false)
+                } else {
+                    return Err(SoroswapAdapterError::InvalidConfig);
+                };
+                s.set(&DataKey::OtherToken, &found);
+                found
+            }
+        };
         let (r0, r1) = client.get_reserves();
-        if t0 == asset {
-            Ok((client, t1, true, r0, r1))
-        } else if t1 == asset {
-            Ok((client, t0, false, r1, r0))
+        if asset_is_0 {
+            Ok((client, other, true, r0, r1))
         } else {
-            Err(SoroswapAdapterError::InvalidConfig)
+            Ok((client, other, false, r1, r0))
         }
     }
 
@@ -683,7 +699,6 @@ impl VaneSoroswapAdapter {
             .instance()
             .set(&DataKey::Principal, &new_principal);
 
-        let new_real = Self::query_live_assets(&env)?;
         let last_accrued: i128 = env
             .storage()
             .instance()

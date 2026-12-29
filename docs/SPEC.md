@@ -80,7 +80,8 @@ Every yield venue adapter exposes:
 - Risk scores and grades use utilization and backstop only where they are read live (Blend). Two-asset pools lose 20 points. There is no loss-probability field: the earlier one was a fixed table with no data behind it.
 - `idleBufferPct` is the cash held now. `targetBufferPct` is the share the vault aims for.
 - Clients must also declare the share balances of `fee_receiver` and `protocol_treasury` as writable. A gain that appears between simulation and execution mints the fee to them, and Stellar rejects undeclared entries.
-- `rebalance` does not fit in one transaction on the five-venue vXLM vault. In the repository version the allocator uses `force_deallocate` (same cooldown and loss limit) and then `route_to`. In the live version `force_deallocate` only refills cash up to its target, so a venue can stay a little over its cap until the next withdrawal.
+- `rebalance` tests both venues and can exceed the size of one transaction on the five-venue vXLM vault. The keeper then uses `force_deallocate` (same cooldown and loss limit) followed by `route_to`.
+- One withdrawal of nearly the whole vXLM vault does not fit either: 79% of it did, 100% did not. Leave in two steps or use `request_redeem`.
 - Reads are repeated up to 5 times when the RPC says it is full. A refusal by the contract is never repeated.
 - `totalAssetsUsd`, `idleAssetsUsd`, `realAssetsUsd` and `usdPerUnit` are `null` when the price oracle does not answer. USDC is counted at one dollar.
 - `poolTvlUsd` is `null` on testnet. `mainnetReferenceTvlUsd` holds the mainnet figure of the same protocol.
@@ -89,7 +90,7 @@ Every yield venue adapter exposes:
 - An `x402` proof is marked used only when the data is ready. Two parallel uses on one server instance give one answer and one `409`. Two instances hit at the same moment can both answer, because the shared cache has no atomic insert.
 
 ## 4. Contract Review (29 December 2026)
-Fixed and tested in this repository. **Not in the live vaults yet**, which need new adapters and a router upgrade or a fresh deployment.
+Fixed, tested and live since the deployment of 30 December 2026.
 
 | Finding | Fix |
 | :--- | :--- |
@@ -100,7 +101,7 @@ Fixed and tested in this repository. **Not in the live vaults yet**, which need 
 | The last holder lost locked profit when leaving through `withdraw_assets` | It pays out in full, as `withdraw` does |
 | An Aquarius pool that could not quote still reported its last value, which blocked `withdraw_degraded` | It now returns `PoolQuoteFailed` (#11) |
 
-A second review the same day found more. These are also fixed and tested here and **not live**:
+A second review the same day found more. These are also fixed and live:
 
 | Finding | Fix |
 | :--- | :--- |
@@ -117,7 +118,7 @@ A second review the same day found more. These are also fixed and tested here an
 | An Aquarius deposit could succeed while the pool gave no price | It now fails |
 | The Soroswap admin could sweep the pool's second token, or change the oracle guard while the adapter held money | Both are refused |
 
-Checked on 29 December 2026: no live vault has a queued cap, fee or timelock change, and none is empty, so the second and third findings cannot be used against them now.
+The fresh deployment showed one more: a second transfer into a Soroswap venue ran out of the 40 MB a transaction may use, because the adapter asked the pool for its two tokens before every step. They never change, so it now remembers them.
 
 Still open:
 - LP value is still read from the pool's current reserves, so a large trade can move the share price for a moment. The reference price protects deposits into Soroswap, not the share price itself. Aquarius has no such check and stays outside the deposit queue. This needs an oracle before mainnet.

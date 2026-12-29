@@ -11,7 +11,7 @@ ORG_GITHUB = "Aethereal-Collective"
 
 [[CURRENCIES]]
 code = "vXLM"
-contract = "CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB"
+contract = "CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3"
 status = "test"
 display_decimals = 4
 name = "Vane XLM Vault"
@@ -19,7 +19,7 @@ desc = "Share of the Vane XLM vault. Its value in XLM follows the venues the vau
 
 [[CURRENCIES]]
 code = "vUSDC"
-contract = "CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU"
+contract = "CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY"
 status = "test"
 display_decimals = 4
 name = "Vane USDC Vault"
@@ -27,7 +27,7 @@ desc = "Share of the experimental Vane USDC vault. It holds two-asset pools, so 
 
 [[CURRENCIES]]
 code = "vEUR"
-contract = "CBL3YRUWNB3QBPCCHP54NXXH73X37NNYSLWV6OUZFP2IYEBV7PO4FA7J"
+contract = "CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT"
 status = "test"
 display_decimals = 4
 name = "Vane EUR Vault"

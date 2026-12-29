@@ -15,7 +15,7 @@ const BASE = process.argv[2] || "https://vane.aethereal.top";
 const ONLY = process.argv[3]?.split(",");
 const PASS = "Test SDF Network ; September 2015";
 const RPC = "https://soroban-testnet.stellar.org";
-const VXLM = process.env.VXLM || "CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB";
+const VXLM = process.env.VXLM || "CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3";
 const XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const server = patientServer(new Sdk.rpc.Server(RPC));
 

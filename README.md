@@ -5,7 +5,7 @@
 Vane is a yield vault on Stellar. You deposit XLM once and the vault spreads it across lending pools and vaults such as Blend and DeFindex. Before any venue receives money, the contract rehearses the whole trip on-chain: deposit, full withdrawal, measure what came back, undo everything. A venue that returns less than 99% gets nothing.
 
 - **App:** https://vane.aethereal.top (Stellar testnet)
-- **Main vault:** vXLM [`CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB`](https://stellar.expert/explorer/testnet/contract/CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB)
+- **Main vault:** vXLM [`CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`](https://stellar.expert/explorer/testnet/contract/CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3)
 - **Status:** testnet, not audited, no confirmed outside depositors yet
 
 ## The problem
@@ -69,9 +69,9 @@ DeFindex column: [public docs](https://docs.defindex.io), read December 2026.
 
 | Vault | Router | Venues | Status |
 |---|---|---|---|
-| **vXLM** | [`CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB`](https://stellar.expert/explorer/testnet/contract/CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB) | Blend, DeFindex, Soroswap x2, Aquarius | Main product |
-| vUSDC | [`CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU`](https://stellar.expert/explorer/testnet/contract/CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU) | Soroswap x2 | Experimental |
-| vEUR | [`CBL3YRUWNB3QBPCCHP54NXXH73X37NNYSLWV6OUZFP2IYEBV7PO4FA7J`](https://stellar.expert/explorer/testnet/contract/CBL3YRUWNB3QBPCCHP54NXXH73X37NNYSLWV6OUZFP2IYEBV7PO4FA7J) | Soroswap x2 | Experimental |
+| **vXLM** | [`CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`](https://stellar.expert/explorer/testnet/contract/CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3) | Blend, DeFindex, Soroswap x2, Aquarius | Main product |
+| vUSDC | [`CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY`](https://stellar.expert/explorer/testnet/contract/CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY) | Soroswap x2 | Experimental |
+| vEUR | [`CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT`](https://stellar.expert/explorer/testnet/contract/CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT) | Soroswap x2 | Experimental |
 
 vUSDC and vEUR hold two-asset pools only. If the other asset falls, you can get back less than you put in. In an earlier deployment one of these positions lost 39% of its deposit while still displaying a 7.4% APY, which is why they carry the highest risk tier and a warning in the app.
 
@@ -79,13 +79,14 @@ Transactions you can check:
 
 | What happened | Transaction |
 |---|---|
-| 1,600 XLM deposit. The same transaction tests the exit and sends 560 XLM to DeFindex | [18b9fc78](https://stellar.expert/explorer/testnet/tx/18b9fc784cc908eeb1ee4c01816046de594849cb6d5fc311207f99a6c35e0ec9) |
-| 400 XLM deposit. The same transaction tests the exit and sends 320 XLM to Soroswap | [f0996627](https://stellar.expert/explorer/testnet/tx/f0996627e9bc5e0c26214f9eed7f4cfd1437e57caa40d65fff6eb6ccb8b96dbb) |
+| 1,600 XLM deposit. The same transaction tests the exit and sends 560 XLM to DeFindex | [ac14b96a](https://stellar.expert/explorer/testnet/tx/ac14b96a31e707e9126d4e7e1b639c9bedd42cc3e78856fa6063f5d2b52b2a18) |
+| 400 XLM deposit. The same transaction tests the exit and sends 320 XLM to Soroswap | [84cc51a7](https://stellar.expert/explorer/testnet/tx/84cc51a757c80752a148eae8da1e5cc8f73164ef819429e2a0d4c76fa746da35) |
+| Rebalance: the allocator moves 150 XLM from Aquarius to Blend in one transaction | [5883f7e7](https://stellar.expert/explorer/testnet/tx/5883f7e742e4b541594c17508542c0c0feb3b3c55ee6682354578621b9726f03) |
 | Venue refused: 99.70% came back, 99.80% required (separate test vault with a stricter floor) | [9326b343](https://stellar.expert/explorer/testnet/tx/9326b343b479d18c7782c9a2c4d1a627769ee0ed8245f26b54c356c041e9a530) |
-| Withdrawal of 5 XLM | [795e9d42](https://stellar.expert/explorer/testnet/tx/795e9d424ff84d636ae69faca3349f518fd6b8d1276c514cb72d09b4d135ab34) |
-| Upgrade submitted, then revoked by the guardian | [2e81cf85](https://stellar.expert/explorer/testnet/tx/2e81cf853abfb73370340bdddca08be06dead8431e9e8dd7bb2227216c9acbf3) |
-| Post-quantum emergency pause | [4da7eb6f](https://stellar.expert/explorer/testnet/tx/4da7eb6f1980a4669c1f5822b9a9a7aafcfffd01c33169499a20e558df8b5757) |
-| Partner sub-account deposit (CAP-84) | [8a294ae3](https://stellar.expert/explorer/testnet/tx/8a294ae3d69a2205431a68f4337454531fe85da99b2b01bc3d37660340d1a672) |
+| Withdrawal of 5 XLM | [33fcf70a](https://stellar.expert/explorer/testnet/tx/33fcf70a39977aae6ebcd6cda6148e45161b62c483e455c0117624afa78b5e4c) |
+| Upgrade submitted, then revoked by the guardian | [4615e8d7](https://stellar.expert/explorer/testnet/tx/4615e8d78f84d883631d17ae22a75397d97f02f38082b40a22762d1b0689f850) |
+| Post-quantum emergency pause | [47f822c2](https://stellar.expert/explorer/testnet/tx/47f822c2d629bc4e2ec607f5c818af58a33210c9c029e48ae92e0b31cc222326) |
+| Partner sub-account deposit (CAP-84) | [d5ee7d46](https://stellar.expert/explorer/testnet/tx/d5ee7d4628dd1fa93e3c79b9ec3e94fb7d4630a040e25e3de38135380c42f052) |
 
 ## Tests
 
@@ -111,7 +112,7 @@ An injected fault counts as caught only when a test fails. A mutant that does no
 - **Very large withdrawals need several steps.** Aquarius is the heaviest venue, so it is emptied last. A withdrawal large enough to empty the other venues and Aquarius together does not fit one Stellar transaction and must be split.
 - **Aquarius is not funded automatically.** Testing its exit inside a deposit does not fit either, so the curator leaves it out of the deposit queue and the allocator funds it.
 - **LP positions are priced from the pool itself.** No price oracle is set on testnet. Someone with enough capital can push a pool's price, deposit cheaply, and push it back. In a mock test with 40% of a vault in one pool, this earned the attacker 305 on a 50,000 deposit and cost the other depositor 375 of 10,000. The 5% price anchor limits one round but does not stop it. Slippage limits do not help, because they are measured against the same pushed price. This must be solved before mainnet.
-- **The live vaults run contract code from before our last review.** The review found six bugs. They are fixed and tested in this repository, but not yet deployed. Until then the adapter admin, which is our deployer key, could move the LP tokens of the Soroswap, DeFindex and Aquarius adapters. [The full list is in the spec](docs/SPEC.md#4-contract-review-29-december-2026).
+- **The live vaults run the reviewed code.** Our own reviews of 29 December found the bugs [listed in the spec](docs/SPEC.md#4-contract-review-29-december-2026). The vaults were redeployed on 30 December with every fix. This was our review, not an outside audit.
 - **The post-quantum pause is a demonstration.** Its private key was created for the test and then discarded. The guardian's normal key is the one in use.
 - **No confirmed outside depositors yet.** The deposits in the current vaults come from us and from our tests.
 

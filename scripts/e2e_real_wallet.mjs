@@ -17,8 +17,8 @@ const Sdk = require(path.resolve(here, "../web/node_modules/@stellar/stellar-sdk
 const BASE = process.argv[2] || "https://vane.aethereal.top";
 const EXT = process.env.VARIAL_DIR;
 if (!EXT) throw new Error("Set VARIAL_DIR to the unzipped extension folder");
-const VXLM = "CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB";
-const VUSDC = "CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU";
+const VXLM = "CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3";
+const VUSDC = "CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY";
 const XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 const server = patientServer(new Sdk.rpc.Server("https://soroban-testnet.stellar.org"));

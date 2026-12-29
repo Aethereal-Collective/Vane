@@ -189,7 +189,7 @@ Write-Host "=== 3. Deploying Fresh vEUR ==="
 $vEur = Deploy-Router $eurSac "Vane Yield EUR" "vEUR"
 $vEurSoroswap = Deploy-SoroswapAdapter $vEur $eurSac $pairEurXlm "Soroswap EURC/XLM LP" "soroswap" 3 680 3800 1500 9000 3500 "13000000"
 $vEurSoroswapB = Deploy-SoroswapAdapter $vEur $eurSac $pairEurUsdc "Soroswap EURC/USDC LP" "soroswap_b" 3 740 3800 1600 9000 3000 "10000000"
-$vEurSeedTx = Invoke-VaneCli $vEur "vane-deployer" @("deposit", $deployer, "4000000")
+$vEurSeedTx = Invoke-VaneCli $vEur "vane-deployer" @("deposit", $deployer, "3500000")
 Route-Venues $vEur @($vEurSoroswap, $vEurSoroswapB)
 Configure-Safeguards $vEur 1500
 Write-Host "vEUR: $vEur | Seed TX: $vEurSeedTx"

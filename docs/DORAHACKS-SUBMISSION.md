@@ -9,7 +9,7 @@ A Stellar yield vault that only puts your money where it has just proved it can 
 ## Links
 - **App:** https://vane.aethereal.top
 - **Code:** https://github.com/Aethereal-Collective/Vane
-- **Main contract (vXLM, Stellar testnet):** https://stellar.expert/explorer/testnet/contract/CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB
+- **Main contract (vXLM, Stellar testnet):** https://stellar.expert/explorer/testnet/contract/CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3
 
 ## Description
 Yield pages show an APY. They do not show whether you can leave. In a lending pool, withdrawals are paid from whatever has not been borrowed. On 22 February 2026 the YieldBlox pool on Blend was exploited, and in one transaction free USDC fell from 1,456,498 to 456,300.
@@ -25,13 +25,14 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 
 | What happened | Transaction |
 |---|---|
-| 1,600 XLM deposit. The same transaction tests the exit and sends 560 XLM to DeFindex | [18b9fc78](https://stellar.expert/explorer/testnet/tx/18b9fc784cc908eeb1ee4c01816046de594849cb6d5fc311207f99a6c35e0ec9) |
-| 400 XLM deposit. The same transaction tests the exit and sends 320 XLM to Soroswap | [f0996627](https://stellar.expert/explorer/testnet/tx/f0996627e9bc5e0c26214f9eed7f4cfd1437e57caa40d65fff6eb6ccb8b96dbb) |
+| 1,600 XLM deposit. The same transaction tests the exit and sends 560 XLM to DeFindex | [ac14b96a](https://stellar.expert/explorer/testnet/tx/ac14b96a31e707e9126d4e7e1b639c9bedd42cc3e78856fa6063f5d2b52b2a18) |
+| 400 XLM deposit. The same transaction tests the exit and sends 320 XLM to Soroswap | [84cc51a7](https://stellar.expert/explorer/testnet/tx/84cc51a757c80752a148eae8da1e5cc8f73164ef819429e2a0d4c76fa746da35) |
+| Rebalance: the allocator moves 150 XLM from Aquarius to Blend in one transaction | [5883f7e7](https://stellar.expert/explorer/testnet/tx/5883f7e742e4b541594c17508542c0c0feb3b3c55ee6682354578621b9726f03) |
 | Venue refused: 99.70% came back, 99.80% required (separate test vault with a stricter floor) | [9326b343](https://stellar.expert/explorer/testnet/tx/9326b343b479d18c7782c9a2c4d1a627769ee0ed8245f26b54c356c041e9a530) |
-| Withdrawal of 5 XLM | [795e9d42](https://stellar.expert/explorer/testnet/tx/795e9d424ff84d636ae69faca3349f518fd6b8d1276c514cb72d09b4d135ab34) |
-| Upgrade submitted, then revoked by the guardian | [2e81cf85](https://stellar.expert/explorer/testnet/tx/2e81cf853abfb73370340bdddca08be06dead8431e9e8dd7bb2227216c9acbf3) |
-| Post-quantum emergency pause | [4da7eb6f](https://stellar.expert/explorer/testnet/tx/4da7eb6f1980a4669c1f5822b9a9a7aafcfffd01c33169499a20e558df8b5757) |
-| Partner sub-account deposit (CAP-84) | [8a294ae3](https://stellar.expert/explorer/testnet/tx/8a294ae3d69a2205431a68f4337454531fe85da99b2b01bc3d37660340d1a672) |
+| Withdrawal of 5 XLM | [33fcf70a](https://stellar.expert/explorer/testnet/tx/33fcf70a39977aae6ebcd6cda6148e45161b62c483e455c0117624afa78b5e4c) |
+| Upgrade submitted, then revoked by the guardian | [4615e8d7](https://stellar.expert/explorer/testnet/tx/4615e8d78f84d883631d17ae22a75397d97f02f38082b40a22762d1b0689f850) |
+| Post-quantum emergency pause | [47f822c2](https://stellar.expert/explorer/testnet/tx/47f822c2d629bc4e2ec607f5c818af58a33210c9c029e48ae92e0b31cc222326) |
+| Partner sub-account deposit (CAP-84) | [d5ee7d46](https://stellar.expert/explorer/testnet/tx/d5ee7d4628dd1fa93e3c79b9ec3e94fb7d4630a040e25e3de38135380c42f052) |
 
 ### Innovation (25)
 - **Exit rehearsal.** The adapter runs the full trip and then always fails, so Soroban rolls back every step. The recovered share travels back in the error code with a one-time number, so a venue cannot forge a pass.
@@ -58,7 +59,7 @@ With the limits vXLM uses for Blend, the USDC cap would have gone from 10.7% to 
 - Testnet only, not audited. The deposits in the current vaults come from us and from our tests.
 - A rehearsal describes the present moment. It does not stop later price moves or impermanent loss.
 - LP positions are priced from the pool itself, without an oracle. A large trade can push that price for a moment and profit from it. This must be solved before mainnet.
-- Our last review found contract bugs that are fixed and tested in the repository but not yet in the live vaults. The spec lists them.
+- Our own reviews found contract bugs. The vaults were redeployed on 30 December with every fix, and the spec lists them.
 - Only Blend's rate is read live. Other rates are curator estimates and are labelled that way in the app.
 - Each deposit funds one venue. A large one can leave extra cash until the next deposit or an allocator call.
 - Aquarius is too heavy to test inside a deposit, so the allocator funds it. A withdrawal that empties it together with the other venues must be split.
