@@ -25,19 +25,19 @@ const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
 export const VANE_TESTNET_VAULTS = {
   usdc: {
-    routerId: "CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK",
+    routerId: "CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU",
     assetId: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     shareSymbol: "vUSDC",
     assetSymbol: "USDC",
   },
   xlm: {
-    routerId: "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN",
+    routerId: "CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB",
     assetId: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
     shareSymbol: "vXLM",
     assetSymbol: "XLM",
   },
   eur: {
-    routerId: "CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U",
+    routerId: "CBL3YRUWNB3QBPCCHP54NXXH73X37NNYSLWV6OUZFP2IYEBV7PO4FA7J",
     assetId: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
     shareSymbol: "vEUR",
     assetSymbol: "EURC",
@@ -125,8 +125,18 @@ export class VaneClient {
       .addOperation(contract.call(method, ...args))
       .setTimeout(60)
       .build();
-    const prepared = await this.server.prepareTransaction(tx);
-    return prepared.toXDR();
+    const sim = await this.server.simulateTransaction(tx);
+    if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+    // A deposit rehearses the venue's exit and rolls it back. The network counts those entries as writes,
+    // simulation does not.
+    const res = sim.transactionData.build().resources;
+    sim.transactionData.setResources(
+      Math.ceil(res.instructions * 1.05),
+      res.diskReadBytes,
+      res.writeBytes + 2_048
+    );
+    sim.minResourceFee = String(BigInt(sim.minResourceFee) * 2n);
+    return SorobanRpc.assembleTransaction(tx, sim).build().toXDR();
   }
 
   async getVaultState(): Promise<VaultState> {

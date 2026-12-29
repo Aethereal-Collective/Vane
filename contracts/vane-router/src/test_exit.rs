@@ -229,7 +229,11 @@ fn guard_off_sends_money_to_the_same_venue() {
 fn passing_venue_is_funded_and_refusal_is_recorded_at_the_exact_floor() {
     let h = setup(9_900);
     h.router.set_min_exit_bps(&9_900);
+    // Closed during the deposit, so only the explicit `route_to` calls below can fund it.
+    let caps = |s| h.router.set_adapter_caps(&h.thin.address, &4_000, &(1_000_000 * T), &s);
+    caps(AdapterStatus::WindDown);
     deposit(&h, 1_000 * T);
+    caps(AdapterStatus::Active);
     assert_eq!(h.router.route_to(&h.thin.address, &(50 * T)), 50 * T);
     assert_eq!(h.router.route_to(&h.thin.address, &(1_000 * T)), 350 * T);
     assert_eq!(h.router.route_to(&h.thin.address, &(1_000 * T)), 0);
@@ -366,4 +370,53 @@ fn a_new_fee_never_reaches_old_gains() {
         h.router.harvest_and_accrue();
         assert_eq!(h.router.balance_of(&h.roles.fee_receiver), settled);
     }
+}
+
+#[test]
+fn deposits_fund_one_tested_venue_each_without_an_operator() {
+    let h = setup(10_000);
+    h.router.set_min_exit_bps(&9_900);
+    // Equal room, so the higher score (thin) goes first and the next deposit fills the other venue.
+    deposit(&h, 1_000 * T);
+    assert_eq!((h.thin.real_assets(), h.good.real_assets()), (400 * T, 0));
+    deposit(&h, 1_000 * T);
+    assert_eq!(h.thin.real_assets(), 400 * T);
+    assert!(h.good.real_assets() >= 400 * T);
+}
+
+#[test]
+fn a_refused_venue_does_not_block_the_next_deposit() {
+    let h = setup(9_000);
+    h.router.set_min_exit_bps(&9_900);
+    let (u, shares) = deposit(&h, 1_000 * T);
+    assert!(shares > 0);
+    assert_eq!(h.router.get_vault_state().idle_assets, 1_000 * T);
+    deposit(&h, 1_000 * T);
+    assert_eq!(h.thin.real_assets(), 0);
+    let good = h.good.real_assets();
+    assert!(good >= 400 * T);
+
+    // Repaired venue: still skipped inside the hour, funded at its end.
+    h.thin.set_exit(&10_000);
+    h.env.ledger().with_mut(|l| l.timestamp += 3_599);
+    deposit(&h, 10 * T);
+    assert_eq!(h.thin.real_assets(), 0);
+    h.env.ledger().with_mut(|l| l.timestamp += 1);
+    deposit(&h, 10 * T);
+    assert!(h.thin.real_assets() > 0);
+    assert!(h.router.withdraw(&u, &shares) > 0);
+}
+
+#[test]
+fn deposits_only_reach_venues_in_the_supply_queue() {
+    let h = setup(10_000);
+    h.router.set_min_exit_bps(&9_900);
+    h.router
+        .set_supply_queue(&vec![&h.env, h.good.address.clone()]);
+    deposit(&h, 1_000 * T);
+    deposit(&h, 1_000 * T);
+    assert_eq!(h.thin.real_assets(), 0);
+    assert!(h.good.real_assets() >= 400 * T);
+    // The allocator can still fund the other venue on purpose.
+    assert!(h.router.route_to(&h.thin.address, &(10 * T)) > 0);
 }

@@ -20,21 +20,24 @@ const DEPLOYER = "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
 
 const VAULTS = {
   usdc: {
-    router: "CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK",
+    router: "CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU",
     asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-    adapter: "CBLHBAWITF2PLUATFMGKN6MD74ERRSNGOFTHGLDARRGHTFI7HN7MGQ3R",
+    adapter: "CAZAQSLZDUODFDW3F3HQCOIC2Q7MH2F6NAZRX4V7C2UT4V6KXSN6XXQ3",
   },
   xlm: {
-    router: "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN",
+    router: "CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB",
     asset: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-    blendAdapter: "CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP",
+    blendAdapter: "CCB6GLLMH4EWU44LXUO2GFOG4SIHT2ZGZMC4FGEORFNH6IWAQJOI5MNA",
   },
   eur: {
-    router: "CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U",
+    router: "CBL3YRUWNB3QBPCCHP54NXXH73X37NNYSLWV6OUZFP2IYEBV7PO4FA7J",
     asset: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
-    adapter: "CCRM634IPWKKIGC7ZAP6KHQ3PIIFRLLEPAGXLGBEC2W5UJM2CR6N4NY4",
+    adapter: "CCJSVETY3TR2TEWIJ6G4DS5MDZXC74TXXR2O3PJ5BV33UV2PTJYUOMJE",
   },
 };
+
+// Any testnet account that holds more than 5,000 XLM. Nothing is signed or sent.
+const DEPOSIT_SOURCE = "GAUQYEAHHR3YIZWT77TAXVX4YKIS7DY2SLS7PCWNM4GRVMUVTOCMCWOK";
 
 async function sim(contractId, method, args = [], enforceAuth = false) {
   const contract = new Contract(contractId);
@@ -357,15 +360,38 @@ await check("Hack", "Unauthorized withdraw from deployer shares rejected", async
   return r.error;
 });
 
+// A deposit tests and funds a venue by itself, so every size must fit one transaction.
+await check("Exit", "vXLM deposits from 1 to 5,000 XLM fit one transaction", async () => {
+  const sizes = [1, 20, 50, 100, 200, 400, 1_000, 5_000];
+  const res = await Promise.all(
+    sizes.map((n) =>
+      sim(VAULTS.xlm.router, "deposit", [
+        new Address(DEPOSIT_SOURCE).toScVal(),
+        nativeToScVal(BigInt(n) * 10_000_000n, { type: "i128" }),
+      ])
+    )
+  );
+  const bad = res.map((r, i) => (r.ok ? "" : `${sizes[i]} XLM: ${r.error.slice(0, 80)}`)).filter(Boolean);
+  assert(bad.length === 0, bad.join("; "));
+  return `${sizes.length} sizes`;
+});
+
 // --- 6. EXPLOIT CASES (4) ---
-await check("Exploit", "Permissionless force_deallocate on healthy vXLM DeFindex pool blocked (#32)", async () => {
+await check("Exploit", "Permissionless force_deallocate on a healthy pool is refused (#32) or only refills the cash buffer", async () => {
   const r = await sim(VAULTS.xlm.router, "force_deallocate", [
     new Address(DUMMY_SOURCE).toScVal(),
-    new Address("CCHVQROUOZ3SIFECSY5KTDT7BY4QRZ2PZF4FD5K2CZQ7HXJ3IPYLYFDV").toScVal(),
-    nativeToScVal(10_000_000n, { type: "i128" }),
+    new Address("CAIJ533ZJXYSS6EXHQ472PICRR7PLJ25FE4NA5ZAXMUQH6DXYDB73OUW").toScVal(),
+    nativeToScVal(1_000_000_000n, { type: "i128" }),
   ]);
-  assert(!r.ok && r.error.includes("#32"), `unexpected: ${r.error || r.ok}`);
-  return r.error;
+  if (!r.ok) {
+    assert(r.error.includes("#32"), `unexpected: ${r.error}`);
+    return r.error;
+  }
+  const { value: v } = await sim(VAULTS.xlm.router, "get_vault_state");
+  const missing = (v.total_assets * BigInt(v.idle_buffer_bps)) / 10_000n - v.idle_assets;
+  // Yield between the two reads can move the target by a few units.
+  assert(r.value <= missing + 1_000n, `pulled ${r.value}, buffer was short by ${missing}`);
+  return `asked for 1000000000, got ${r.value}, buffer short by ${missing}`;
 });
 
 await check("Exploit", "Timelock bypass accept_fee_increase rejected (#26)", async () => {

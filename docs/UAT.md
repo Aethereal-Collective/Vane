@@ -8,13 +8,13 @@ Results from 29 December 2026.
 
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
-| **Smart contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (109), `vane-zapper` (11), `vane-adapter-soroswap` (5), `vane-adapter-blend` (4), `vane-adapter-defindex` (3), `vane-adapter-aquarius` (2) | **134/134** |
-| **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 17 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **17/17 caught** |
-| **Live testnet checks** | `cd web && npm run uat:live` | Real RPC calls with exact error codes, plus an exit rehearsal of every venue | **32/32** |
+| **Smart contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (112), `vane-zapper` (11), `vane-adapter-soroswap` (5), `vane-adapter-blend` (4), `vane-adapter-defindex` (3), `vane-adapter-aquarius` (2) | **137/137** |
+| **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 20 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **20/20 caught** |
+| **Live testnet checks** | `cd web && npm run uat:live` | Real RPC calls with exact error codes, plus an exit rehearsal of every venue | **33/33** |
 | **Zero-key verifier** | `node scripts/verify_testnet_readonly.mjs` | State, roles, storage lifetime, transaction proofs | **33/33** |
 | **Browser** | `node scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | Real Chrome with real testnet transactions | **128/128** (35 + 30 + 33 + 30) |
 | **Web units** | `cd web && npm test` | Risk, routing, API, MCP, currency, agent | **59/59** |
-| **Packages and services** | `npm test` in each folder | SDK (4), CLI (3), MCP (3), keeper (4), indexer (2) | **16/16** |
+| **Packages and services** | `npm test` in each folder | SDK (4), CLI (4), MCP (3), keeper (4), indexer (2) | **17/17** |
 | **Production build** | `cd web && npm run build` | `tsc -b && vite build` | **0 errors** |
 
 ---
@@ -23,17 +23,17 @@ Results from 29 December 2026.
 
 | Vault | Router | First deposit |
 | :--- | :--- | :--- |
-| **vXLM (main product)** | `CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN` | [1,600 XLM](https://stellar.expert/explorer/testnet/tx/b9ae55b335daa6831219564e2088c0a62e9104c4cb904a7fb0debceee57900e1) |
-| **vUSDC (experimental)** | `CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK` | [20 USDC](https://stellar.expert/explorer/testnet/tx/e7cb27a7d6cbdf760ef7362a821d5e681ed6fed2f84b9a94a61b48ceca7d7d61) |
-| **vEUR (experimental)** | `CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U` | [0.40 EURC](https://stellar.expert/explorer/testnet/tx/772522c319ea1fa01ca32b6fc56444d1d68c1f03dda6e3466089dc7e2439afee) |
+| **vXLM (main product)** | `CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB` | [1,600 XLM](https://stellar.expert/explorer/testnet/tx/18b9fc784cc908eeb1ee4c01816046de594849cb6d5fc311207f99a6c35e0ec9) |
+| **vUSDC (experimental)** | `CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU` | [20 USDC](https://stellar.expert/explorer/testnet/tx/aa03d260db4c2134f9333ee13498ca95707b2598eb7415281398a0cf23ea62b3) |
+| **vEUR (experimental)** | `CBL3YRUWNB3QBPCCHP54NXXH73X37NNYSLWV6OUZFP2IYEBV7PO4FA7J` | [0.40 EURC](https://stellar.expert/explorer/testnet/tx/9992e20717d1008c5ff901ba17324380e02c03c71cc111971f1a4c17d1fa6b98) |
 
 ---
 
 ## 3. Test Matrix
 
 ### Exit Rehearsal
-- **Contracts (`test_exit.rs`, 9 tests):** a venue that cannot pay back gets nothing and the same venue is funded with the guard off; the exact floor passes and one basis point less is refused; a rehearsal changes no balance; a venue cannot forge a pass; rebalancing into a failing venue reverts; the floor only rises under a timelock; one broken venue does not trap depositors; a new fee never reaches old gains.
-- **Live testnet (`3/3`):** every funded venue returns at least 99%, the curator key cannot lower the floor (`#19`), and `withdraw_degraded` is refused while all venues answer (`#43`).
+- **Contracts (`test_exit.rs`, 12 tests):** a venue that cannot pay back gets nothing and the same venue is funded with the guard off; the exact floor passes and one basis point less is refused; a rehearsal changes no balance; a venue cannot forge a pass; rebalancing into a failing venue reverts; the floor only rises under a timelock; one broken venue does not trap depositors; a new fee never reaches old gains; each deposit funds one tested venue without an operator; a refused venue does not block the next deposit; deposits only reach venues in the supply queue.
+- **Live testnet (`4/4`):** vXLM deposits from 1 to 5,000 XLM fit one transaction, every funded venue returns at least 99%, the curator key cannot lower the floor (`#19`), and `withdraw_degraded` is refused while all venues answer (`#43`).
 
 ### A. Normal Cases
 - **Contracts (`test_uat_normal_isolated_multi_vault_metadata_and_lifecycle`):** 3 isolated vaults (`vUSDC`, `vXLM`, `vEUR`) with independent SACs, metadata, deposit, yield accrual, HWM fee split, and full withdrawal.
@@ -67,9 +67,9 @@ Results from 29 December 2026.
 
 ---
 
-## 4. Mutation Testing (17/17 Killed)
+## 4. Mutation Testing (20/20 Killed)
 
-Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 17 targeted security/accounting mutations into `contracts/vane-router/src/lib.rs` and verifying each is caught by `cargo test`. Notably, `M04_MAX_RATE_VELOCITY` caught and led to fixing a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
+Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 20 targeted security/accounting mutations into `contracts/vane-router/src/lib.rs` and verifying each is caught by `cargo test`. Notably, `M04_MAX_RATE_VELOCITY` caught and led to fixing a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
 
 | Mutant ID | Injected Fault | Target Guard | Result |
 | :--- | :--- | :--- | :--- |
@@ -90,3 +90,6 @@ Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 17 targe
 | `M15_EXIT_FLOOR_RATCHET` | Lower the floor under a timelock | Governance limits | **KILLED** |
 | `M16_DEGRADED_BYPASS` | Allow degraded exits while all venues answer | Fee bypass protection | **KILLED** |
 | `M17_ZERO_FEE_HWM` | Leave the high-water mark behind at a zero fee | Fees on old gains | **KILLED** |
+| `M18_AUTO_ROUTE_OFF` | Leave deposits idle while the exit test is on | Automatic routing | **KILLED** |
+| `M19_REFUSED_VENUE_SKIP` | Keep retrying a venue that was just refused | Automatic routing | **KILLED** |
+| `M20_SUPPLY_QUEUE_FILTER` | Fund a venue the curator left out of the queue | Automatic routing | **KILLED** |

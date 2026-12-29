@@ -31,8 +31,13 @@
 ## ADR-008: Rehearse the Exit Before Funding a Venue
 - **Decision:** A venue receives money only after the router has rehearsed the full trip (deposit, complete withdrawal) in the same transaction and measured at least `min_exit_bps` coming back. The adapter always fails at the end of the rehearsal, which rolls everything back, and carries the result in the error code.
 - **Rationale:** APY, utilization and risk scores describe a venue. A rehearsal tests the one thing a depositor needs, which is that the money can leave. Rolling back by failing needs no trusted cleanup code.
-- **Consequences:** Compute cost limits this to one venue per transaction, so deposits wait in cash for the allocator. The test covers the present moment only and says nothing about later price moves.
+- **Consequences:** Each transaction rehearses at most one venue. See ADR-010 for how deposits use it. The test covers the present moment only and says nothing about later price moves.
 
 ## ADR-009: A Broken Venue Must Not Trap Everyone
 - **Decision:** `withdraw_degraded` lets a depositor leave while a venue cannot be read. That venue counts as zero for the person leaving, who states the minimum they accept.
 - **Rationale:** Normal withdrawals need every venue to report a balance, so one failing venue could block all exits. Those who leave early give up their claim on it, and those who stay keep any later recovery.
+
+## ADR-010: A Deposit Funds One Tested Venue by Itself
+- **Decision:** With the exit floor on, `deposit` and `route_idle` rehearse and fund the one venue with the most room under its caps. Score breaks ties. A refused venue is skipped for one hour. When a supply queue is set, only venues in it take part.
+- **Rationale:** An earlier version left new deposits in cash until an operator called `route_to`. Morpho Vault V2 forwards each deposit to one `liquidityAdapter` (`VaultV2.enter`), and Yearn V3 with `auto_allocate` sends it to `default_queue[0]`. Vane does the same with the exit test in front. MetaMorpho V1 likewise supplies deposits only to markets in its `supplyQueue`. Choosing by room instead of a fixed venue lets later deposits fill the rest, because every deposit also raises the first venue's cap.
+- **Consequences:** The curator must leave out any venue whose rehearsal does not fit inside a deposit, because a budget error cannot be caught and would fail the whole deposit. On vXLM that is Aquarius, which made every deposit of 200 XLM or more fail in simulation before the queue applied. It is also last in the withdraw queue. The deposit succeeds even when the venue is refused. If the vault changes between simulation and execution, a deposit can fail without moving money and must be sent again. Extra cash from a large deposit waits for the next deposit or for `route_to`.

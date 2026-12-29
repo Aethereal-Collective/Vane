@@ -1,3 +1,4 @@
+import { withRehearsalHeadroom } from "./headroom.js";
 import {
   Account,
   Address,
@@ -63,7 +64,7 @@ function encodeMuxedContractAddress(contractId: string, muxedId: number | bigint
   return base32Encode(full);
 }
 
-const DEFAULT_ROUTER_ID = "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN";
+const DEFAULT_ROUTER_ID = "CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB";
 const VANE_ZAPPER_ID = "CBNGQQMKT4TV76SXFQHWBNXKPDGLBT5GVOT72RSPDMY2MCA27T7OBHB7";
 const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
 const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
@@ -1072,7 +1073,10 @@ export async function handleMcpRpcRequest(
         .addOperation(contract.call(methodName, ...opArgs))
         .setTimeout(180)
         .build();
-      const prepared = await server.prepareTransaction(built);
+      const prepared = SorobanRpc.assembleTransaction(
+        built,
+        withRehearsalHeadroom(await server.simulateTransaction(built))
+      ).build();
       payload = {
         networkPassphrase: Networks.TESTNET,
         vaultId: resolvedVault.id,
@@ -1130,7 +1134,10 @@ export async function handleMcpRpcRequest(
         .addOperation(contract.call(methodName, ...opArgs))
         .setTimeout(180)
         .build();
-      const prepared = await server.prepareTransaction(built);
+      const prepared = SorobanRpc.assembleTransaction(
+        built,
+        withRehearsalHeadroom(await server.simulateTransaction(built))
+      ).build();
       payload = {
         networkPassphrase: Networks.TESTNET,
         vaultId: resolvedVault.id,
@@ -1266,7 +1273,10 @@ export async function handleMcpRpcRequest(
         .addOperation(contract.call(contractMethod, ...opArgs))
         .setTimeout(180)
         .build();
-      const prepared = await server.prepareTransaction(built);
+      const prepared = SorobanRpc.assembleTransaction(
+        built,
+        withRehearsalHeadroom(await server.simulateTransaction(built))
+      ).build();
 
       payload = {
         networkPassphrase: Networks.TESTNET,

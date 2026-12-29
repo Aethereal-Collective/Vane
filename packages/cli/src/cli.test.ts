@@ -35,6 +35,14 @@ describe("@vane/cli", () => {
     expect(() => buildCommandCall(parseCliArgs(["route-to", SAMPLE_CONTRACT, "0"]))).toThrow();
   });
 
+  it("builds a deposit and refuses a bad amount", () => {
+    const call = buildCommandCall(parseCliArgs(["deposit", SAMPLE_ADDR, "500", "7"]));
+    expect(call.method).toBe("deposit_with_partner");
+    expect(call.argSummary).toEqual([SAMPLE_ADDR, "500", "7"]);
+    expect(() => buildCommandCall(parseCliArgs(["deposit", SAMPLE_ADDR, "0"]))).toThrow();
+    expect(() => buildCommandCall(parseCliArgs(["deposit", SAMPLE_ADDR]))).toThrow();
+  });
+
   it("rejects invalid arguments cleanly", () => {
     expect(() => buildCommandCall(parseCliArgs(["pause", "maybe"]))).toThrow();
     expect(() => buildCommandCall(parseCliArgs(["rebalance", SAMPLE_CONTRACT]))).toThrow();

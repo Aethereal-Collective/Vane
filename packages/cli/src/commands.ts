@@ -75,6 +75,23 @@ export function buildCommandCall(parsed: ParsedCommand): PreparedCall {
         argSummary: [adapter, maxStr],
       };
     }
+    case "deposit": {
+      const [user, amountStr, partner = "0"] = args;
+      if (!user || !/^[1-9]\d*$/.test(amountStr ?? "") || !/^\d+$/.test(partner)) {
+        throw new Error("Usage: deposit <USER_ADDRESS> <AMOUNT_STROOPS> [PARTNER_ID]");
+      }
+      return {
+        readOnly: false,
+        method: "deposit_with_partner",
+        args: [
+          new Address(user).toScVal(),
+          nativeToScVal(BigInt(amountStr), { type: "i128" }),
+          nativeToScVal(1n, { type: "i128" }),
+          nativeToScVal(Number(partner), { type: "u32" }),
+        ],
+        argSummary: [user, amountStr, partner],
+      };
+    }
     case "exit-leg": {
       const [adapter] = args;
       if (!adapter) throw new Error("Usage: exit-leg <ADAPTER_ID>");

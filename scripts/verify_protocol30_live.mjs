@@ -113,7 +113,43 @@ async function sendContractTx(contractId, method, args, signer = keypair) {
     .setTimeout(60)
     .build();
 
-  const prepared = await server.prepareTransaction(built);
+  return submitWithHeadroom(built, method, signer);
+}
+
+// The stellar CLI cannot add write headroom, which any call that rehearses an exit needs.
+// It still builds the transaction, because it knows how to encode `W...` sub-account addresses.
+// A failed transaction moves nothing, so it is sent again. `mint` signs an exact cost, and that cost can
+// change by a few units between simulation and execution.
+async function sendCliTx(alias, method, cliArgs, signer, tries = 4) {
+  try {
+    return await sendCliTxOnce(alias, method, cliArgs, signer);
+  } catch (err) {
+    if (tries <= 1 || !/failed on/.test(String(err))) throw err;
+    return sendCliTx(alias, method, cliArgs, signer, tries - 1);
+  }
+}
+
+async function sendCliTxOnce(alias, method, cliArgs, signer) {
+  const xdrText = execSync(
+    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source ${alias} --network testnet --build-only -- ${method} ${cliArgs}`,
+    { encoding: "utf8" }
+  ).trim();
+  const raw = TransactionBuilder.fromXDR(xdrText, Networks.TESTNET);
+  const built = TransactionBuilder.cloneFrom(raw, { fee: "200000" }).setTimeout(60).build();
+  return submitWithHeadroom(built, method, signer);
+}
+
+async function submitWithHeadroom(built, method, signer) {
+  const sim = await server.simulateTransaction(built);
+  if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(`${method}: ${sim.error}`);
+  const limits = sim.transactionData.build().resources;
+  sim.transactionData.setResources(
+    Math.ceil(limits.instructions * 1.05),
+    limits.diskReadBytes,
+    limits.writeBytes + 2_048
+  );
+  sim.minResourceFee = String(BigInt(sim.minResourceFee) * 2n);
+  const prepared = SorobanRpc.assembleTransaction(built, sim).build();
   prepared.sign(signer);
   const sent = await server.sendTransaction(prepared);
   if (sent.status === "ERROR") {
@@ -175,10 +211,10 @@ async function main() {
   // 1. Set liquidity-first Withdraw Queue across the 5 real CPI adapters (Curator role)
   const queueOrder = [
     envVars.VITE_ADAPTER_DEFINDEX_ID,
+    envVars.VITE_ADAPTER_BLEND_ID,
     envVars.VITE_ADAPTER_SOROSWAP_ID,
     envVars.VITE_ADAPTER_SOROSWAP_B_ID,
     envVars.VITE_ADAPTER_AQUARIUS_ID,
-    envVars.VITE_ADAPTER_BLEND_ID,
   ].filter(Boolean);
   const wqTx = await sendContractTx(
     ROUTER_ID,
@@ -188,23 +224,20 @@ async function main() {
   );
   console.log("set_withdraw_queue TX:", wqTx.hash);
 
-  // 2. CAP-84 W... Muxed Contract Sub-Account Deposit via stellar CLI
+  // 2. CAP-84 W... Muxed Contract Sub-Account Deposit
   const muxedStrkey = encodeMuxedContractAddress(ROUTER_ID, 1042);
   console.log("Computed CAP-84 W... Muxed Address:", muxedStrkey);
-  const muxedCliOut = execSync(
-    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- deposit_muxed --user ${deployerPub} --vault_subaccount ${muxedStrkey} --amount 1000000000 --min_shares_out 900000000`,
-    { encoding: "utf8" }
+  const muxedTx = await sendCliTx(
+    "vane-deployer",
+    "deposit_muxed",
+    `--user ${deployerPub} --vault_subaccount ${muxedStrkey} --amount 1000000000 --min_shares_out 900000000`,
+    keypair
   );
-  // Query Horizon for deployer's latest transaction hash for deposit_muxed
-  const recentTxsRes = await fetch(
-    `${HORIZON_URL}/accounts/${deployerPub}/transactions?order=desc&limit=5`
-  );
-  const recentTxs = await recentTxsRes.json();
-  const muxedTxHash = recentTxs?._embedded?.records?.[0]?.hash || "";
+  const muxedTxHash = muxedTx.hash;
   const muxedVol = await readContract(ROUTER_ID, "muxed_volume", [
     nativeToScVal(1042, { type: "u64" }),
   ]);
-  console.log("CAP-84 deposit_muxed TX:", muxedTxHash, "muxed_volume(1042):", String(muxedVol), "cli:", muxedCliOut.trim());
+  console.log("CAP-84 deposit_muxed TX:", muxedTxHash, "muxed_volume(1042):", String(muxedVol));
 
   // 3. CAP-87 NIST FIPS-204 ML-DSA-65 Guardian Key (Owner sets) + Pause + Unpause
   const kp = ml_dsa65.keygen();
@@ -260,11 +293,12 @@ async function main() {
   }
 
   // 4. ERC-4626 Exact-Out Symmetry: mint() & withdraw_assets() via Protocol 30 stellar CLI
-  execSync(
-    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-deployer --network testnet -- mint --user ${deployerPub} --shares 50000000 --max_assets_in 60000000`,
-    { encoding: "utf8" }
+  const { hash: mintHash } = await sendCliTx(
+    "vane-deployer",
+    "mint",
+    `--user ${deployerPub} --shares 50000000 --max_assets_in 60000000`,
+    keypair
   );
-  const mintHash = await latestHorizonTx();
   console.log("ERC-4626 mint(5 vUSDC) TX:", mintHash);
 
   execSync(
@@ -348,11 +382,12 @@ async function main() {
   }
 
   const muxed2048Str = encodeMuxedContractAddress(ROUTER_ID, 2048);
-  execSync(
-    `"${stellarExe}" contract invoke --id ${ROUTER_ID} --source vane-allocator --network testnet -- reconcile_muxed_surplus --vault_subaccount ${muxed2048Str} --amount 100000000 --min_shares_out 1`,
-    { encoding: "utf8" }
+  const { hash: reconcileHash } = await sendCliTx(
+    "vane-allocator",
+    "reconcile_muxed_surplus",
+    `--vault_subaccount ${muxed2048Str} --amount 100000000 --min_shares_out 1`,
+    allocatorKeypair
   );
-  const reconcileHash = await latestAllocatorHorizonTx();
   console.log("CAP-84 reconcile_muxed_surplus(#2048, 10 XLM) TX:", reconcileHash);
 
   const muxed9999Str = encodeMuxedContractAddress(ROUTER_ID, 9999);

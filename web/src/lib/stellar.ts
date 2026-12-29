@@ -1,3 +1,4 @@
+import { withRehearsalHeadroom } from "./headroom";
 import {
   Address,
   Asset,
@@ -605,7 +606,7 @@ function formatContractError(err: unknown): Error {
   }
   if (/Error\(Budget,\s*ExceededLimit\)/i.test(raw)) {
     return new Error(
-      "This multi-hop route exceeded Soroban's single-transaction compute limit. Select Direct Pool or Stellar SDEX, or try a smaller amount."
+      "This is too much work for one Stellar transaction. Split a large withdrawal into smaller parts. For a deposit from another token, pick Direct Pool or Stellar SDEX."
     );
   }
   if (/tx_insufficient_balance|op_underfunded/i.test(raw)) {
@@ -644,16 +645,7 @@ async function submitContractCall(
 
   let prepared: ReturnType<TransactionBuilder["build"]>;
   try {
-    const sim = await server.simulateTransaction(tx);
-    if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
-    // A rolled-back exit rehearsal leaves entries that simulation does not count as writes but the network does.
-    const res = sim.transactionData.build().resources;
-    sim.transactionData.setResources(
-      Math.ceil(res.instructions * 1.05),
-      res.diskReadBytes,
-      res.writeBytes + 2_048
-    );
-    sim.minResourceFee = String(BigInt(sim.minResourceFee) * 2n);
+    const sim = withRehearsalHeadroom(await server.simulateTransaction(tx));
     prepared = SorobanRpc.assembleTransaction(tx, sim).build();
   } catch (err) {
     throw formatContractError(err);

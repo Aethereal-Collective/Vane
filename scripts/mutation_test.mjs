@@ -125,6 +125,27 @@ const MUTANTS = [
     replace: "total_shares > 0 && fee_bps == 0 && false {",
     filter: "a_new_fee_never_reaches_old_gains",
   },
+  {
+    id: "M18_AUTO_ROUTE_OFF",
+    desc: "Leave deposits idle while the exit guard is on",
+    target: "        let mut best_room: i128 = 0;\n",
+    replace: "        let mut best_room: i128 = 0;\n        if pick_one {\n            return Ok(0);\n        }\n",
+    filter: "deposits_fund_one_tested_venue_each_without_an_operator",
+  },
+  {
+    id: "M19_REFUSED_VENUE_SKIP",
+    desc: "Keep retrying a venue that was just refused",
+    target: "|| Self::exit_recently_refused(env, &cfg.adapter)",
+    replace: "|| (false && Self::exit_recently_refused(env, &cfg.adapter))",
+    filter: "a_refused_venue_does_not_block_the_next_deposit",
+  },
+  {
+    id: "M20_SUPPLY_QUEUE_FILTER",
+    desc: "Let a deposit fund a venue the curator left out of the queue",
+    target: "if pick_one && !supply_queue.contains(&cfg.adapter) {",
+    replace: "if false && pick_one && !supply_queue.contains(&cfg.adapter) {",
+    filter: "deposits_only_reach_venues_in_the_supply_queue",
+  },
 ];
 
 const original = readFileSync(LIB_PATH, "utf8");

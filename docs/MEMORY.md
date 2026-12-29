@@ -50,13 +50,15 @@
 - **Verification Matrix:** `103/103` Rust `cargo test`, `10/10` Mutation Testing KILLED (`scripts/mutation_test.mjs`), `28/28` Live Testnet UAT (`npm run uat:live`), `24/24` Web Vitest, `4/4` `@vane/sdk`, `2/2` `@vane/cli`.
 
 ## Exit Rehearsal Deployment (2026-12-29)
-- **vXLM Router (main product):** `CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN`
-  - Blend `CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP`, DeFindex `CCHVQROUOZ3SIFECSY5KTDT7BY4QRZ2PZF4FD5K2CZQ7HXJ3IPYLYFDV`, Soroswap `CAFHL3V553V6IF4LBKLJ5RPLBMQGNZZ4DVCGLQW6PUWRQSCLHWEUMZUD`, Soroswap bUSDC `CCMCVZPBHTIWTXN6NCKXPV647PO2DOHJBFHQ7HLYD42GWV6TMOZW3GFB`, Aquarius `CBBCSN7UHS6NA3T2H52F5HN26DA3IIP6KVL2UF4EFKPX3SG52S2AEJE6`
-- **vUSDC Router (experimental):** `CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK`
-- **vEUR Router (experimental):** `CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U`
+- **vXLM Router (main product):** `CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB`
+  - Blend `CCB6GLLMH4EWU44LXUO2GFOG4SIHT2ZGZMC4FGEORFNH6IWAQJOI5MNA`, DeFindex `CAIJ533ZJXYSS6EXHQ472PICRR7PLJ25FE4NA5ZAXMUQH6DXYDB73OUW`, Soroswap `CBZ5ZNTUSANJQBPQ3BYLXUJLMZDXCM35WT5DGCFNXR5USSNU752H45AS`, Soroswap bUSDC `CA6AFZTYUC3X22L5MML4XEYOYXL5GFHTJKUE2NCEDYRJKSTAQR4VZMRD`, Aquarius `CCEGUG2UQ7TTERKUWCF5IK7H2COJWBVK35XJKAV5SQ327LSCXBY4J67N`
+- **vUSDC Router (experimental):** `CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU`
+- **vEUR Router (experimental):** `CBL3YRUWNB3QBPCCHP54NXXH73X37NNYSLWV6OUZFP2IYEBV7PO4FA7J`
 - **Settings:** `min_exit_bps = 9900`, `timelock_seconds = 86400`, `max_rate_bps = 20000`, `profit_unlock_period = 21600`
 - **Refusal proof (separate test router `CAWRI2PGLJRP3VVL5UJEX6JUS6VTN2KFU5HCC775DSGFSHDKXCZ7DPAX`, floor 9980):** `9326b343b479d18c7782c9a2c4d1a627769ee0ed8245f26b54c356c041e9a530`, recovered 9970
 - **Lesson:** simulated `writeBytes` are too low for a rolled-back rehearsal (144 bytes short). Every sender adds 2,048 bytes.
-- **Lesson:** `route_idle` and `deposit` leave money idle while the exit floor is on. The allocator must call `route_to` per venue.
+- **Lesson:** a deposit now tests and funds one venue itself (ADR-010). It used 50M to 69M of the 400M instruction limit with five venues attached.
+- **Lesson:** Aquarius is the heavy venue. With it in the automatic path, deposits of 200 XLM or more failed with `Budget, ExceededLimit`. Keep it out of the supply queue and last in the withdraw queue. `uat_live_testnet.mjs` simulates deposits from 1 to 5,000 XLM to catch this.
 - **PQ key:** set on vXLM only, and its private key was discarded after the proof.
+- **Replaced the same day:** vXLM `CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN`, vUSDC `CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK`, vEUR `CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U`. Their deposits waited for an operator. Depositors can still withdraw.
 - The routers from 2026-12-24 and later stay live and untouched, but the app no longer uses them.

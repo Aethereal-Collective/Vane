@@ -9,7 +9,7 @@ A Stellar yield vault that only puts your money where it has just proved it can 
 ## Links
 - **App:** https://vane.aethereal.top
 - **Code:** https://github.com/Aethereal-Collective/Vane
-- **Main contract (vXLM, Stellar testnet):** https://stellar.expert/explorer/testnet/contract/CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN
+- **Main contract (vXLM, Stellar testnet):** https://stellar.expert/explorer/testnet/contract/CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB
 
 ## Description
 Yield pages show an APY. They do not show whether you can leave. In a lending pool, withdrawals are paid from whatever has not been borrowed. On 22 February 2026 the YieldBlox pool on Blend was exploited, and in one transaction free USDC fell from 1,456,498 to 456,300.
@@ -25,17 +25,17 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 
 | What happened | Transaction |
 |---|---|
-| 1,600 XLM deposit into vXLM | [b9ae55b3](https://stellar.expert/explorer/testnet/tx/b9ae55b335daa6831219564e2088c0a62e9104c4cb904a7fb0debceee57900e1) |
-| Exit rehearsed, then 700 XLM sent to DeFindex | [fcd41d73](https://stellar.expert/explorer/testnet/tx/fcd41d73917ef67586cc481c34b07a99b447a33610a6b86c443c96f07d883fad) |
-| Exit rehearsed, then 116 XLM sent to Blend (cap already reduced by high utilization) | [abfcddc9](https://stellar.expert/explorer/testnet/tx/abfcddc9107b5f8807b500c50486f28417007cda562c33c959e82d065d4c236f) |
+| 1,600 XLM deposit. The same transaction tests the exit and sends 560 XLM to DeFindex | [18b9fc78](https://stellar.expert/explorer/testnet/tx/18b9fc784cc908eeb1ee4c01816046de594849cb6d5fc311207f99a6c35e0ec9) |
+| 400 XLM deposit. The same transaction tests the exit and sends 320 XLM to Soroswap | [f0996627](https://stellar.expert/explorer/testnet/tx/f0996627e9bc5e0c26214f9eed7f4cfd1437e57caa40d65fff6eb6ccb8b96dbb) |
 | Venue refused: 99.70% came back, 99.80% required (separate test vault with a stricter floor) | [9326b343](https://stellar.expert/explorer/testnet/tx/9326b343b479d18c7782c9a2c4d1a627769ee0ed8245f26b54c356c041e9a530) |
-| Withdrawal of 5 XLM | [563f1672](https://stellar.expert/explorer/testnet/tx/563f1672032e9fd237a09431d493e44107fa30319a02210a4f9ecfc0e640c462) |
-| Upgrade submitted, then revoked by the guardian | [1258a997](https://stellar.expert/explorer/testnet/tx/1258a997bd23fbd9e7b3fb193dab524e00d365ec4ae1e3f500e6decb54069297) |
-| Post-quantum emergency pause | [64192fde](https://stellar.expert/explorer/testnet/tx/64192fde7419d06b51c7f3b045dbd708a378a33b9936a206a9f304a683a729f2) |
-| Partner sub-account deposit (CAP-84) | [f7bd01cc](https://stellar.expert/explorer/testnet/tx/f7bd01ccbb97131a4d7c51f6faaea1865fb1aa3f02f134ed472b3746c2a6f6b0) |
+| Withdrawal of 5 XLM | [795e9d42](https://stellar.expert/explorer/testnet/tx/795e9d424ff84d636ae69faca3349f518fd6b8d1276c514cb72d09b4d135ab34) |
+| Upgrade submitted, then revoked by the guardian | [2e81cf85](https://stellar.expert/explorer/testnet/tx/2e81cf853abfb73370340bdddca08be06dead8431e9e8dd7bb2227216c9acbf3) |
+| Post-quantum emergency pause | [4da7eb6f](https://stellar.expert/explorer/testnet/tx/4da7eb6f1980a4669c1f5822b9a9a7aafcfffd01c33169499a20e558df8b5757) |
+| Partner sub-account deposit (CAP-84) | [8a294ae3](https://stellar.expert/explorer/testnet/tx/8a294ae3d69a2205431a68f4337454531fe85da99b2b01bc3d37660340d1a672) |
 
 ### Innovation (25)
 - **Exit rehearsal.** The adapter runs the full trip and then always fails, so Soroban rolls back every step. The recovered share travels back in the error code with a one-time number, so a venue cannot forge a pass.
+- **No operator in the main path.** Each deposit tests and funds one venue in the same transaction. Morpho Vault V2 and Yearn V3 also send a deposit to one designated venue; Vane adds the exit test.
 - **Degraded withdrawal.** A venue that stops answering is valued at zero for the person leaving, who states the minimum they accept. It cannot trap everyone else.
 - Also used from Protocol 30: contract sub-accounts (CAP-84) and a post-quantum emergency pause (CAP-87).
 
@@ -46,8 +46,8 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 - **Revenue:** 10% of gains above the high-water mark. No deposit, withdrawal or management fee.
 
 ### Code quality (20)
-- 134 contract tests. 17 of 17 injected faults are caught, and a fault that does not compile does not count.
-- 32 live testnet checks with exact error codes, including an exit rehearsal of every venue, and a 33-check verifier that needs no keys.
+- 137 contract tests. 20 of 20 injected faults are caught, and a fault that does not compile does not count.
+- 33 live testnet checks with exact error codes, including an exit rehearsal of every venue, and a 33-check verifier that needs no keys.
 - 128 browser checks against the live app, with real testnet transactions.
 - `scripts/replay_yieldblox.mjs` rebuilds the February exploit from mainnet ledger data, so our numbers can be checked.
 
@@ -58,7 +58,8 @@ With the limits vXLM uses for Blend, the USDC cap would have gone from 10.7% to 
 - Testnet only, not audited. The deposits in the current vaults come from us and from our tests.
 - A rehearsal describes the present moment. It does not stop later price moves or impermanent loss.
 - Only Blend's rate is read live. Other rates are curator estimates and are labelled that way in the app.
-- New deposits wait in cash until the allocator routes them, one venue per transaction.
+- Each deposit funds one venue. A large one can leave extra cash until the next deposit or an allocator call.
+- Aquarius is too heavy to test inside a deposit, so the allocator funds it. A withdrawal that empties it together with the other venues must be split.
 
 ## Demo video script (under 2 minutes)
 1. **0:00 to 0:20.** The question: "You see 8%. Can you get out?" Show the February numbers.

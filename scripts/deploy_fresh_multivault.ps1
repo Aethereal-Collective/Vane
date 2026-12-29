@@ -40,14 +40,6 @@ $rolesFile = Join-Path $env:TEMP "vane_roles_fresh.json"
   protocol_treasury = $deployer
 } | ConvertTo-Json -Compress | Set-Content -Path $rolesFile -Encoding ascii
 
-function Extract-Tx($output) {
-  $text = ($output | Out-String)
-  if ($text -match "explorer/testnet/tx/([0-9a-f]{64})") {
-    return $Matches[1]
-  }
-  return ""
-}
-
 # The public RPC sheds load before anything is sent, so repeating the same call is safe.
 $rpcBusy = "preflight queue full|-32004|Too Many Requests"
 
@@ -99,30 +91,34 @@ function Deploy-SoroswapAdapter($routerId, $assetId, $pairId, $name, $tag, $tier
   return $adp
 }
 
-# One venue per transaction. The contract rehearses the exit first; a refused venue stays unfunded.
 # Goes through the Vane CLI because it adds the write headroom a rolled-back rehearsal needs.
-function Route-Venues($routerId, $adapters) {
+function Invoke-VaneCli($routerId, $source, $cliArgs) {
   Push-Location (Join-Path $repoRoot "packages\cli")
   try {
     $env:VANE_ROUTER_ID = $routerId
-    $env:VANE_OPERATOR_SECRET = (& $stellar keys secret vane-allocator).Trim()
-    foreach ($a in $adapters) {
-      for ($try = 1; $try -le 8; $try++) {
-        $ErrorActionPreference = "Continue"
-        $out = (& npx.cmd tsx src/index.ts route-to $a 1000000000000 --send 2>&1 | Out-String)
-        $code = $LASTEXITCODE
-        $ErrorActionPreference = "Stop"
-        if ($code -eq 0 -or $out -notmatch $rpcBusy) { break }
-        Start-Sleep -Seconds (3 * $try)
-      }
-      if ($code -ne 0) { throw "route-to failed for ${a}: $out" }
-      $r = $out | ConvertFrom-Json
-      Write-Host "route_to $a sent $($r.result) tx $($r.hash)"
+    $env:VANE_OPERATOR_SECRET = (& $stellar keys secret $source).Trim()
+    for ($try = 1; $try -le 8; $try++) {
+      $ErrorActionPreference = "Continue"
+      $out = (& npx.cmd tsx src/index.ts @cliArgs --send 2>&1 | Out-String)
+      $code = $LASTEXITCODE
+      $ErrorActionPreference = "Stop"
+      # A transaction that failed on-chain changed nothing. It happens when the vault moved after simulation.
+      if ($code -eq 0 -or $out -notmatch "$rpcBusy|failed\s+on-chain") { break }
+      Start-Sleep -Seconds (3 * $try)
     }
+    if ($code -ne 0) { throw "$($cliArgs -join ' ') failed: $out" }
+    $r = $out | ConvertFrom-Json
+    Write-Host "$($cliArgs -join ' ') result $($r.result) tx $($r.hash)"
+    return $r.hash
   } finally {
     Remove-Item Env:VANE_OPERATOR_SECRET, Env:VANE_ROUTER_ID -ErrorAction SilentlyContinue
     Pop-Location
   }
+}
+
+# A deposit funds one tested venue by itself. This spreads the seed money over the rest right away.
+function Route-Venues($routerId, $adapters) {
+  foreach ($a in $adapters) { Invoke-VaneCli $routerId "vane-allocator" @("route-to", $a, "1000000000000") | Out-Null }
 }
 
 function Configure-Safeguards($routerId, $maxDevBps) {
@@ -138,17 +134,7 @@ function Configure-Safeguards($routerId, $maxDevBps) {
   Invoke-Checked $routerId "vane-deployer" @("set_timelock", "--seconds", "86400") | Out-Null
 }
 
-Write-Host "=== 1. Deploying Fresh vUSDC ==="
-$vUsdc = Deploy-Router $usdcSac "Vane Yield USDC" "vUSDC"
-$vUsdcSoroswap = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairUsdcXlm "Soroswap USDC/XLM LP" "soroswap" 3 810 3800 1500 9000 4000 "50000000000"
-$vUsdcSoroswapB = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairEurUsdc "Soroswap USDC/EURC LP" "soroswap_b" 3 740 3800 1600 9000 2500 "90000000"
-$depUsdcOut = Invoke-Checked $vUsdc "vane-deployer" @("deposit", "--user", $deployer, "--amount", "200000000")
-$vUsdcSeedTx = Extract-Tx $depUsdcOut
-Route-Venues $vUsdc @($vUsdcSoroswap, $vUsdcSoroswapB)
-Configure-Safeguards $vUsdc 500
-Write-Host "vUSDC: $vUsdc | Seed TX: $vUsdcSeedTx"
-
-Write-Host "=== 2. Deploying Fresh vXLM ==="
+Write-Host "=== 1. Deploying Fresh vXLM ==="
 $vXlm = Deploy-Router $xlmSac "Vane Yield XLM" "vXLM"
 $vXlmBlend = (Deploy-Contract --wasm $blendAdapterWasm --source vane-deployer --network testnet '--' --admin $deployer --router $vXlm --asset $xlmSac --blend_pool $blendPoolV21 --reserve_index 0 --name "Blend v2.1 Pool" --protocol_tag "blend" --risk_tier 1 --apy_bps 720 --utilization_bps 6400 --backstop_bps 1850).Trim()
 Invoke-Checked $vXlm "vane-curator" @("add_adapter", "--adapter", $vXlmBlend, "--risk_tier", "1", "--max_util_bps", "9000") | Out-Null
@@ -175,19 +161,35 @@ Invoke-Checked $vXlm "vane-curator" @("set_adapter_group", "--adapter", $vXlmSor
 Invoke-Checked $vXlm "vane-curator" @("set_adapter_group", "--adapter", $vXlmSoroswapB, "--group", "amm_lp") | Out-Null
 Invoke-Checked $vXlm "vane-curator" @("set_adapter_group", "--adapter", $vXlmAquarius, "--group", "amm_lp") | Out-Null
 
-$depXlmOut = Invoke-Checked $vXlm "vane-deployer" @("deposit", "--user", $deployer, "--amount", "16000000000")
-$vXlmSeedTx = Extract-Tx $depXlmOut
-Invoke-Checked $vXlm "vane-deployer" @("deposit_with_partner", "--user", $deployer, "--amount", "4000000000", "--min_shares_out", "3800000000", "--partner_id", "1042") | Out-Null
+# Aquarius stays out: testing its exit inside a deposit exceeds the transaction budget. The allocator funds it.
+$queueFile = Join-Path $env:TEMP "vane_supply_queue.json"
+ConvertTo-Json -Compress @($vXlmDefindex, $vXlmBlend, $vXlmSoroswap, $vXlmSoroswapB) | Set-Content -Path $queueFile -Encoding ascii
+Invoke-Checked $vXlm "vane-curator" @("set_supply_queue", "--queue-file-path", $queueFile) | Out-Null
+# It also comes last on the way out, because emptying it together with other venues does not fit one transaction.
+ConvertTo-Json -Compress @($vXlmDefindex, $vXlmBlend, $vXlmSoroswap, $vXlmSoroswapB, $vXlmAquarius) | Set-Content -Path $queueFile -Encoding ascii
+Invoke-Checked $vXlm "vane-curator" @("set_withdraw_queue", "--queue-file-path", $queueFile) | Out-Null
+Remove-Item -Path $queueFile
+
+$vXlmSeedTx = Invoke-VaneCli $vXlm "vane-deployer" @("deposit", $deployer, "16000000000")
+Invoke-VaneCli $vXlm "vane-deployer" @("deposit", $deployer, "4000000000", "1042") | Out-Null
 Route-Venues $vXlm @($vXlmDefindex, $vXlmBlend, $vXlmSoroswap, $vXlmSoroswapB, $vXlmAquarius)
 Configure-Safeguards $vXlm 500
 Write-Host "vXLM: $vXlm | Seed TX: $vXlmSeedTx"
+
+Write-Host "=== 2. Deploying Fresh vUSDC ==="
+$vUsdc = Deploy-Router $usdcSac "Vane Yield USDC" "vUSDC"
+$vUsdcSoroswap = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairUsdcXlm "Soroswap USDC/XLM LP" "soroswap" 3 810 3800 1500 9000 4000 "50000000000"
+$vUsdcSoroswapB = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairEurUsdc "Soroswap USDC/EURC LP" "soroswap_b" 3 740 3800 1600 9000 2500 "90000000"
+$vUsdcSeedTx = Invoke-VaneCli $vUsdc "vane-deployer" @("deposit", $deployer, "200000000")
+Route-Venues $vUsdc @($vUsdcSoroswap, $vUsdcSoroswapB)
+Configure-Safeguards $vUsdc 500
+Write-Host "vUSDC: $vUsdc | Seed TX: $vUsdcSeedTx"
 
 Write-Host "=== 3. Deploying Fresh vEUR ==="
 $vEur = Deploy-Router $eurSac "Vane Yield EUR" "vEUR"
 $vEurSoroswap = Deploy-SoroswapAdapter $vEur $eurSac $pairEurXlm "Soroswap EURC/XLM LP" "soroswap" 3 680 3800 1500 9000 3500 "13000000"
 $vEurSoroswapB = Deploy-SoroswapAdapter $vEur $eurSac $pairEurUsdc "Soroswap EURC/USDC LP" "soroswap_b" 3 740 3800 1600 9000 3000 "10000000"
-$depEurOut = Invoke-Checked $vEur "vane-deployer" @("deposit", "--user", $deployer, "--amount", "4000000")
-$vEurSeedTx = Extract-Tx $depEurOut
+$vEurSeedTx = Invoke-VaneCli $vEur "vane-deployer" @("deposit", $deployer, "4000000")
 Route-Venues $vEur @($vEurSoroswap, $vEurSoroswapB)
 Configure-Safeguards $vEur 1500
 Write-Host "vEUR: $vEur | Seed TX: $vEurSeedTx"

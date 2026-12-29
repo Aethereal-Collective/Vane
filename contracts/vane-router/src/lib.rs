@@ -19,6 +19,8 @@ const MAX_UTIL_HARD_CAP_BPS: u32 = 9_000; // Absolute 90% utilization ceiling (p
 const CURATOR_FEE_SPLIT_BPS: i128 = 7_000; // 70% Curator / 30% Protocol Treasury
 const MAX_ADAPTERS: u32 = 12;
 const MAX_AUTO_ROUTE_HOPS: u32 = 3;
+/// A venue that fails its exit test is skipped by automatic routing for this long, so it cannot block the others.
+const EXIT_RETRY_SECS: u64 = 3_600;
 const MIN_ROUTE_AMOUNT: i128 = 1_000_000; // 0.1 token (7 decimals) minimum to avoid dust AMM swaps
 const MAX_TIMELOCK_SECONDS: u64 = 604_800; // 7 days max
 const MAX_PROFIT_UNLOCK_SECONDS: u64 = 604_800; // 7 days max
@@ -239,6 +241,7 @@ pub enum DataKey {
     PendingGuardian,
     PendingGuardianExecutableAt,
     SupplyQueue,
+    ExitRefusedAt(Address),
     LostAssets,
     RebalanceCooldownSecs,
     VaultName,
@@ -1610,6 +1613,10 @@ impl VaneRouter {
         if recovered_bps >= required_bps {
             return Ok(true);
         }
+        env.storage().temporary().set(
+            &DataKey::ExitRefusedAt(adapter.clone()),
+            &env.ledger().timestamp(),
+        );
         ExitRefused {
             adapter: adapter.clone(),
             amount,
@@ -1618,6 +1625,14 @@ impl VaneRouter {
         }
         .publish(env);
         Ok(false)
+    }
+
+    fn exit_recently_refused(env: &Env, adapter: &Address) -> bool {
+        let at: Option<u64> = env
+            .storage()
+            .temporary()
+            .get(&DataKey::ExitRefusedAt(adapter.clone()));
+        at.is_some_and(|t| env.ledger().timestamp() < t + EXIT_RETRY_SECS)
     }
 
     /// Values only the venues that still answer. Errors unless at least one venue is unreadable, so this
@@ -1671,11 +1686,12 @@ impl VaneRouter {
         max_hops: u32,
         only: Option<(Address, i128)>,
     ) -> Result<u32, RouterError> {
-        // Rehearsing several venues does not fit one transaction. With the exit guard on, money waits in
-        // cash until `route_to` sends it to one named venue.
-        if only.is_none() && Self::min_exit_bps(env.clone()) > 0 {
-            return Ok(0);
-        }
+        // Rehearsing several venues does not fit one transaction. With the exit guard on, each call funds the
+        // one venue that can take the most, so later deposits fill the others (score breaks ties).
+        // A supply queue limits this to the venues in it: the curator leaves out any venue whose rehearsal
+        // is too heavy to run inside a deposit. Those are funded through `route_to`.
+        let pick_one = only.is_none() && Self::min_exit_bps(env.clone()) > 0;
+        let mut best_room: i128 = 0;
         let idle = Self::idle_balance(env)?;
         let buffer_bps: u32 = env
             .storage()
@@ -1751,12 +1767,25 @@ impl VaneRouter {
                 score = 1;
             }
             if sq_len > 0 {
+                if pick_one && !supply_queue.contains(&cfg.adapter) {
+                    continue;
+                }
                 for r in 0..sq_len {
                     if supply_queue.get(r).unwrap() == cfg.adapter {
                         score = ((sq_len - r) as i128) * 1_000_000_000i128 + base_score;
                         break;
                     }
                 }
+            }
+            if pick_one {
+                let room = cap.min(to_deploy);
+                if (room, score) <= (best_room, candidates[0].3)
+                    || Self::exit_recently_refused(env, &cfg.adapter)
+                {
+                    continue;
+                }
+                best_room = room;
+                cand_len = 0;
             }
             candidates[cand_len] = (idx, pos, adapter_cap, score);
             cand_len += 1;

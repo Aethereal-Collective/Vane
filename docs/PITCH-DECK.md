@@ -47,7 +47,7 @@
 ## Slide 9: Competitive Edge
 - Against using DeFindex directly: its public docs do not describe an exit check before funding, a per-source cap in the contract, or a delay on manager actions. Vane adds all three, and uses DeFindex as a venue.
 - Replay of the February exploit with vXLM's Blend limits: a direct USDC lender loses 13.4% if the debt is never repaid, the vault at most 2.7%. Vane would not have prevented the exploit.
-- 134 contract tests, 17 of 17 injected faults caught, 32 live testnet checks. Not audited.
+- 137 contract tests, 20 of 20 injected faults caught, 33 live testnet checks. Not audited.
 
 ## Slide 10: Roadmap (Post-Hackathon / SCF)
 - **Milestone 1 (SCF):** Third-party smart contract audit, Mainnet Circle USDC/EURC SAC deployment, Blend v2.1 Mainnet (`CBAKAZUE...WAO`) & DeFindex Mainnet Factory (`CDKFHFJI...NFKI`), multisig role setup.

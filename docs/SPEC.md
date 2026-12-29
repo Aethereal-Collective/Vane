@@ -57,8 +57,10 @@ Every yield venue adapter exposes:
 - With `min_exit_bps > 0`, no venue receives money unless a rehearsal of that exact amount returns at least the floor. A trap, a wrong salt or any other error counts as `0`.
 - The router draws a new salt (`1..=0x1FFFF`) per call from `env.prng()`, so a venue cannot pass by raising a guessed code.
 - `rebalance` into a venue that fails reverts with `ExitNotProven` #42. `route_to` keeps the cash and emits `ExitRefused { adapter, amount, recovered_bps, required_bps }`.
-- One rehearsal per transaction fits the compute budget. With the floor on, `deposit` and `route_idle` leave money idle and the allocator calls `route_to` per venue.
-- Clients must add headroom to simulated `writeBytes`: the network counts entries that a rolled-back rehearsal touched, simulation does not. The CLI, keeper and web app add 2,048 bytes.
+- With the floor on, `deposit` and `route_idle` rehearse and fund one venue per call: the one with the most room under its caps, score breaking ties. With a supply queue set, only venues in the queue are eligible. A refused venue is skipped by this automatic path for 3,600 seconds. `route_to` can retry it at any time.
+- `route_to` can fund Aquarius from cash. `rebalance` into it does not fit the transaction budget.
+- vXLM queues: supply = DeFindex, Blend, Soroswap, Soroswap bUSDC. Withdraw = the same order, then Aquarius. A withdrawal that empties Aquarius together with other venues exceeds the transaction budget, so callers split it.
+- Clients must add headroom to simulated `writeBytes`: the network counts entries that a rolled-back rehearsal touched, simulation does not. The CLI, keeper, SDK, MCP server and web app add 2,048 bytes. Any other client that calls `deposit` must do the same.
 
 ## 2. Share & High-Water Mark Math
 - Scale factor: `SCALE = 10_000_000` (`1e7`, Stellar standard 7 decimals).
