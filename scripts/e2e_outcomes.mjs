@@ -1,6 +1,7 @@
 // Outcomes the other browser suites do not reach: a whole-balance round trip, a network that
 // stalls or drops answers, a half-finished two-step swap, double clicks, pasted amounts, every page.
 // Usage: node scripts/e2e_outcomes.mjs [baseUrl] [comma-separated scenario names]
+import { patientServer } from "./rpcFetch.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +17,7 @@ const PASS = "Test SDF Network ; September 2015";
 const RPC = "https://soroban-testnet.stellar.org";
 const VXLM = process.env.VXLM || "CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB";
 const XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-const server = new Sdk.rpc.Server(RPC);
+const server = patientServer(new Sdk.rpc.Server(RPC));
 
 const results = [];
 function check(name, ok, detail = "") {

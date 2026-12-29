@@ -1,3 +1,4 @@
+import { patientServer } from "./rpcFetch.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,7 +36,7 @@ function record(name, ok, detail) {
   console.log(`[${ok ? "PASS" : "FAIL"}] ${name} -> ${detail}`);
 }
 
-const rpcServer = new StellarSdk.rpc.Server(RPC_URL);
+const rpcServer = patientServer(new StellarSdk.rpc.Server(RPC_URL));
 
 async function readContractBalance(contractId, addr) {
   const src = new StellarSdk.Account(addr, "0");

@@ -364,7 +364,7 @@ async function runPhaseB() {
     // Mobile 390x844 test
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE_URL}/vaults/xlm`, { waitUntil: "networkidle", timeout: 45000 });
-    await page.locator('header button[aria-label="Open Vane Agent"]').click();
+    await page.locator('button[aria-label="Open Vane Agent floating button"]').click();
     await page.waitForSelector('aside[aria-label="Vane Agent Assistant"]', { timeout: 5000 });
     await sendAgentMsg(page, "Compare live vault yields", "Open vXLM");
     const mobileOk = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2);

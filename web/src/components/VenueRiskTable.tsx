@@ -206,7 +206,7 @@ export function VenueRiskTable({
               {!compact && <TableHead className="px-3">Utilization</TableHead>}
               {!compact && <TableHead className="px-3">Backstop</TableHead>}
               {!compact && <TableHead className="px-3">Status</TableHead>}
-              <TableHead className="px-3.5 text-right">Audit</TableHead>
+              <TableHead className="px-3.5 text-right">Details</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

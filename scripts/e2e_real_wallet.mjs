@@ -4,6 +4,7 @@
 // Setup: unzip build-<version>.zip from github.com/stellar/freighter/releases, then
 //   VARIAL_DIR=<unzipped folder> node scripts/e2e_real_wallet.mjs [baseUrl]
 // Each run creates a new testnet wallet in a throwaway browser profile.
+import { patientServer } from "./rpcFetch.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +21,7 @@ const VXLM = "CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB";
 const VUSDC = "CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU";
 const XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
-const server = new Sdk.rpc.Server("https://soroban-testnet.stellar.org");
+const server = patientServer(new Sdk.rpc.Server("https://soroban-testnet.stellar.org"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const results = [];

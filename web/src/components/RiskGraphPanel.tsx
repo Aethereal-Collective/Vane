@@ -382,7 +382,7 @@ export function RiskGraphPanel({
                 On-Chain Accounting
               </div>
               <p className="mt-1 text-xs text-[var(--fg-body)]">
-                {vault ? `${vault.adapterCount} live CPI adapters` : "Live CPI adapters"} with hard caps, rolling price anchor, and async redemption queue.
+                {vault ? `${vault.adapterCount} live CPI adapters` : "Live CPI adapters"} with hard caps, rolling price anchor, and a redemption queue.
               </p>
             </div>
 
@@ -753,7 +753,7 @@ export function RiskGraphPanel({
                   <div className="mt-1 font-mono font-semibold text-[var(--warning)]">
                     {alertReport.mainnetReadiness.externalAuditCompleted
                       ? "Completed"
-                      : "Scheduled"}
+                      : "Not done yet"}
                   </div>
                 </div>
               </div>

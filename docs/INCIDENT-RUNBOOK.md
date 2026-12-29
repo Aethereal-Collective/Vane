@@ -5,7 +5,7 @@
 | --- | --- | --- |
 | **Owner** | 3-of-5 Hardware Multisig (Cold) | `propose_owner`, `accept_owner`, `set_roles`, `set_timelock`, `submit_timelock_reduction`, `sweep_excess_tokens`, `sweep_other_token` |
 | **Curator** | 2-of-3 Risk Committee Multisig | `add_adapter`, `set_adapter_caps` (instant cuts, timelocked hikes), `submit_cap_increase`, `set_profit_unlock_period`, `set_max_price_deviation_bps`, `set_max_rebalance_slippage_bps` |
-| **Allocator** | Dedicated Keeper Hot Key (Bounded) | `rebalance`, `route_idle`, `fulfill_redeem`, `fulfill_redeem_min` |
+| **Allocator** | Dedicated Keeper Hot Key (Bounded) | `rebalance`, `force_deallocate`, `route_idle`, `route_to`, `fulfill_redeem`, `fulfill_redeem_min` |
 | **Guardian** | 2-of-3 Incident Response Multisig | `emergency_pause`, `mark_impaired_and_unwind`, `force_mark_impaired`, `reset_price_anchor`, `revoke_pending_cap`, `revoke_pending_timelock` |
 
 ## 2. Severity Playbooks
@@ -27,7 +27,7 @@
 
 ### Scenario C: Adapter High Utilization / Liquidity Crunch
 1. Allocator or Keeper drains excess allocation from the congested venue via `rebalance` or Curator sets status to `WindDown` via `set_adapter_caps(..., 0, 0, WindDown)` (0-second delay).
-2. Users needing immediate liquidity exit from the 10% idle buffer + healthy adapters; larger exits queue via `request_redeem` and settle via `fulfill_redeem_min`.
+2. Users needing immediate liquidity exit from cash (35% target) and healthy adapters in one transaction. If those run short, exits queue via `request_redeem` and settle via `fulfill_redeem_min`.
 
 ## 3. Post-Mortem Template
 - **Incident ID & UTC Window:**

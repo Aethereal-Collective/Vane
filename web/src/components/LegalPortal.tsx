@@ -334,7 +334,7 @@ export function LegalPortal({
                     1. Smart Contract & Adapter Execution Risk
                   </h3>
                   <p>
-                    Vane routes USDC across multiple third-party Soroban yield adapters. Although the Vane
+                    Vane has not had an external security audit. It routes deposits across several third-party protocols on Stellar. Although the Vane
                     Router enforces closed-loop adapter accounting, reentrancy locks, rebalance slippage bounds
                     (1.00% max NAV loss), and asymmetric cap timelocks, bugs in either the router or any
                     integrated third-party protocol could result in partial or total loss of allocated capital.
