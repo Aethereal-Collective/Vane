@@ -33,6 +33,7 @@ import {
 import {
   getRouteTopology,
   rankSmartRoutes,
+  sdexImpactBps,
   type SdexBenchmarkQuote,
   type SdexPathHop,
   type SmartRouteBundle,
@@ -798,12 +799,23 @@ async function fetchSdexBenchmark(
     params.set("source_asset_code", src.code);
     params.set("source_asset_issuer", src.issuer);
   }
+  // A hundredth of the trade shows the price before the trade moves it. Below 0.1 a stray tiny offer would set the price.
+  const probe = new URLSearchParams(params);
+  const probeStroops = Math.min(amountStroops, Math.max(1_000_000, Math.floor(amountStroops / 100)));
+  probe.set("source_amount", (probeStroops / 10_000_000).toFixed(7));
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), 6000);
   try {
-    const res = await fetch(`${NETWORK_CONFIG[network].horizonUrl}/paths/strict-send?${params.toString()}`, {
-      signal: ctrl.signal,
-    });
+    const url = `${NETWORK_CONFIG[network].horizonUrl}/paths/strict-send`;
+    const [res, probeOut] = await Promise.all([
+      fetch(`${url}?${params.toString()}`, { signal: ctrl.signal }),
+      fetch(`${url}?${probe.toString()}`, { signal: ctrl.signal })
+        .then((p) => (p.ok ? p.json() : null))
+        .then((j: { _embedded?: { records?: Array<{ destination_amount?: string }> } } | null) =>
+          Math.max(0, ...(j?._embedded?.records ?? []).map((x) => Number(x.destination_amount ?? 0)))
+        )
+        .catch(() => 0),
+    ]);
     if (!res.ok) return null;
     const json = (await res.json()) as {
       _embedded?: {
@@ -836,7 +848,11 @@ async function fetchSdexBenchmark(
       ...(bestRec.path ?? []).map((p) => (p.asset_type === "native" ? "XLM" : p.asset_code || "Asset")),
       VAULTS[toVaultId].assetSymbol,
     ];
-    return { amountOutStroops: stroops, pathLabels, pathAssets };
+    const priceImpactBps =
+      probeOut > 0
+        ? sdexImpactBps(probeStroops, probeOut * 10_000_000, amountStroops, stroops)
+        : undefined;
+    return { amountOutStroops: stroops, pathLabels, pathAssets, priceImpactBps };
   } catch {
     return null;
   } finally {

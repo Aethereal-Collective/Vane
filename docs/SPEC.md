@@ -121,6 +121,7 @@ Still open:
 - BLND and AQUA rewards cannot be claimed by the adapters.
 - A complete exit can fail when venues pay less than they reported. The holder can then withdraw in two steps.
 - An x402 payment is not tied to the sender, and two server instances hit in the same second could both answer one payment on the hosted API.
+- One transaction that swaps and deposits into vXLM exceeds the network computation limit, because that vault has five venues. The app then uses two transactions: an order book swap, then the deposit.
 - `npm audit` reports 35 issues in packages used by the Stellar SDK and the wallet kit. The offered fixes are breaking changes.
 
 ## 5. Live Network Targets

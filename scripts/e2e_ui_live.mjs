@@ -685,7 +685,7 @@ async function main() {
     await page.waitForTimeout(450);
     await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 });
     await page.waitForTimeout(300);
-    const impactCheckboxUsdc = page.locator('text="I understand the high price impact on this route"');
+    const impactCheckboxUsdc = page.locator('text="I accept the price impact on this route"');
     if (await impactCheckboxUsdc.isVisible().catch(() => false)) {
       await impactCheckboxUsdc.click();
     }
@@ -715,7 +715,7 @@ async function main() {
     await page.waitForTimeout(450);
     await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 });
     await page.waitForTimeout(300);
-    const impactCheckboxEur = page.locator('text="I understand the high price impact on this route"');
+    const impactCheckboxEur = page.locator('text="I accept the price impact on this route"');
     if (await impactCheckboxEur.isVisible().catch(() => false)) {
       await impactCheckboxEur.click();
     }
@@ -803,7 +803,7 @@ async function main() {
     await page.click('button:has-text("Max")');
     await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 });
     await page.waitForTimeout(300);
-    const impactCheckbox = page.locator('text="I understand the high price impact on this route"');
+    const impactCheckbox = page.locator('text="I accept the price impact on this route"');
     if (await impactCheckbox.isVisible().catch(() => false)) {
       await impactCheckbox.click();
     }

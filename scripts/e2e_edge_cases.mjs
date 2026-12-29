@@ -239,7 +239,7 @@ async function runZapAndWait(page, amountStr, payAsset, targetTitle, targetPill)
   await page.locator(`input[aria-label="Amount in ${payAsset}"]`).fill(amountStr);
   await page.waitForSelector("text=/1-TX atomic|2-TX/", { timeout: 25000 }).catch(() => {});
   await page.waitForTimeout(300);
-  const highImpactCheckbox = page.locator('text="I understand the high price impact on this route"');
+  const highImpactCheckbox = page.locator('text="I accept the price impact on this route"');
   if (await highImpactCheckbox.isVisible().catch(() => false)) {
     await highImpactCheckbox.click();
   }

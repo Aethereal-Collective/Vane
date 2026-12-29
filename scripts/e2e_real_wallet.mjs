@@ -153,7 +153,7 @@ async function payWith(asset, value) {
   await sleep(1000);
 }
 const acceptImpact = async () => {
-  const box = page.locator('text="I understand the high price impact on this route"');
+  const box = page.locator('text="I accept the price impact on this route"');
   if (await box.isVisible().catch(() => false)) await box.click();
 };
 

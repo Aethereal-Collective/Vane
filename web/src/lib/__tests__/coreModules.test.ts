@@ -1,3 +1,4 @@
+import { sdexImpactBps } from "../smartRouter";
 import { runVaneAgentTurn } from "../agentAssist";
 import { buildSafetyAlertsReport } from "../apiHandlers";
 import { formatInDisplayCurrency } from "../currency";
@@ -385,6 +386,12 @@ describe("Unknown is not reported as zero, healthy or live", () => {
   it("accepts only whole 64-bit sub-account IDs", () => {
     for (const ok of [0, 1042, "18446744073709551615"]) expect(isU64(ok)).toBe(true);
     for (const bad of [-1, 1.5, 2 ** 60, "18446744073709551616", "1e3", "", null]) expect(isU64(bad)).toBe(false);
+  });
+
+  it("measures order book impact against a small trade", () => {
+    expect(sdexImpactBps(1, 9, 100, 900)).toBe(0);
+    expect(sdexImpactBps(1, 9, 100, 810)).toBe(1_000);
+    expect(sdexImpactBps(1, 9, 100, 901)).toBe(0);
   });
 
   it("keeps dollars when a currency has no rate", () => {

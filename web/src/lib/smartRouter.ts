@@ -93,6 +93,11 @@ export function getRouteTopology(fromVaultId: VaultId, toVaultId: VaultId): Rout
   };
 }
 
+/** How much worse the full trade is priced than a small one on the same order book. */
+export function sdexImpactBps(smallIn: number, smallOut: number, fullIn: number, fullOut: number): number {
+  return Math.max(0, Math.round((1 - fullOut / fullIn / (smallOut / smallIn)) * 10_000));
+}
+
 export function classifyImpactSeverity(priceImpactBps: number): ImpactSeverity {
   if (priceImpactBps >= 1_500) return "critical";
   if (priceImpactBps >= 300) return "high";
@@ -185,18 +190,7 @@ export function rankSmartRoutes(
         : cmp.bestAmountOut > 0 && cmp.bestEstimatedShares > 0
           ? Math.floor((sdexBenchmark.amountOutStroops * cmp.bestEstimatedShares) / cmp.bestAmountOut)
           : sdexBenchmark.amountOutStroops;
-    const sdexImpactBps =
-      sdexBenchmark.priceImpactBps != null
-        ? sdexBenchmark.priceImpactBps
-        : cmp.bestAmountOut > 0
-          ? sdexBenchmark.amountOutStroops >= cmp.bestAmountOut
-            ? Math.max(10, Math.min(cmp.bestPriceImpactBps, 50))
-            : Math.min(
-                9999,
-                Math.round(((cmp.bestAmountOut - sdexBenchmark.amountOutStroops) / cmp.bestAmountOut) * 10_000) +
-                  cmp.bestPriceImpactBps
-              )
-          : null;
+    const impactBps = sdexBenchmark.priceImpactBps ?? null;
     candidates.push({
       id: "sdex",
       kind: "sdex",
@@ -206,11 +200,11 @@ export function rankSmartRoutes(
       directBps: 0,
       amountOut: sdexBenchmark.amountOutStroops,
       estimatedShares: sdexShares,
-      // Nothing to compare with: rank it last on impact and make the user confirm.
-      priceImpactBps: sdexImpactBps ?? 10_000,
-      priceImpactPct: (sdexImpactBps ?? 10_000) / 100,
-      impactUnknown: sdexImpactBps === null,
-      impactSeverity: sdexImpactBps === null ? "critical" : classifyImpactSeverity(sdexImpactBps),
+      // Not measured: rank it last on impact and make the user confirm.
+      priceImpactBps: impactBps ?? 10_000,
+      priceImpactPct: (impactBps ?? 10_000) / 100,
+      impactUnknown: impactBps === null,
+      impactSeverity: impactBps === null ? "critical" : classifyImpactSeverity(impactBps),
       minSwappedOut: Math.max(1, Math.floor(sdexBenchmark.amountOutStroops * slipFactor)),
       minSharesOut: Math.max(1, Math.floor(sdexShares * slipFactor)),
       tags: ["Native SDEX", "2-TX"],

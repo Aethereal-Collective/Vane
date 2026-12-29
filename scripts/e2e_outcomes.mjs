@@ -309,7 +309,7 @@ const scenarios = {
       check("Half-finished swap tells the user where the money is", false, "SDEX route was not offered, not tested");
       return ctx.close();
     }
-    const impact = page.locator('text="I understand the high price impact on this route"');
+    const impact = page.locator('text="I accept the price impact on this route"');
     if (await impact.isVisible().catch(() => false)) await impact.click();
     state.rejectOn = 2;
     await page.click('button:has-text("Swap & Deposit")');
