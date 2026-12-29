@@ -272,12 +272,13 @@ async function main() {
     const qt = BigInt(await simRead(routerId, "quarantine_total"));
     if (maxMint <= 0n) throw new Error("max_mint <= 0");
 
-    const activeTags = ["defindex", "aquarius"];
-    for (const tag of activeTags) {
-      const m = await simRead(adapterIds[tag], "metrics");
-      if (BigInt(m.real_assets) <= 100_000_000n) {
-        throw new Error(`${tag} real_assets=${m.real_assets} <= 10 XLM`);
-      }
+    // The keeper follows yield, so any one venue may be empty. The money must still be spread out.
+    let funded = 0;
+    for (const id of Object.values(adapterIds)) {
+      if (BigInt((await simRead(id, "metrics")).real_assets) > 100_000_000n) funded++;
+    }
+    if (funded < 3) throw new Error(`only ${funded} venues hold more than 10 XLM`);
+    for (const tag of ["defindex", "aquarius"]) {
       const dc = BigInt(await simRead(routerId, "get_dynamic_cap", [new Address(adapterIds[tag]).toScVal()]));
       if (dc <= 0n) throw new Error(`${tag} dynamic_cap <= 0`);
     }
@@ -286,7 +287,7 @@ async function main() {
     if (Number(blendM.utilization_bps) > 9000 && blendDc !== 0n) {
       throw new Error(`Expected Blend dynamic_cap=0 above 90% util, got ${blendDc}`);
     }
-    return `targets=${targets.length}, active(defindex,aquarius) > 10 XLM, Blend(util=${blendM.utilization_bps}bps)=${blendM.real_assets}, cooldown=${cd}s, lost=${lost}, quarantine=${qt}`;
+    return `targets=${targets.length}, ${funded} venues above 10 XLM, Blend(util=${blendM.utilization_bps}bps)=${blendM.real_assets}, cooldown=${cd}s, lost=${lost}, quarantine=${qt}`;
   });
 
   // Zero-key live adversarial RPC simulations
