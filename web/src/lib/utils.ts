@@ -19,3 +19,12 @@ export function cleanAmountInput(raw: string): string {
   const [head, ...rest] = s.replace(/,/g, ".").split(".");
   return rest.length > 0 ? `${head}.${rest.join("")}` : head;
 }
+
+export const compactNumber = (n: number) =>
+  new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+
+/** A typed non-negative number, or null when the text is not one. An operator's typo must never turn into 0. */
+export function parsePlainNumber(raw: string): number | null {
+  const s = raw.trim();
+  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+}

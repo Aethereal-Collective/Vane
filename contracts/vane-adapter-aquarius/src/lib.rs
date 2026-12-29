@@ -461,7 +461,7 @@ impl VaneAquariusAdapter {
             return Err(AquariusAdapterError::SlippageExceeded);
         }
 
-        let post_val = Self::refresh_cached_pool_assets(&env, pre_pool_val.saturating_add(received));
+        let post_val = Self::refresh_pool_value(&env)?;
         let max_slip = Self::max_slippage_bps_val(&env) as i128;
         let min_gain = received
             .checked_mul((BPS_DENOM as i128) - max_slip)

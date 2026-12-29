@@ -25,6 +25,12 @@ impl MockBlendPool {
             .set(&Symbol::new(&env, "b_rate"), &B_RATE_SCALE);
     }
 
+    pub fn set_borrowed(env: Env, amount: i128) {
+        env.storage()
+            .instance()
+            .set(&Symbol::new(&env, "debt"), &amount);
+    }
+
     pub fn set_b_rate(env: Env, new_b_rate: i128) {
         env.storage()
             .instance()
@@ -134,7 +140,11 @@ impl MockBlendPool {
                 b_rate,
                 ir_mod: B_RATE_SCALE,
                 b_supply: 1_000_000_0000000,
-                d_supply: 640_000_0000000,
+                d_supply: env
+                    .storage()
+                    .instance()
+                    .get(&Symbol::new(&env, "debt"))
+                    .unwrap_or(640_000_0000000),
                 backstop_credit: 10_000_0000000,
                 last_time: env.ledger().timestamp(),
             },
@@ -319,4 +329,23 @@ fn test_blend_adapter_derives_live_utilization_and_backstop_from_reserve() {
     assert_eq!(m.utilization_bps, 6_400);
     assert_eq!(m.backstop_bps, 100);
     assert!(m.apy_bps > 0);
+}
+
+#[test]
+fn unwinding_a_nearly_empty_pool_takes_what_is_there_and_keeps_the_rest_on_the_books() {
+    let (_env, _asset, token_admin, _token, _admin, router, _pool_id, pool, _aid, adapter) =
+        setup_blend();
+    token_admin.mint(&router, &1_000_0000000);
+    adapter.deposit(&1_000_0000000);
+    // Borrowers left 400 of the pool's 1,000,000.
+    pool.set_borrowed(&999_600_0000000);
+    let got = adapter.emergency_unwind();
+    assert!(got > 399_0000000 && got < 400_0000000, "{got}");
+    assert_eq!(adapter.real_assets(), 1_000_0000000 - got);
+    assert_eq!(adapter.metrics().principal, 1_000_0000000 - got);
+    pool.set_borrowed(&1_000_000_0000000);
+    assert_eq!(adapter.emergency_unwind(), 0);
+    pool.set_borrowed(&0);
+    adapter.emergency_unwind();
+    assert_eq!(adapter.real_assets(), 0);
 }

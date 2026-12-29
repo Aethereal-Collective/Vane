@@ -45,7 +45,7 @@ Every yield venue adapter exposes:
 - `deposit_muxed(user, vault_subaccount: MuxedAddress, amount, min_shares_out) -> i128` (Protocol 30 CAP-84 `W...` sub-account deposit & volume attribution)
 - `pq_emergency_pause(paused, nonce, deadline, signature: BytesN<3309>)` & `pq_force_mark_impaired(adapter, nonce, deadline, signature: BytesN<3309>)` (Protocol 30 CAP-87 NIST FIPS-204 `ML-DSA-65` Guardian kill-switch)
 - `set_withdraw_queue(queue)` / `set_deposit_limit(limit)` / `set_group_cap(group, max_group_bps)` / `set_adapter_group(adapter, group)` (`Curator`, Morpho-V2/Yearn-V3 withdrawal ordering, guarded-launch TVL cap, and anti-contagion dependency caps)
-- `force_deallocate(caller, adapter, amount) -> i128` (permissionless liquidity recovery from `WindDown`, over-utilized, or buffer-starved adapters)
+- `force_deallocate(caller, adapter, amount) -> i128` (liquidity recovery from `WindDown`, over-utilized, or buffer-starved adapters. Open to anyone for tiers 1 and 2 within the rebalance loss limit; only the `Allocator` may call it on a tier 3 venue or accept a larger loss)
 - `mark_impaired_and_unwind(adapter)` (`Guardian`, sets `Impaired` and unwinds liquidity safely)
 - `route_to(adapter, max_amount) -> i128` (`Allocator`, funds one venue from idle cash after a passing exit rehearsal; returns the amount sent, `0` when refused)
 - `set_min_exit_bps(min_exit_bps)` (`Curator`, exit floor; while a timelock is active it can only be raised, otherwise `TimelockRequired` #19)
@@ -95,11 +95,33 @@ Fixed and tested in this repository. **Not in the live vaults yet**, which need 
 | The last holder lost locked profit when leaving through `withdraw_assets` | It pays out in full, as `withdraw` does |
 | An Aquarius pool that could not quote still reported its last value, which blocked `withdraw_degraded` | It now returns `PoolQuoteFailed` (#11) |
 
+A second review the same day found more. These are also fixed and tested here and **not live**:
+
+| Finding | Fix |
+| :--- | :--- |
+| Within one transaction an attacker could move a Soroswap pool, make the vault deposit at that price and move it back, keeping the difference | The adapter keeps a reference price that follows the pool by at most 1% every 5 minutes, and refuses a deposit when the pool is more than 1% away from it |
+| Anyone could force the vault out of a two-asset pool at a price they had just moved | `force_deallocate` on tier 3 venues is allocator only |
+| Two broken venues at once blocked the guardian from isolating either | Isolation counts the venues that answer |
+| A new venue counted at once under a timelock, so a false balance could be cashed in the same day | It counts for nothing until its first cap has waited out the timelock |
+| An `Impaired` venue could never be reopened under a timelock | It can, through a queued cap that the guardian can revoke |
+| A venue could be set to `Removed` while it still held money, which cut the share price | Refused above 0.1 token, or when the venue does not answer |
+| The last holder could not leave in full after a loss | The payout is limited to what the vault holds |
+| Assets recovered after everyone left went to the next depositor | They become shares of the protocol treasury |
+| Group caps could be loosened without the timelock, and raising the timelock kept changes queued under the shorter one | Under a timelock group caps only tighten; raising it clears the queue |
+| Blend's emergency unwind failed when the pool was partly borrowed | It takes what is there and keeps the rest on the books |
+| An Aquarius deposit could succeed while the pool gave no price | It now fails |
+| The Soroswap admin could sweep the pool's second token, or change the oracle guard while the adapter held money | Both are refused |
+
 Checked on 29 December 2026: no live vault has a queued cap, fee or timelock change, and none is empty, so the second and third findings cannot be used against them now.
 
 Still open:
-- LP value is read from the pool's current reserves, so a large trade can move the share price for a moment. `set_oracle_guard` exists on the Soroswap adapter but is not enabled, because testnet pool prices sit far from the oracle. Aquarius has no oracle path yet.
-- A venue marked `Impaired` cannot be reopened under a timelock. The guardian can only unwind it in full.
+- LP value is still read from the pool's current reserves, so a large trade can move the share price for a moment. The reference price protects deposits into Soroswap, not the share price itself. Aquarius has no such check and stays outside the deposit queue. This needs an oracle before mainnet.
+- Do not enable `set_oracle_guard` yet. It has not been proven safe against a stale or wrong oracle price.
+- The guardian's emergency unwind has no minimum-received limit. It is meant for leaving fast, and it can sell into a bad price.
+- BLND and AQUA rewards cannot be claimed by the adapters.
+- A complete exit can fail when venues pay less than they reported. The holder can then withdraw in two steps.
+- An x402 payment is not tied to the sender, and two server instances hit in the same second could both answer one payment on the hosted API.
+- `npm audit` reports 35 issues in packages used by the Stellar SDK and the wallet kit. The offered fixes are breaking changes.
 
 ## 5. Live Network Targets
 - **Stellar Testnet RPC:** `https://soroban-testnet.stellar.org`

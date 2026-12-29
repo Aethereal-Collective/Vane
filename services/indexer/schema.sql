@@ -32,3 +32,7 @@ CREATE TABLE IF NOT EXISTS vault_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_vault_events_ledger ON vault_events (ledger DESC);
+
+CREATE TABLE IF NOT EXISTS spent_proofs (
+  tx_hash TEXT PRIMARY KEY
+);

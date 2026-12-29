@@ -23,7 +23,6 @@ export interface IndexerEnv {
 const DEFAULT_HORIZON_URL = "https://horizon-testnet.stellar.org";
 const DEFAULT_PAY_TO = "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
 const DEFAULT_TESTNET_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
-const SPENT_PROOF_HASHES = new Set<string>();
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -132,6 +131,7 @@ export async function runIndexerSnapshot(env: IndexerEnv, store: SnapshotStore):
         "metrics"
       );
       return {
+        read: m !== null,
         status,
         apyBps: Number(m?.apy_bps ?? 0),
         realAssets: Number(m?.real_assets ?? 0),
@@ -142,7 +142,9 @@ export async function runIndexerSnapshot(env: IndexerEnv, store: SnapshotStore):
   const totalAssetsRaw = Number(raw.total_assets ?? 0);
   const blendedApyBps = computeWeightedApyBps(venueMetrics, totalAssetsRaw);
 
-  await store.insertVaultSnapshot({
+  // A venue that did not answer would be saved as a yield drop, so that hour is left out.
+  const complete = venueMetrics.every((v) => v.read || v.status === "Impaired" || v.status === "Removed");
+  if (complete) await store.insertVaultSnapshot({
     ts: nowSec,
     ledger: latest.sequence,
     totalAssetsUsd: totalAssetsRaw / 10_000_000,
@@ -154,12 +156,20 @@ export async function runIndexerSnapshot(env: IndexerEnv, store: SnapshotStore):
   });
 
   try {
-    const evResp = await server.getEvents({
-      startLedger: Math.max(1, latest.sequence - 2_000),
-      filters: [{ type: "contract", contractIds: [env.VANE_ROUTER_ID] }],
-      limit: 50,
-    });
-    const rawEvents = (evResp as unknown as { events?: Array<Record<string, unknown>> }).events ?? [];
+    // The schedule is hourly (about 720 ledgers), so 2,000 also covers a missed run. Every page is read.
+    const filters = [{ type: "contract" as const, contractIds: [env.VANE_ROUTER_ID] }];
+    const rawEvents: Array<Record<string, unknown>> = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 20; page++) {
+      const evResp = (await server.getEvents(
+        cursor
+          ? { cursor, filters, limit: 200 }
+          : { startLedger: Math.max(1, latest.sequence - 2_000), filters, limit: 200 }
+      )) as unknown as { events?: Array<Record<string, unknown>>; cursor?: string };
+      rawEvents.push(...(evResp.events ?? []));
+      if ((evResp.events?.length ?? 0) < 200 || !evResp.cursor) break;
+      cursor = evResp.cursor;
+    }
     const rows: IndexedEventRow[] = rawEvents.map((ev, idx) => {
       const topicArr = Array.isArray(ev.topic) ? ev.topic : [];
       let topicName = "event";
@@ -206,7 +216,6 @@ export interface IndexerRequestOptions {
   payTo?: string;
   usdcIssuer?: string;
   fetchFn?: typeof fetch;
-  spentSet?: Set<string>;
 }
 
 export async function verifyHorizonPaymentProof(
@@ -214,24 +223,23 @@ export async function verifyHorizonPaymentProof(
   horizonUrl: string,
   payTo: string,
   usdcIssuer: string,
-  fetchFn: typeof fetch = fetch,
-  spentSet: Set<string> = SPENT_PROOF_HASHES
+  fetchFn: typeof fetch = fetch
 ): Promise<{ ok: true; amount?: string; asset?: string } | { ok: false; error: string }> {
   const normalized = txHash.trim().toLowerCase();
   if (!isValidPaymentProof(normalized)) {
     return { ok: false, error: "Invalid X-PAYMENT header: expected 64-hex Stellar TX hash." };
-  }
-  if (spentSet.has(normalized)) {
-    return { ok: false, error: "Payment proof already redeemed (replay protection)." };
   }
   const base = horizonUrl.replace(/\/+$/, "");
   const txRes = await fetchFn(`${base}/transactions/${normalized}`);
   if (!txRes.ok) {
     return { ok: false, error: `Transaction not found on Horizon (HTTP ${txRes.status}).` };
   }
-  const txData = (await txRes.json()) as { successful?: boolean };
+  const txData = (await txRes.json()) as { successful?: boolean; created_at?: string };
   if (txData.successful !== true) {
     return { ok: false, error: "Transaction was not successful on Horizon." };
+  }
+  if (!(Date.now() - Date.parse(txData.created_at ?? "") <= 86_400_000)) {
+    return { ok: false, error: "Payment transaction is older than 24 hours." };
   }
   const opsRes = await fetchFn(`${base}/transactions/${normalized}/operations?limit=20`);
   if (!opsRes.ok) {
@@ -268,7 +276,6 @@ export async function verifyHorizonPaymentProof(
       error: `Transaction lacks a qualifying >= 0.001 USDC/XLM payment operation to ${payTo}.`,
     };
   }
-  spentSet.add(normalized);
   return { ok: true, amount: match.amount, asset: match.asset_code || "XLM" };
 }
 
@@ -360,12 +367,16 @@ export async function handleIndexerRequest(
       horizonUrl,
       payTo,
       usdcIssuer,
-      opts.fetchFn ?? fetch,
-      opts.spentSet ?? SPENT_PROOF_HASHES
+      opts.fetchFn ?? fetch
     );
-    if (!verified.ok) {
+    const refusal = !verified.ok
+      ? verified.error
+      : (await store.claimProof(proof.trim().toLowerCase()))
+        ? null
+        : "Payment proof already redeemed (replay protection).";
+    if (!verified.ok || refusal) {
       return Response.json(
-        { ...challenge, error: verified.error },
+        { ...challenge, error: refusal },
         {
           status: 402,
           headers: {

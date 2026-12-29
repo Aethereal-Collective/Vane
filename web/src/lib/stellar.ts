@@ -297,7 +297,7 @@ export async function fetchFastExposureSnapshot(): Promise<{
         sharePrice,
         highWaterMark,
         performanceFeeBps: 1000,
-        idleBufferBps: Math.round(Number(body.idleBufferPct || 10) * 100),
+        idleBufferBps: Math.round(Number(body.idleBufferPct ?? 10) * 100),
         adapterCount: venues.length,
         totalFeesMinted: 0,
         lastRebalanceTs: 0,
@@ -364,8 +364,13 @@ export async function fetchExitReport(vaultId: VaultId): Promise<ExitReport> {
   ]);
   const legs = await Promise.all(
     adapters
-      .filter((a) => ["Active", "WindDown"].includes(parseAdapterStatus(a.status)))
+      .filter((a) => ["Active", "WindDown", "Impaired"].includes(parseAdapterStatus(a.status)))
       .map(async (a): Promise<ExitLeg> => {
+        if (parseAdapterStatus(a.status) === "Impaired") {
+          // Out of the share price until the guardian recovers it, but still depositors' money.
+          const stuck = await simulateRead<bigint>("testnet", String(a.adapter), "real_assets").catch(() => 0n);
+          return { adapter: String(a.adapter), claimed: Number(stuck), recoverable: 0, recoverableBps: 0 };
+        }
         const leg = await simulateRead<Record<string, unknown>>("testnet", routerId, "exit_leg", [
           new Address(String(a.adapter)).toScVal(),
         ]);
@@ -542,7 +547,7 @@ export async function fetchUserBalances(
       active.routerId,
       "pending_redeem_of",
       [new Address(userAddress).toScVal()]
-    ).catch(() => 0n),
+    ),
   ]);
   let assetBalance = 0;
   if (active.assetId) {
@@ -628,7 +633,7 @@ function formatContractError(err: unknown): Error {
 
 // Long enough to unlock a wallet, grant access and read the request.
 const TX_VALID_SECONDS = 180;
-const UNCONFIRMED = "The result is not confirmed yet";
+export const UNCONFIRMED = "The result is not confirmed yet";
 
 async function submitContractCall(
   userAddress: string,
@@ -713,14 +718,6 @@ async function waitForLanding(server: SorobanRpc.Server, hash: string): Promise<
   throw new Error(
     `${UNCONFIRMED} because the network is not answering. Check your balance before you try again. Transaction: ${hash}`
   );
-}
-
-export async function executeDeposit(userAddress: string, amountUsdc: number): Promise<string> {
-  const stroops = BigInt(Math.round(amountUsdc * 10_000_000));
-  return submitContractCall(userAddress, getActiveVault().routerId, "deposit", [
-    new Address(userAddress).toScVal(),
-    nativeToScVal(stroops, { type: "i128" }),
-  ]);
 }
 
 export async function fetchSacBalance(userAddress: string, assetId: string): Promise<number> {
@@ -1290,34 +1287,26 @@ export async function ensureVaultAssetTrustline(
   return true;
 }
 
-export async function executeWithdraw(userAddress: string, sharesRaw: number): Promise<string> {
+export async function executeHarvest(userAddress: string, vaultId: VaultId): Promise<string> {
+  return submitContractCall(userAddress, VAULTS[vaultId].routerId, "harvest_and_accrue", []);
+}
+
+export async function executeRequestRedeem(userAddress: string, sharesRaw: number, vaultId: VaultId): Promise<string> {
   const shares = BigInt(Math.round(sharesRaw));
-  return submitContractCall(userAddress, getActiveVault().routerId, "withdraw", [
+  return submitContractCall(userAddress, VAULTS[vaultId].routerId, "request_redeem", [
     new Address(userAddress).toScVal(),
     nativeToScVal(shares, { type: "i128" }),
   ]);
 }
 
-export async function executeHarvest(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, getActiveVault().routerId, "harvest_and_accrue", []);
-}
-
-export async function executeRequestRedeem(userAddress: string, sharesRaw: number): Promise<string> {
-  const shares = BigInt(Math.round(sharesRaw));
-  return submitContractCall(userAddress, getActiveVault().routerId, "request_redeem", [
-    new Address(userAddress).toScVal(),
-    nativeToScVal(shares, { type: "i128" }),
-  ]);
-}
-
-export async function executeFulfillRedeem(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, getActiveVault().routerId, "fulfill_redeem", [
+export async function executeFulfillRedeem(userAddress: string, vaultId: VaultId): Promise<string> {
+  return submitContractCall(userAddress, VAULTS[vaultId].routerId, "fulfill_redeem", [
     new Address(userAddress).toScVal(),
   ]);
 }
 
-export async function executeCancelRedeem(userAddress: string): Promise<string> {
-  return submitContractCall(userAddress, getActiveVault().routerId, "cancel_redeem", [
+export async function executeCancelRedeem(userAddress: string, vaultId: VaultId): Promise<string> {
+  return submitContractCall(userAddress, VAULTS[vaultId].routerId, "cancel_redeem", [
     new Address(userAddress).toScVal(),
   ]);
 }
@@ -1325,10 +1314,11 @@ export async function executeCancelRedeem(userAddress: string): Promise<string> 
 export async function executeTransferShares(
   fromAddress: string,
   toAddress: string,
-  sharesRaw: number
+  sharesRaw: number,
+  vaultId: VaultId
 ): Promise<string> {
   const shares = BigInt(Math.round(sharesRaw));
-  return submitContractCall(fromAddress, getActiveVault().routerId, "transfer", [
+  return submitContractCall(fromAddress, VAULTS[vaultId].routerId, "transfer", [
     new Address(fromAddress).toScVal(),
     new Address(toAddress).toScVal(),
     nativeToScVal(shares, { type: "i128" }),
@@ -1372,11 +1362,12 @@ export async function executeDepositWithPartner(
   userAddress: string,
   amountStroops: number,
   minSharesOut: number,
-  partnerId: number
+  partnerId: number,
+  vaultId: VaultId
 ): Promise<string> {
   const amt = BigInt(Math.round(amountStroops));
   const minOut = BigInt(Math.max(1, Math.floor(minSharesOut)));
-  return submitContractCall(userAddress, getActiveVault().routerId, "deposit_with_partner", [
+  return submitContractCall(userAddress, VAULTS[vaultId].routerId, "deposit_with_partner", [
     new Address(userAddress).toScVal(),
     nativeToScVal(amt, { type: "i128" }),
     nativeToScVal(minOut, { type: "i128" }),
@@ -1388,11 +1379,12 @@ export async function executeWithdrawMin(
   userAddress: string,
   sharesRaw: number,
   minAssetsOut: number,
-  partnerId: number
+  partnerId: number,
+  vaultId: VaultId
 ): Promise<string> {
   const shares = BigInt(Math.round(sharesRaw));
   const minOut = BigInt(Math.max(1, Math.floor(minAssetsOut)));
-  return submitContractCall(userAddress, getActiveVault().routerId, "withdraw_min", [
+  return submitContractCall(userAddress, VAULTS[vaultId].routerId, "withdraw_min", [
     new Address(userAddress).toScVal(),
     nativeToScVal(shares, { type: "i128" }),
     nativeToScVal(minOut, { type: "i128" }),
@@ -1403,15 +1395,12 @@ export async function executeWithdrawMin(
 export async function executeWithdrawAssets(
   userAddress: string,
   assetsRaw: number,
-  maxSharesInRaw?: number
+  maxSharesInRaw: number,
+  vaultId: VaultId
 ): Promise<string> {
   const assets = BigInt(Math.round(assetsRaw));
-  const maxSharesIn = BigInt(
-    maxSharesInRaw && maxSharesInRaw > 0
-      ? Math.ceil(maxSharesInRaw)
-      : Math.ceil(assetsRaw * 2)
-  );
-  return submitContractCall(userAddress, getActiveVault().routerId, "withdraw_assets", [
+  const maxSharesIn = BigInt(Math.max(1, Math.ceil(maxSharesInRaw)));
+  return submitContractCall(userAddress, VAULTS[vaultId].routerId, "withdraw_assets", [
     new Address(userAddress).toScVal(),
     nativeToScVal(assets, { type: "i128" }),
     nativeToScVal(maxSharesIn, { type: "i128" }),
@@ -1444,7 +1433,7 @@ function activityStorageKey(vaultId: VaultId): string {
   return `vane-activity-history-v2-${vaultId}`;
 }
 
-const HISTORY_STORAGE_KEY = "vane-history-cache-v1";
+const HISTORY_STORAGE_KEY = "vane-history-cache-v1-ts";
 
 function loadStoredActivity(vaultId: VaultId): VaultActivityEvent[] {
   try {
@@ -1790,8 +1779,7 @@ export function readCachedVaultRoles(): VaultRoles | null {
   return null;
 }
 
-function writeCachedVaultRoles(roles: VaultRoles): void {
-  const rid = getActiveVault().routerId || "default";
+function writeCachedVaultRoles(roles: VaultRoles, rid: string): void {
   cachedVaultRolesByRouter[rid] = roles;
   if (typeof window === "undefined") return;
   try {
@@ -1801,12 +1789,13 @@ function writeCachedVaultRoles(roles: VaultRoles): void {
   }
 }
 
-export async function fetchVaultRoles(): Promise<VaultRoles | null> {
-  if (!getActiveVault().routerId) return null;
+export async function fetchVaultRoles(vaultId: VaultId): Promise<VaultRoles | null> {
+  const { routerId } = VAULTS[vaultId];
+  if (!routerId) return null;
   try {
     const raw = await simulateRead<Record<string, unknown>>(
       "testnet",
-      getActiveVault().routerId,
+      routerId,
       "get_roles"
     );
     const resolved: VaultRoles = {
@@ -1818,12 +1807,12 @@ export async function fetchVaultRoles(): Promise<VaultRoles | null> {
       protocolTreasury: String(raw.protocol_treasury ?? ""),
     };
     if (resolved.owner && resolved.guardian) {
-      writeCachedVaultRoles(resolved);
+      writeCachedVaultRoles(resolved, routerId);
     }
     return resolved;
   } catch {
     try {
-      const res = await fetch(`/api/v1/alerts/check?vault=${getActiveVault().id}`);
+      const res = await fetch(`/api/v1/alerts/check?vault=${vaultId}`);
       if (res.ok) {
         const json = (await res.json()) as {
           roleSeparation?: {
@@ -1840,10 +1829,10 @@ export async function fetchVaultRoles(): Promise<VaultRoles | null> {
             curator: rs.curator,
             allocator: rs.allocator,
             guardian: rs.guardian,
-            feeReceiver: rs.owner,
-            protocolTreasury: rs.owner,
+            feeReceiver: "",
+            protocolTreasury: "",
           };
-          writeCachedVaultRoles(fallback);
+          writeCachedVaultRoles(fallback, routerId);
           return fallback;
         }
       }
@@ -2190,6 +2179,11 @@ export async function executeX402Payment(walletAddr: string, payTo: string): Pro
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ tx: signedXdr }),
   });
+  if (submitRes.status === 504) {
+    throw new Error(
+      `${UNCONFIRMED} because the network is slow. The payment may still go through. Check your balance before you pay again.`
+    );
+  }
   const submitJson = (await submitRes.json()) as { hash?: string; successful?: boolean; title?: string };
   if (!submitRes.ok || !submitJson.hash) {
     throw new Error(submitJson.title || `Horizon x402 payment failed (${submitRes.status})`);
@@ -2198,6 +2192,7 @@ export async function executeX402Payment(walletAddr: string, payTo: string): Pro
 }
 
 export interface IndexedHistoryPoint {
+  ts: number;
   day: string;
   price: number;
   hwm: number;
@@ -2398,7 +2393,7 @@ export async function fetchPendingGovernance(
         const cap = await simulateRead<{
           max_allocation_bps?: number;
           executable_at?: number | bigint;
-        } | null>(network, getActiveVault().routerId, "get_pending_cap", [
+        } | null>(network, activeVault.routerId, "get_pending_cap", [
           new Address(adapterId).toScVal(),
         ]);
         if (cap && typeof cap === "object" && cap.executable_at != null) {
@@ -2432,6 +2427,7 @@ export async function fetchIndexerHistory(
     };
     if (!body.points || body.points.length === 0) return null;
     const freshPoints = body.points.map((p) => ({
+      ts: p.ts,
       day: p.day || new Date(p.ts * 1000).toISOString().slice(5, 10),
       price: Number(p.sharePrice.toFixed(5)),
       hwm: Number(p.highWaterMark.toFixed(5)),

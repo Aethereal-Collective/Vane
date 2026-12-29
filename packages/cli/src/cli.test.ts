@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCommandCall, parseCliArgs } from "./commands";
+import { buildCommandCall, minSharesOut, parseCliArgs } from "./commands";
 
 const SAMPLE_ADDR = "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
 const SAMPLE_CONTRACT = "CCSONVVM4CP2762BDYWJIBLOJV2DM7SGCNWW6Z3UVNFQ6OWUDF4ZOG6B";
@@ -41,6 +41,8 @@ describe("@vane/cli", () => {
     expect(call.argSummary).toEqual([SAMPLE_ADDR, "500", "7"]);
     expect(() => buildCommandCall(parseCliArgs(["deposit", SAMPLE_ADDR, "0"]))).toThrow();
     expect(() => buildCommandCall(parseCliArgs(["deposit", SAMPLE_ADDR]))).toThrow();
+    expect(minSharesOut(10_000n)).toBe(9_950n);
+    expect(minSharesOut(1n)).toBe(1n);
   });
 
   it("rejects invalid arguments cleanly", () => {

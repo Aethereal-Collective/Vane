@@ -29,12 +29,21 @@ export interface SnapshotStore {
   getVenueTvl(): Promise<VenueTvlRecord[]>;
   upsertEvents(rows: IndexedEventRow[]): Promise<void>;
   getEvents(limit?: number): Promise<IndexedEventRow[]>;
+  /** Marks a payment as used. False when it already was. */
+  claimProof(txHash: string): Promise<boolean>;
 }
 
 export class MemorySnapshotStore implements SnapshotStore {
   private snapshots: VaultSnapshotRow[] = [];
   private tvl = new Map<string, VenueTvlRecord>();
   private events = new Map<string, IndexedEventRow>();
+  private proofs = new Set<string>();
+
+  async claimProof(txHash: string): Promise<boolean> {
+    if (this.proofs.has(txHash)) return false;
+    this.proofs.add(txHash);
+    return true;
+  }
 
   async insertVaultSnapshot(row: VaultSnapshotRow): Promise<void> {
     this.snapshots.push(row);
@@ -72,6 +81,15 @@ export class MemorySnapshotStore implements SnapshotStore {
 
 export class D1SnapshotStore implements SnapshotStore {
   constructor(private readonly db: D1Database) {}
+
+  async claimProof(txHash: string): Promise<boolean> {
+    // One statement, so two requests with the same payment cannot both win.
+    const res = await this.db
+      .prepare(`INSERT OR IGNORE INTO spent_proofs (tx_hash) VALUES (?1)`)
+      .bind(txHash)
+      .run();
+    return res.meta.changes > 0;
+  }
 
   async insertVaultSnapshot(row: VaultSnapshotRow): Promise<void> {
     await this.db
@@ -114,6 +132,7 @@ export class D1SnapshotStore implements SnapshotStore {
   }
 
   async upsertVenueTvl(rows: VenueTvlRecord[]): Promise<void> {
+    if (rows.length === 0) return;
     const stmt = this.db.prepare(
       `INSERT INTO venue_tvl_cache (protocol_tag, pool_tvl_usd, apy_bps, source, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5)

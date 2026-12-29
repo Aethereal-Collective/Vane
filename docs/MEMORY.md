@@ -69,3 +69,6 @@
 - Contract fixes of 29 December (SPEC section 4) are in the code only. The live vaults in this file still run the earlier build.
 - Run `scripts/e2e_real_wallet.mjs` after any change to connecting or signing. Do not run the browser suites while CI runs its live testnet checks: both use the same vaults.
 - Vercel runs `web/api` as plain Node modules. On 29 December an import without `.js` in `risk.ts` took every API route down for a few minutes while the build and CI stayed green. `serverlessImports.test.ts` now catches this.
+- `/api/v1/vault/history` samples `harvested` events at 24 even points, because one `getEvents` call scans only part of the week the RPC keeps.
+- vEUR's share price fell to about 0.90 on 29 December. Its EURC pools are thin, and our own browser tests trade through them. `/api/v1/alerts/check` now reports a share price 1% or more below its peak.
+- A venue with `max_util_bps` above 9,000 is refused by `add_adapter` with `#5`.

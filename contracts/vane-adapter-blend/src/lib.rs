@@ -265,6 +265,24 @@ impl VaneBlendAdapter {
         Ok(underlying)
     }
 
+    /// What the pool can pay out now. Borrowed funds are not there, and Blend refuses to go to 100% utilization.
+    fn withdrawable(env: &Env, wanted: i128) -> Result<i128, BlendAdapterError> {
+        let pool = BlendPoolClient::new(env, &Self::blend_pool(env)?);
+        let d = pool.get_reserve(&Self::asset(env)?).data;
+        let value = |tokens: i128, rate: i128| {
+            tokens
+                .checked_mul(rate)
+                .map(|v| v / B_RATE_SCALE)
+                .ok_or(BlendAdapterError::Overflow)
+        };
+        let borrowed = value(d.d_supply, d.d_rate)?;
+        if borrowed <= 0 {
+            return Ok(wanted);
+        }
+        let cash = value(d.b_supply, d.b_rate)? - borrowed;
+        Ok(wanted.min(cash - cash / 1_000 - 1).max(0))
+    }
+
     fn compute_live_reserve_metrics(reserve: &BlendReserve) -> Option<(u32, u32, u32)> {
         let b_supply = reserve.data.b_supply;
         let b_rate = reserve.data.b_rate;
@@ -566,6 +584,10 @@ impl VaneBlendAdapter {
             return Ok(0);
         }
 
+        let amount = Self::withdrawable(&env, live_assets)?;
+        if amount == 0 {
+            return Ok(0);
+        }
         let asset = Self::asset(&env)?;
         let pool_addr = Self::blend_pool(&env)?;
         let self_addr = env.current_contract_address();
@@ -578,7 +600,7 @@ impl VaneBlendAdapter {
             BlendRequest {
                 request_type: REQUEST_TYPE_WITHDRAW,
                 address: asset,
-                amount: live_assets,
+                amount,
             },
         ];
         pool.submit(&self_addr, &self_addr, &self_addr, &requests);
@@ -590,10 +612,17 @@ impl VaneBlendAdapter {
             token_client.transfer(&self_addr, &router, &recovered);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::TrackedPrincipal, &0i128);
         let remaining_live = Self::query_live_assets(&env).unwrap_or(0);
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TrackedPrincipal)
+            .unwrap_or(0);
+        // What the pool could not pay yet stays on the books for a later unwind.
+        env.storage().instance().set(
+            &DataKey::TrackedPrincipal,
+            &(principal - recovered).clamp(0, remaining_live.max(0)),
+        );
         env.storage()
             .instance()
             .set(&DataKey::LastRealAssets, &remaining_live);

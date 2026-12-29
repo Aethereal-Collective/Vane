@@ -27,7 +27,7 @@ interface WalletPnlPanelProps {
   blendedApyBps: number;
   venues?: VenueRiskInput[];
   costBasisUsd?: number | null;
-  historyPoints?: { day: string; price: number; hwm: number }[] | null;
+  historyPoints?: { ts: number; day: string; price: number; hwm: number }[] | null;
   historyDays?: number;
   onSelectHistoryDays?: (days: number) => void;
   onConnect?: () => void;
@@ -91,14 +91,13 @@ export function WalletPnlPanel({
 
   const chartData =
     hasRealHistory && historyPoints
-      ? historyPoints.map((pt, idx) => {
+      ? historyPoints.map((pt) => {
           const basePrice = historyPoints[0].price;
-          const spanDays = historyDays && historyDays > 0 ? historyDays : 90;
-          const progress = idx / Math.max(1, historyPoints.length - 1);
+          const years = Math.max(0, pt.ts - historyPoints[0].ts) / (365 * 86_400);
           const benchPrice =
             benchmarkId === "idle"
               ? basePrice
-              : basePrice * (1 + (selectedBenchmark.apyBps / 10_000) * (spanDays / 365) * progress);
+              : basePrice * (1 + (selectedBenchmark.apyBps / 10_000) * years);
           return {
             ...pt,
             benchmark: Number(benchPrice.toFixed(6)),
@@ -118,7 +117,7 @@ export function WalletPnlPanel({
                 : hasLivePosition
                   ? costBasisUsd != null && costBasisUsd > 0
                     ? `On-chain cost basis vs live ${activeVault.shareSymbol} redemption value (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
-                    : `Estimated principal at $1.0000 par vs live ${activeVault.shareSymbol} redemption value (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
+                    : `Estimated principal at 1.0000 ${activeVault.assetSymbol} par vs live ${activeVault.shareSymbol} redemption value (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
                   : `No active ${activeVault.shareSymbol} position on ${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)} yet. Deposit ${activeVault.assetSymbol} on the right to start earning.`}
             </div>
           </div>
@@ -382,13 +381,13 @@ export function WalletPnlPanel({
               <div className="p-3.5">
                 <div className="text-[11px] text-[var(--muted)]">Live Share Price</div>
                 <div className="mt-1 text-base font-semibold text-[var(--fg)]">
-                  <NumberTicker value={sharePrice} decimals={6} prefix="$" startOnView={false} />
+                  <NumberTicker value={sharePrice} decimals={6} suffix={` ${activeVault.assetSymbol}`} startOnView={false} />
                 </div>
               </div>
               <div className="p-3.5">
                 <div className="text-[11px] text-[var(--muted)]">High-Water Mark</div>
                 <div className="mt-1 text-base font-semibold text-[var(--fg)]">
-                  <NumberTicker value={highWaterMark} decimals={6} prefix="$" startOnView={false} />
+                  <NumberTicker value={highWaterMark} decimals={6} suffix={` ${activeVault.assetSymbol}`} startOnView={false} />
                 </div>
               </div>
               <div className="p-3.5">

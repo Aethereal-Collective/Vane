@@ -84,7 +84,7 @@ export async function handleAgentAssistRequest(
   });
 
   const apiKey = (env.VANE_AGENT_API_KEY || "").trim();
-  if (!apiKey) {
+  if (!apiKey || deterministic.guardrailBlocked) {
     return {
       status: 200,
       body: {

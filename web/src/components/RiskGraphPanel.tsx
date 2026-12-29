@@ -56,10 +56,10 @@ export function RiskGraphPanel({
     latestLedger: number;
     lastRebalanceTs: number;
     pendingTimelocks: Array<{ label: string }>;
+    roleSeparation: { distinctRoleCount: number };
     mainnetReadiness: {
       roleMultisigSeparated: boolean;
       externalAuditCompleted: boolean;
-      keeperHeartbeatActive: boolean;
     };
     alerts: Array<{ severity: "critical" | "warning" | "info"; title: string; detail: string }>;
     pegGuard?: {
@@ -745,7 +745,7 @@ export function RiskGraphPanel({
                   <div className="mt-1 font-mono font-semibold text-[var(--fg)]">
                     {alertReport.mainnetReadiness.roleMultisigSeparated
                       ? "Separated on-chain"
-                      : "Single signer"}
+                      : `${alertReport.roleSeparation.distinctRoleCount} of 4 keys distinct`}
                   </div>
                 </div>
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">

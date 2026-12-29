@@ -1,4 +1,5 @@
 import { waitUntil } from "@vercel/functions";
+import { overLimit, tooManyRequests } from "../src/lib/rateLimit.js";
 import { handleVaneChatRequest } from "../src/lib/vaneChatBot.js";
 
 export const maxDuration = 60;
@@ -15,6 +16,7 @@ export async function OPTIONS(): Promise<Response> {
 }
 
 export async function POST(req: Request): Promise<Response> {
+  if (overLimit(req)) return tooManyRequests(CORS_HEADERS);
   const env =
     typeof process !== "undefined"
       ? (process.env as Record<string, string | undefined>)

@@ -197,6 +197,11 @@ export function buildCommandCall(parsed: ParsedCommand): PreparedCall {
   }
 }
 
+export const minSharesOut = (previewed: bigint) => {
+  const min = (previewed * 9_950n) / 10_000n;
+  return min > 0n ? min : 1n;
+};
+
 const WRITE_BYTES_HEADROOM = 2_048;
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
@@ -245,6 +250,18 @@ export async function executeCli(parsed: ParsedCommand, cfg: CliConfig): Promise
     throw new Error("Missing VANE_OPERATOR_SECRET for --send transaction");
   }
   const signer = Keypair.fromSecret(cfg.operatorSecret);
+  if (call.method === "deposit_with_partner") {
+    // Same limit as the app: at least the previewed shares less 0.5%.
+    const probe = new TransactionBuilder(new Account(DUMMY_SOURCE, "0"), {
+      fee: "100",
+      networkPassphrase: cfg.passphrase,
+    })
+      .addOperation(contract.call("preview_deposit", call.args[1]))
+      .setTimeout(30)
+      .build();
+    const shares = BigInt(String(await simulateRawRpc(cfg.rpcUrl, probe.toXDR())));
+    call.args[2] = nativeToScVal(minSharesOut(shares), { type: "i128" });
+  }
   const account = await server.getAccount(signer.publicKey());
   const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: cfg.passphrase })
     .addOperation(contract.call(call.method, ...call.args))
@@ -264,9 +281,14 @@ export async function executeCli(parsed: ParsedCommand, cfg: CliConfig): Promise
   prepared.sign(signer);
   const sent = await server.sendTransaction(prepared);
   if (sent.status === "ERROR") throw new Error(`Transaction rejected: ${sent.hash}`);
-  for (let i = 0; i < 30; i++) {
+  if (sent.status === "TRY_AGAIN_LATER") {
+    throw new Error("The network is busy and did not take the transaction. Nothing was sent; try again.");
+  }
+  // Valid for 60 seconds, so by the end of this loop it has landed or expired.
+  for (let i = 0; i < 50; i++) {
     await new Promise((r) => setTimeout(r, 1500));
-    const got = await server.getTransaction(sent.hash);
+    const got = await server.getTransaction(sent.hash).catch(() => null);
+    if (!got) continue;
     if (got.status === "FAILED") throw new Error(`Transaction failed on-chain: ${sent.hash}`);
     if (got.status === "SUCCESS") {
       return {
@@ -278,5 +300,5 @@ export async function executeCli(parsed: ParsedCommand, cfg: CliConfig): Promise
       };
     }
   }
-  throw new Error(`Transaction not confirmed after 45s: ${sent.hash}`);
+  throw new Error(`No result yet, check before sending again: ${sent.hash}`);
 }

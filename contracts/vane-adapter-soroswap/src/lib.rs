@@ -56,6 +56,10 @@ pub struct VenueMetrics {
     pub principal: i128,
 }
 
+const REF_STEP_SECS: u64 = 300;
+const REF_STEP_BPS: u128 = 100;
+const REF_MAX_DEVIATION_BPS: u128 = 100;
+
 #[allow(dead_code)]
 #[contractclient(name = "SoroswapPairClient")]
 pub trait SoroswapPairInterface {
@@ -88,6 +92,15 @@ pub enum DataKey {
     LastAccruedAssets,
     MaxSlippageBps,
     OracleGuard,
+    RefPrice,
+}
+
+/// The pool price the adapter last accepted. Deposits must trade close to it.
+#[contracttype]
+#[derive(Clone)]
+pub struct RefPrice {
+    pub ratio: u128,
+    pub updated_at: u64,
 }
 
 #[contracterror]
@@ -284,6 +297,84 @@ impl VaneSoroswapAdapter {
         Ok(())
     }
 
+    fn spot_ratio(r_asset: i128, r_other: i128) -> Option<u128> {
+        if r_asset <= 0 || r_other <= 0 {
+            return None;
+        }
+        Some((r_asset as u128).checked_mul(1_000_000_000_000)? / r_other as u128)
+    }
+
+    /// Follows the pool price, at most `REF_STEP_BPS` per `REF_STEP_SECS`, so one transaction cannot drag it along.
+    fn follow_price(env: &Env) -> Result<(), SoroswapAdapterError> {
+        let (_, _, _, r_asset, r_other) = Self::pair_tokens_and_reserves(env)?;
+        let Some(spot) = Self::spot_ratio(r_asset, r_other) else {
+            return Ok(());
+        };
+        let now = env.ledger().timestamp();
+        let last: Option<RefPrice> = env.storage().instance().get(&DataKey::RefPrice);
+        let ratio = match last {
+            None => spot,
+            Some(r) if now < r.updated_at.saturating_add(REF_STEP_SECS) => return Ok(()),
+            Some(r) => {
+                let step = r.ratio / 10_000 * REF_STEP_BPS;
+                spot.clamp(r.ratio.saturating_sub(step), r.ratio.saturating_add(step))
+            }
+        };
+        env.storage()
+            .instance()
+            .set(&DataKey::RefPrice, &RefPrice { ratio, updated_at: now });
+        Ok(())
+    }
+
+    /// Slippage limits read the same pool, so they pass on a price someone moved a moment ago. This check does not.
+    fn assert_price_settled(
+        env: &Env,
+        r_asset: i128,
+        r_other: i128,
+    ) -> Result<(), SoroswapAdapterError> {
+        let last: Option<RefPrice> = env.storage().instance().get(&DataKey::RefPrice);
+        let (Some(spot), Some(r)) = (Self::spot_ratio(r_asset, r_other), last) else {
+            return Err(SoroswapAdapterError::PriceManipulated);
+        };
+        if spot.abs_diff(r.ratio) > r.ratio / 10_000 * REF_MAX_DEVIATION_BPS {
+            return Err(SoroswapAdapterError::PriceManipulated);
+        }
+        Ok(())
+    }
+
+    /// The adapter's own trade moves the pool too. The reference moves by the same factor, or the next deposit
+    /// would be refused because of this one.
+    fn follow_own_trade(env: &Env, r_asset: i128, r_other: i128) -> Result<(), SoroswapAdapterError> {
+        let (_, _, _, a_now, o_now) = Self::pair_tokens_and_reserves(env)?;
+        let last: Option<RefPrice> = env.storage().instance().get(&DataKey::RefPrice);
+        if let (Some(before), Some(after), Some(r)) = (
+            Self::spot_ratio(r_asset, r_other),
+            Self::spot_ratio(a_now, o_now),
+            last,
+        ) {
+            if before > 0 {
+                let ratio = r
+                    .ratio
+                    .checked_mul(after)
+                    .ok_or(SoroswapAdapterError::Overflow)?
+                    / before;
+                env.storage()
+                    .instance()
+                    .set(&DataKey::RefPrice, &RefPrice { ratio, ..r });
+            }
+        }
+        Ok(())
+    }
+
+    /// Changing how the position is valued while it holds money would let the admin set the share price.
+    fn assert_no_position(env: &Env) -> Result<(), SoroswapAdapterError> {
+        let pair = SoroswapPairClient::new(env, &Self::pair(env)?);
+        if pair.balance(&env.current_contract_address()) > 0 {
+            return Err(SoroswapAdapterError::InvalidConfig);
+        }
+        Ok(())
+    }
+
     fn get_amount_out(
         amount_in: i128,
         reserve_in: i128,
@@ -460,6 +551,7 @@ impl VaneSoroswapAdapter {
         env.storage()
             .instance()
             .set(&DataKey::LastAccruedAssets, &0i128);
+        Self::follow_price(&env)?;
         Self::bump_ttl(&env);
         Ok(())
     }
@@ -511,6 +603,7 @@ impl VaneSoroswapAdapter {
         let (client, other_token, asset_is_0, r_asset, r_other) =
             Self::pair_tokens_and_reserves(&env)?;
         Self::assert_reserves_fair(&env, r_asset, r_other)?;
+        Self::assert_price_settled(&env, r_asset, r_other)?;
 
         let asset_client = token::Client::new(&env, &asset);
         let bal_before = asset_client.balance(&env.current_contract_address());
@@ -575,6 +668,8 @@ impl VaneSoroswapAdapter {
         if new_real < real_before.saturating_add(min_gain) {
             return Err(SoroswapAdapterError::SlippageExceeded);
         }
+
+        Self::follow_own_trade(&env, r_asset, r_other)?;
 
         let principal: i128 = env
             .storage()
@@ -657,6 +752,7 @@ impl VaneSoroswapAdapter {
             pair_client.transfer(&env.current_contract_address(), &pair_addr, &lp_burn);
             let _ = pair_client.withdraw(&env.current_contract_address());
             Self::swap_all_other_to_asset(&env)?;
+            Self::follow_own_trade(&env, r_asset, r_other)?;
             available_idle = asset_client.balance(&env.current_contract_address());
         }
 
@@ -723,6 +819,7 @@ impl VaneSoroswapAdapter {
     pub fn accrue_yield(env: Env) -> Result<i128, SoroswapAdapterError> {
         let router = Self::router(&env)?;
         router.require_auth();
+        Self::follow_price(&env)?;
         let current = Self::query_live_assets(&env)?;
         let last: i128 = env
             .storage()
@@ -828,8 +925,9 @@ impl VaneSoroswapAdapter {
         let admin = Self::admin(&env)?;
         admin.require_auth();
         let asset = Self::asset(&env)?;
-        // The position token is depositor money, not a reward.
-        if reward_token == asset || reward_token == Self::pair(&env)? {
+        // The position token and both pool tokens are depositor money, not a reward.
+        let (_, other_token, _, _, _) = Self::pair_tokens_and_reserves(&env)?;
+        if reward_token == asset || reward_token == other_token || reward_token == Self::pair(&env)? {
             return Err(SoroswapAdapterError::InvalidAsset);
         }
         let client = token::Client::new(&env, &reward_token);
@@ -876,6 +974,7 @@ impl VaneSoroswapAdapter {
         if max_deviation_bps == 0 || max_deviation_bps > 1_000 || max_age_secs == 0 {
             return Err(SoroswapAdapterError::InvalidConfig);
         }
+        Self::assert_no_position(&env)?;
         let cfg = OracleGuardConfig {
             oracle,
             asset_sym,
@@ -891,6 +990,7 @@ impl VaneSoroswapAdapter {
     pub fn clear_oracle_guard(env: Env) -> Result<(), SoroswapAdapterError> {
         let admin = Self::admin(&env)?;
         admin.require_auth();
+        Self::assert_no_position(&env)?;
         env.storage().instance().remove(&DataKey::OracleGuard);
         Self::bump_ttl(&env);
         Ok(())

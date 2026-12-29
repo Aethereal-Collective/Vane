@@ -82,6 +82,15 @@ describe("Vane Keeper Water-Filling Planner", () => {
     expect(moves[1].amountStroops).toBe(1_000n * SCALE);
   });
 
+  it("a tiny excess in one venue does not block a full drain behind it", () => {
+    const moves = planWaterFillRebalances(makeVault(), [
+      makeVenue("OVER_BY_ONE", { apyBps: 100, realAssets: 2_501n * SCALE }),
+      makeVenue("WINDDOWN", { status: "WindDown", apyBps: 900, realAssets: 800n * SCALE }),
+      makeVenue("ROOM", { apyBps: 820, realAssets: 500n * SCALE }),
+    ]);
+    expect(moves[0]).toMatchObject({ fromAdapter: "WINDDOWN", amountStroops: 800n * SCALE });
+  });
+
   it("never moves capital when vault is paused or out of Impaired adapters", () => {
     const pausedMoves = planWaterFillRebalances(makeVault({ paused: true }), [
       makeVenue("A", { status: "WindDown", realAssets: 500n * SCALE }),

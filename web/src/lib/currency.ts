@@ -84,7 +84,7 @@ const DEFAULT_FX_RATES: Record<string, number> = {
 };
 
 const CURRENCY_STORAGE_KEY = "vane-display-currency";
-const FX_CACHE_STORAGE_KEY = "vane-fx-rates-v1";
+const FX_CACHE_STORAGE_KEY = "vane-fx-rates-v2";
 const FX_TTL_MS = 60 * 60 * 1000;
 
 interface CurrencySnapshot {
@@ -94,6 +94,9 @@ interface CurrencySnapshot {
   allCodes: string[];
   updatedAt: number;
 }
+
+/** Used only until a live price arrives. */
+const FALLBACK_XLM_USD = 0.11;
 
 function loadInitialCurrency(): string {
   try {
@@ -120,7 +123,7 @@ function loadInitialRates(): { rates: Record<string, number>; xlmUsd: number; up
         if (parsed.rates && typeof parsed.rates === "object") {
           return {
             rates: { ...DEFAULT_FX_RATES, ...parsed.rates, USD: 1 },
-            xlmUsd: typeof parsed.xlmUsd === "number" && parsed.xlmUsd > 0 ? parsed.xlmUsd : 0.45,
+            xlmUsd: typeof parsed.xlmUsd === "number" && parsed.xlmUsd > 0 ? parsed.xlmUsd : FALLBACK_XLM_USD,
             updatedAt: Number(parsed.updatedAt ?? 0),
           };
         }
@@ -129,7 +132,7 @@ function loadInitialRates(): { rates: Record<string, number>; xlmUsd: number; up
   } catch {
     // ignore cache errors
   }
-  return { rates: { ...DEFAULT_FX_RATES }, xlmUsd: 0.45, updatedAt: 0 };
+  return { rates: { ...DEFAULT_FX_RATES }, xlmUsd: FALLBACK_XLM_USD, updatedAt: 0 };
 }
 
 function buildAllCodes(rates: Record<string, number>): string[] {
@@ -198,7 +201,7 @@ export function getAssetUsdPrice(assetSymbol: string): number {
     return eurPerUsd && eurPerUsd > 0 ? 1 / eurPerUsd : 1 / 0.93;
   }
   if (sym === "XLM" || sym === "VXLM") {
-    return state.xlmUsd > 0 ? state.xlmUsd : 0.45;
+    return state.xlmUsd > 0 ? state.xlmUsd : FALLBACK_XLM_USD;
   }
   return 1;
 }
@@ -234,14 +237,17 @@ export async function fetchLiveFxRates(force = false): Promise<void> {
         nextXlmUsd =
           typeof cgRes?.stellar?.usd === "number" && cgRes.stellar.usd > 0
             ? cgRes.stellar.usd
-            : state.xlmUsd;
+            : 0;
       }
 
       const nextRates =
         fxRes?.result === "success" && fxRes.rates
           ? { ...DEFAULT_FX_RATES, ...fxRes.rates, USD: 1 }
           : state.rates;
-      const updatedAt = Date.now();
+      const gotAll = nextRates !== state.rates && nextXlmUsd > 0;
+      // A failed read keeps the last figures and their age, so the next call tries again.
+      const updatedAt = gotAll ? Date.now() : state.updatedAt;
+      nextXlmUsd = nextXlmUsd || state.xlmUsd;
 
       state = {
         ...state,
@@ -250,6 +256,10 @@ export async function fetchLiveFxRates(force = false): Promise<void> {
         allCodes: buildAllCodes(nextRates),
         updatedAt,
       };
+      if (!gotAll) {
+        emit();
+        return;
+      }
       try {
         if (typeof localStorage !== "undefined") {
           localStorage.setItem(
@@ -293,7 +303,9 @@ export function formatInDisplayCurrency(
   }
 ): string {
   const safeUsd = Number.isFinite(usdAmount) ? usdAmount : 0;
-  const code = (opts?.currencyOverride || state.currency || "USD").toUpperCase();
+  const wanted = (opts?.currencyOverride || state.currency || "USD").toUpperCase();
+  // Without a rate the amount stays in dollars; relabelling it would misstate the value.
+  const code = state.rates[wanted] ? wanted : "USD";
   const rate = state.rates[code] ?? 1;
   const converted = safeUsd * rate;
   const isZeroDec = ZERO_DECIMAL_CURRENCIES.has(code);

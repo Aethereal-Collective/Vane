@@ -56,6 +56,7 @@ export interface SmartRouteCandidate {
   estimatedShares: number;
   priceImpactBps: number;
   priceImpactPct: number;
+  impactUnknown?: boolean;
   impactSeverity: ImpactSeverity;
   minSwappedOut: number;
   minSharesOut: number;
@@ -195,7 +196,7 @@ export function rankSmartRoutes(
                 Math.round(((cmp.bestAmountOut - sdexBenchmark.amountOutStroops) / cmp.bestAmountOut) * 10_000) +
                   cmp.bestPriceImpactBps
               )
-          : 50;
+          : null;
     candidates.push({
       id: "sdex",
       kind: "sdex",
@@ -205,9 +206,11 @@ export function rankSmartRoutes(
       directBps: 0,
       amountOut: sdexBenchmark.amountOutStroops,
       estimatedShares: sdexShares,
-      priceImpactBps: sdexImpactBps,
-      priceImpactPct: sdexImpactBps / 100,
-      impactSeverity: classifyImpactSeverity(sdexImpactBps),
+      // Nothing to compare with: rank it last on impact and make the user confirm.
+      priceImpactBps: sdexImpactBps ?? 10_000,
+      priceImpactPct: (sdexImpactBps ?? 10_000) / 100,
+      impactUnknown: sdexImpactBps === null,
+      impactSeverity: sdexImpactBps === null ? "critical" : classifyImpactSeverity(sdexImpactBps),
       minSwappedOut: Math.max(1, Math.floor(sdexBenchmark.amountOutStroops * slipFactor)),
       minSharesOut: Math.max(1, Math.floor(sdexShares * slipFactor)),
       tags: ["Native SDEX", "2-TX"],

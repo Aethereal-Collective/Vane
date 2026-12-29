@@ -226,7 +226,11 @@ async function simulateSorobanRead<T>(
   throw lastErr instanceof Error ? lastErr : new Error(`Soroban RPC failed for ${method}`);
 }
 
+let tvlCache: { at: number; data: Record<string, number> } | null = null;
+
+/** The index is several megabytes and changes hourly, so one server instance reads it at most every five minutes. */
 async function fetchLiveDefiLlamaTvls(): Promise<Record<string, number>> {
+  if (tvlCache && Date.now() - tvlCache.at < 300_000) return tvlCache.data;
   const out: Record<string, number> = {};
   try {
     const controller = new AbortController();
@@ -252,6 +256,7 @@ async function fetchLiveDefiLlamaTvls(): Promise<Record<string, number>> {
         }
       }
     }
+    tvlCache = { at: Date.now(), data: out };
   } catch {
     // DeFiLlama unreachable; leave poolTvlUsd null rather than fabricating numbers.
   }
@@ -804,64 +809,46 @@ export async function fetchLiveVaultHistory(
       Number(healthRes?.result?.oldestLedger ?? Math.max(1, latest.sequence - 10_000)) + 25
     );
 
-    const events: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string; topic?: unknown[]; value?: unknown }> = [];
+    type RpcEvent = { id?: string; ledger?: number; ledgerClosedAt?: string; topic?: unknown[]; value?: unknown };
+    const events: RpcEvent[] = [];
     const seenEventIds = new Set<string>();
-    const fetchHistoryWindow = async (startLedger: number, maxPages: number) => {
-      let cursor: string | undefined;
-      for (let page = 0; page < maxPages; page++) {
-        const params: Record<string, unknown> = cursor
-          ? {
-              cursor,
-              filters: [{ type: "contract", contractIds: [routerId] }],
-              pagination: { limit: 200 },
-            }
-          : {
-              startLedger,
-              filters: [{ type: "contract", contractIds: [routerId] }],
-              pagination: { limit: 200 },
-            };
-        const evRes = await fetch(rpcUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "getEvents",
-            params,
-          }),
-        });
-        if (!evRes.ok) break;
-        const evJson = (await evRes.json()) as {
-          error?: unknown;
-          result?: {
-            cursor?: string;
-            events?: Array<{ id?: string; ledger?: number; ledgerClosedAt?: string; topic?: unknown[]; value?: unknown }>;
-          };
-        };
-        if (evJson.error || !Array.isArray(evJson.result?.events)) break;
-        const batch = evJson.result.events;
-        for (const item of batch) {
-          const key = String(item.id ?? `${item.ledger ?? 0}-${item.ledgerClosedAt ?? ""}`);
-          if (!seenEventIds.has(key)) {
-            seenEventIds.add(key);
-            events.push(item);
-          }
+    // One call only scans part of the retained week, so the range is sampled at even steps, all at once.
+    const firstLedger =
+      days > 0 ? Math.max(oldestAllowed, latest.sequence - days * 17_280) : oldestAllowed;
+    const harvestTopic = xdr.ScVal.scvSymbol("harvested").toXDR("base64");
+    const samples = 24;
+    const step = Math.max(1, Math.floor((latest.sequence - firstLedger) / samples));
+    const batches = await Promise.all(
+      Array.from({ length: samples }, async (_, i): Promise<RpcEvent[] | null> => {
+        try {
+          const evRes = await fetch(rpcUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: i,
+              method: "getEvents",
+              params: {
+                startLedger: firstLedger + i * step,
+                filters: [{ type: "contract", contractIds: [routerId], topics: [[harvestTopic, "**"]] }],
+                pagination: { limit: 20 },
+              },
+            }),
+          });
+          if (!evRes.ok) return null;
+          const evJson = (await evRes.json()) as { result?: { events?: RpcEvent[] } };
+          return evJson.result?.events ?? null;
+        } catch {
+          return null;
         }
-        if (batch.length < 200 || !evJson.result.cursor || evJson.result.cursor === cursor) {
-          break;
-        }
-        cursor = evJson.result.cursor;
-      }
-    };
-    try {
-      const recentStart = Math.max(oldestAllowed, latest.sequence - 2_500);
-      await fetchHistoryWindow(recentStart, 5);
-      if (events.length < 80 && recentStart > oldestAllowed) {
-        const olderStart = Math.max(oldestAllowed, latest.sequence - 15_000);
-        await fetchHistoryWindow(olderStart, 4);
-      }
-    } catch {
-      // continue with collected events
+      })
+    );
+    if (batches.every((batch) => batch === null)) throw new Error("Share price history could not be read");
+    for (const item of batches.flatMap((batch) => batch ?? [])) {
+      const key = String(item.id ?? `${item.ledger ?? 0}-${item.ledgerClosedAt ?? ""}`);
+      if (seenEventIds.has(key)) continue;
+      seenEventIds.add(key);
+      events.push(item);
     }
 
     const cutoffSec = days > 0 ? nowSec - days * 86_400 : 0;
@@ -1019,7 +1006,6 @@ export interface LiveSafetyAlertReport {
   mainnetReadiness: {
     roleMultisigSeparated: boolean;
     externalAuditCompleted: boolean;
-    keeperHeartbeatActive: boolean;
   };
   alerts: SafetyAlertItem[];
 }
@@ -1036,6 +1022,10 @@ export function buildSafetyAlertsReport(input: {
   issuerFlags?: IssuerAssetFlags[];
   ttlHealth?: TtlHealthStatus | null;
   roles: { owner: string; curator: string; allocator: string; guardian: string };
+  sharePrice?: number;
+  highWaterMark?: number;
+  /** Checks that got no answer. A check that did not run is never reported as passed. */
+  unchecked?: string[];
 }): LiveSafetyAlertReport {
   const alerts: SafetyAlertItem[] = [];
   if (input.paused) {
@@ -1043,6 +1033,15 @@ export function buildSafetyAlertsReport(input: {
       severity: "critical",
       title: "Vault deposits paused",
       detail: "Safety circuit breaker is active. Withdrawals remain open.",
+    });
+  }
+  const drop =
+    input.sharePrice && input.highWaterMark ? 1 - input.sharePrice / input.highWaterMark : 0;
+  if (drop >= 0.01) {
+    alerts.push({
+      severity: drop >= 0.05 ? "critical" : "warning",
+      title: `Share price is ${(drop * 100).toFixed(1)}% below its peak`,
+      detail: "The venues are worth less than before. Withdrawing now returns the current value, not the peak.",
     });
   }
   if (input.pegGuard && !input.pegGuard.healthy) {
@@ -1099,13 +1098,21 @@ export function buildSafetyAlertsReport(input: {
     input.roles.guardian,
   ].filter(Boolean);
   const distinctRoleCount = new Set(roleAddrs).size;
-  const allRolesSeparated = distinctRoleCount >= 3;
+  const allRolesSeparated = distinctRoleCount === 4;
+
+  if (input.unchecked && input.unchecked.length > 0) {
+    alerts.push({
+      severity: "warning",
+      title: "Some checks could not run",
+      detail: `No answer for: ${[...new Set(input.unchecked)].join(", ")}. Treat these as unknown, not as healthy.`,
+    });
+  }
 
   if (alerts.length === 0) {
     alerts.push({
       severity: "info",
       title: "All active pools healthy",
-      detail: "No safety pauses, no isolated active caps, and no pending limit increases.",
+      detail: "No pause, no isolated venue, no share price drop, and no queued limit increase.",
     });
   }
 
@@ -1130,9 +1137,6 @@ export function buildSafetyAlertsReport(input: {
     mainnetReadiness: {
       roleMultisigSeparated: allRolesSeparated,
       externalAuditCompleted: false,
-      keeperHeartbeatActive:
-        input.lastRebalanceTs > 0 &&
-        Math.floor(Date.now() / 1000) - input.lastRebalanceTs <= 86_400,
     },
     alerts,
   };
@@ -1150,12 +1154,17 @@ export async function fetchLiveSafetyAlerts(
 
   try {
     const server = new SorobanRpc.Server(rpcUrl);
+    const unchecked: string[] = [];
+    const miss = <T,>(what: string, fallback: T) => () => {
+      unchecked.push(what);
+      return fallback;
+    };
     const [latest, rawState, rawAdapters, rawRoles] = await Promise.all([
       server.getLatestLedger(),
       simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
       simulateSorobanRead<Array<Record<string, unknown>>>(rpcUrl, routerId, "get_adapters"),
       simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_roles").catch(
-        () => ({} as Record<string, unknown>)
+        miss("roles", {} as Record<string, unknown>)
       ),
     ]);
 
@@ -1166,7 +1175,7 @@ export async function fetchLiveSafetyAlerts(
       rpcUrl,
       routerId,
       "pending_upgrade"
-    ).catch(() => null);
+    ).catch(miss("queued upgrade", null));
 
     let pegGuard: PegGuardStatus | null = null;
     let oracleFeeds: OracleFeedsStatus | null = null;
@@ -1250,6 +1259,7 @@ export async function fetchLiveSafetyAlerts(
       pegGuard = null;
       oracleFeeds = null;
     }
+    if (!pegGuard) unchecked.push("USDC price");
     if (pendingUpgrade && pendingUpgrade.executable_at != null) {
       pendingTimelocks.push({
         type: "upgrade",
@@ -1265,14 +1275,14 @@ export async function fetchLiveSafetyAlerts(
         const status = parseStatus(cfg.status);
         const [metrics, pendingCap] = await Promise.all([
           simulateSorobanRead<Record<string, unknown>>(rpcUrl, adapterId, "metrics").catch(
-            () => ({} as Record<string, unknown>)
+            miss(`venue ${adapterId.slice(0, 8)}`, {} as Record<string, unknown>)
           ),
           simulateSorobanRead<{ max_allocation_bps?: number; executable_at?: number | bigint } | null>(
             rpcUrl,
             routerId,
             "get_pending_cap",
             [new Address(adapterId).toScVal()]
-          ).catch(() => null),
+          ).catch(miss("queued cap increases", null)),
         ]);
         const name = String(metrics.name || adapterId.slice(0, 10));
         if (status === "WindDown" || status === "Impaired") {
@@ -1325,6 +1335,7 @@ export async function fetchLiveSafetyAlerts(
     } catch {
       ttlHealth = null;
     }
+    if (!ttlHealth) unchecked.push("contract storage lifetime");
 
     let issuerFlags: IssuerAssetFlags[] = [];
     try {
@@ -1379,6 +1390,7 @@ export async function fetchLiveSafetyAlerts(
     } catch {
       issuerFlags = [];
     }
+    if (issuerFlags.length < 3) unchecked.push("token issuer flags");
 
     const report = buildSafetyAlertsReport({
       routerId,
@@ -1397,6 +1409,9 @@ export async function fetchLiveSafetyAlerts(
         allocator: String(rawRoles.allocator || ""),
         guardian: String(rawRoles.guardian || ""),
       },
+      sharePrice: Number(rawState.share_price || 0),
+      highWaterMark: Number(rawState.high_water_mark || 0),
+      unchecked,
     });
     return { status: 200, body: report };
   } catch (err) {

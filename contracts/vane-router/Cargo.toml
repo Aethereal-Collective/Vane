@@ -13,5 +13,6 @@ soroban-sdk = { workspace = true }
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
 vane-adapter = { path = "../vane-adapter" }
+vane-adapter-soroswap = { path = "../vane-adapter-soroswap" }
 fips204 = "0.4"
 proptest = "1.5"

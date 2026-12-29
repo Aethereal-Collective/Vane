@@ -19,19 +19,6 @@ const KNOWN_TAGS = [
   "axis",
 ] as const;
 
-export const FALLBACK_POOL_TVL_USD: Record<string, number> = {
-  blend: 18_500_000,
-  curve: 12_000_000,
-  templar: 9_500_000,
-  defindex: 8_000_000,
-  aquarius: 7_500_000,
-  xoxno: 6_500_000,
-  spectra: 5_000_000,
-  soroswap: 4_500_000,
-  zenex: 1_800_000,
-  axis: 1_400_000,
-};
-
 export function normalizeProtocolTag(project: string): string | null {
   const lower = project.toLowerCase();
   for (const tag of KNOWN_TAGS) {
@@ -40,6 +27,7 @@ export function normalizeProtocolTag(project: string): string | null {
   return null;
 }
 
+/** Only pools the index lists. A venue without a figure is left out, never filled with an estimate. */
 export function parseLlamaPools(
   pools: Array<{ chain?: string; project?: string; symbol?: string; tvlUsd?: number; apy?: number }>,
   nowSec = Math.floor(Date.now() / 1000)
@@ -63,18 +51,6 @@ export function parseLlamaPools(
         poolTvlUsd: Number.isFinite(tvl) ? tvl : 0,
         apyBps: Number.isFinite(apyBps) ? apyBps : 0,
         source: "defillama",
-        updatedAt: nowSec,
-      });
-    }
-  }
-
-  for (const tag of KNOWN_TAGS) {
-    if (!bestByTag.has(tag)) {
-      bestByTag.set(tag, {
-        protocolTag: tag,
-        poolTvlUsd: FALLBACK_POOL_TVL_USD[tag] ?? 5_000_000,
-        apyBps: 0,
-        source: "benchmark",
         updatedAt: nowSec,
       });
     }

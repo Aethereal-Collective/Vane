@@ -99,7 +99,7 @@ async function submitSignedCall(
   contractId: string,
   method: string,
   args: xdr.ScVal[] = []
-): Promise<string> {
+): Promise<{ hash: string; value: unknown }> {
   const account = await server.getAccount(signer.publicKey());
   const contract = new Contract(contractId);
   const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: passphrase })
@@ -130,7 +130,9 @@ async function submitSignedCall(
     await new Promise((r) => setTimeout(r, 1500));
     const st = await server.getTransaction(sent.hash).catch(() => null);
     if (!st) continue;
-    if (st.status === "SUCCESS") return sent.hash;
+    if (st.status === "SUCCESS") {
+      return { hash: sent.hash, value: st.returnValue ? scValToNative(st.returnValue) : null };
+    }
     if (st.status === "FAILED") throw new Error(`Transaction failed: ${sent.hash}`);
   }
   throw new Error(`No result for ${method}: ${sent.hash}`);
@@ -148,7 +150,7 @@ async function readSnapshot(
   server: SorobanRpc.Server,
   passphrase: string,
   routerId: string
-): Promise<{ vault: VaultStateSnapshot; venues: VenueSnapshot[] }> {
+): Promise<{ vault: VaultStateSnapshot; venues: VenueSnapshot[]; unreadable: string[] }> {
   const rawState = await simulateRead<Record<string, unknown>>(
     server,
     passphrase,
@@ -171,10 +173,18 @@ async function readSnapshot(
     "get_adapters"
   );
 
-  const venues: VenueSnapshot[] = await Promise.all(
-    rawAdapters.map(async (cfg) => {
+  const unreadable: string[] = [];
+  const read = await Promise.all(
+    rawAdapters.map(async (cfg): Promise<VenueSnapshot | null> => {
       const adapter = String(cfg.adapter);
-      const m = await simulateRead<Record<string, unknown>>(server, passphrase, adapter, "metrics");
+      let m: Record<string, unknown>;
+      try {
+        m = await simulateRead<Record<string, unknown>>(server, passphrase, adapter, "metrics");
+      } catch {
+        // One silent venue must not stop the others; without figures it is left out of every plan.
+        if (parseStatus(cfg.status) !== "Removed") unreadable.push(adapter);
+        return null;
+      }
       return {
         adapter,
         name: String(m.name ?? adapter.slice(0, 8)),
@@ -190,10 +200,27 @@ async function readSnapshot(
     })
   );
 
-  return { vault, venues };
+  return { vault, venues: read.filter((v): v is VenueSnapshot => v !== null), unreadable };
 }
 
+/** A cycle that dies silently looks the same as a quiet market, so a crash always alerts first. */
 export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
+  try {
+    return await runCycle(env);
+  } catch (err) {
+    await dispatchAlert(
+      {
+        severity: "CRITICAL",
+        title: "Keeper cycle failed",
+        details: `${env.VANE_ROUTER_ID}: ${err instanceof Error ? err.message : String(err)}`,
+      },
+      env
+    );
+    throw err;
+  }
+}
+
+async function runCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
   const dryRun = env.DRY_RUN !== "false";
   const server = new SorobanRpc.Server(env.STELLAR_RPC_URL);
   const passphrase = env.STELLAR_NETWORK_PASSPHRASE;
@@ -204,7 +231,15 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     const { sentTelegram, sentDiscord } = await dispatchAlert(payload, env);
     if (sentTelegram || sentDiscord) alertsSent++;
   };
-  const { vault, venues } = await readSnapshot(server, passphrase, routerId);
+  const { vault, venues, unreadable } = await readSnapshot(server, passphrase, routerId);
+
+  if (unreadable.length > 0) {
+    await alert({
+      severity: "CRITICAL",
+      title: `${unreadable.length} venue(s) do not answer`,
+      details: unreadable.join("\n"),
+    });
+  }
 
   if (vault.paused) {
     await alert({
@@ -224,12 +259,12 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     await alert({
       severity: "CRITICAL",
       title: "Price Anchor Deviation Detected",
-      details: `check_price_anchor() returned false on ${routerId}.`,
+      details: `check_price_anchor() returned false on ${routerId}. A live keeper now pauses the vault.`,
     });
   }
 
   const oracleId = env.REFLECTOR_ORACLE_ID || DEFAULT_REFLECTOR_ORACLE_ID;
-  let pegHealthy = true;
+  let pegHealthy = false; // Until the oracle answers. No price is not a good price.
   try {
     const usdcAsset = xdr.ScVal.scvVec([
       xdr.ScVal.scvSymbol("Other"),
@@ -248,17 +283,23 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     if (spot && spot.price != null) {
       const priceUsd = Number(spot.price) / 10 ** Number(dec || 14);
       const ageSecs = Math.max(0, Math.floor(Date.now() / 1000) - Number(spot.timestamp || 0));
-      if (!isReflectorUsdcHealthy(priceUsd, ageSecs)) {
-        pegHealthy = false;
+      pegHealthy = isReflectorUsdcHealthy(priceUsd, ageSecs);
+      if (!pegHealthy) {
         await alert({
           severity: "CRITICAL",
           title: "USDC Peg Guard Triggered",
           details: `Reflector USDC=$${priceUsd.toFixed(4)} (age ${ageSecs}s). Rebalance halted.`,
         });
       }
+    } else {
+      throw new Error("the oracle has no USDC price");
     }
-  } catch {
-    // Non-fatal if oracle RPC temporarily unreachable
+  } catch (err) {
+    await alert({
+      severity: "WARN",
+      title: "USDC price could not be read",
+      details: `Nothing is moved this cycle. ${err instanceof Error ? err.message : String(err)}`,
+    });
   }
 
   try {
@@ -299,31 +340,55 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
   const routeTxs: string[] = [];
   const errors: string[] = [];
 
-  if (!dryRun && env.ALLOCATOR_SECRET && !vault.paused && pegHealthy) {
+  if (!dryRun && env.ALLOCATOR_SECRET && !vault.paused) {
     const signer = Keypair.fromSecret(env.ALLOCATOR_SECRET);
-
-    if (anchorHealthy) {
-      await submitSignedCall(server, passphrase, signer, routerId, "check_price_anchor");
-    }
-    harvestedTx = await submitSignedCall(server, passphrase, signer, routerId, "harvest_and_accrue");
-
     const minMove = minMoveUsd * SCALE_STROOPS;
-    const attempt = async (what: string, txs: string[], method: string, args: xdr.ScVal[]) => {
+    let coolingDown = false;
+    const attempt = async (what: string, txs: string[], method: string, args: xdr.ScVal[] = []) => {
       try {
-        txs.push(await submitSignedCall(server, passphrase, signer, routerId, method, args));
+        const { hash, value } = await submitSignedCall(server, passphrase, signer, routerId, method, args);
+        if (method === "route_to" && value === 0n) return false; // Accepted, but the venue was refused.
+        txs.push(hash);
         return true;
       } catch (err) {
-        errors.push(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+        const msg = err instanceof Error ? err.message : String(err);
+        coolingDown = msg.includes("Error(Contract, #40)");
+        if (!coolingDown) errors.push(`${what}: ${msg}`);
         return false;
       }
     };
+
+    // On chain this call pauses the vault when the price is off, so it matters most when the check failed.
+    await attempt("price anchor check", [], "check_price_anchor");
+    const mayMove = anchorHealthy && pegHealthy;
+    if (mayMove) {
+      const harvests: string[] = [];
+      await attempt("harvest", harvests, "harvest_and_accrue");
+      harvestedTx = harvests[0];
+    }
+
+    // Moves come before new cash, or the cash fills the room that an over-limit venue has to drain into.
+    let live = await readSnapshot(server, passphrase, routerId);
+    const doneMoves: RebalanceMove[] = [];
+    const plan = mayMove
+      ? planWaterFillRebalances(live.vault, live.venues, { minMoveStroops: minMove, maxMovesPerCycle: 4 })
+      : [];
+    for (const move of plan) {
+      const ok = await attempt(move.reason, rebalanceTxs, "rebalance", [
+        new Address(move.fromAdapter).toScVal(),
+        new Address(move.toAdapter).toScVal(),
+        nativeToScVal(move.amountStroops, { type: "i128" }),
+      ]);
+      if (ok) doneMoves.push(move);
+      if (coolingDown) break; // The rest of the plan waits for the next cycle.
+    }
 
     // One venue per transaction: the router rehearses the exit and sends nothing if the test fails.
     const ranked = venues
       .filter((v) => v.status === "Active")
       .sort((a, b) => riskAdjustedScore(b.apyBps, b.riskTier) - riskAdjustedScore(a.apyBps, a.riskTier));
-    let live = await readSnapshot(server, passphrase, routerId);
-    for (const v of ranked) {
+    if (rebalanceTxs.length > 0) live = await readSnapshot(server, passphrase, routerId);
+    for (const v of mayMove ? ranked : []) {
       const targetBuffer = (live.vault.totalAssets * BigInt(live.vault.idleBufferBps)) / 10_000n;
       if (live.vault.idleAssets <= targetBuffer + minMove) break;
       await attempt(`route to ${v.name}`, routeTxs, "route_to", [
@@ -331,20 +396,6 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
         nativeToScVal(live.vault.idleAssets, { type: "i128" }),
       ]);
       live = await readSnapshot(server, passphrase, routerId);
-    }
-
-    // Routing changed the balances, so the moves are planned again from what is on chain now.
-    const doneMoves: RebalanceMove[] = [];
-    for (const move of planWaterFillRebalances(live.vault, live.venues, {
-      minMoveStroops: minMove,
-      maxMovesPerCycle: 4,
-    })) {
-      const ok = await attempt(move.reason, rebalanceTxs, "rebalance", [
-        new Address(move.fromAdapter).toScVal(),
-        new Address(move.toAdapter).toScVal(),
-        nativeToScVal(move.amountStroops, { type: "i128" }),
-      ]);
-      if (ok) doneMoves.push(move);
     }
 
     if (errors.length > 0) {
@@ -359,7 +410,7 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
         severity: "INFO",
         title: `Executed ${rebalanceTxs.length} rebalance(s)`,
         details: doneMoves
-          .map((m) => `${m.reason} ($${(Number(m.amountStroops) / 1e7).toFixed(2)})`)
+          .map((m) => `${m.reason} (${(Number(m.amountStroops) / 1e7).toFixed(2)} units)`)
           .join("\n"),
       });
     }

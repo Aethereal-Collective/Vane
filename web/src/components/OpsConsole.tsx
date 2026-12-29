@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShieldAlert, ShieldCheck, RefreshCw, Pause, Play, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Skeleton } from "skullet/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { StatusIcon } from "@/components/motion/status-icon";
-import type { NetworkMode } from "../lib/config";
-import { formatUsd, shortAddr, type VenueRiskInput } from "../lib/risk";
+import { VAULTS, type NetworkMode, type VaultId } from "../lib/config";
+import { parsePlainNumber } from "../lib/utils";
+import { formatVaultAmount, shortAddr, type VenueRiskInput } from "../lib/risk";
 import {
   executeAcceptCapIncrease,
   executeAcceptOwner,
@@ -45,6 +46,7 @@ import { Input } from "./ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 interface OpsConsoleProps {
+  vaultId: VaultId;
   network: NetworkMode;
   vault: LiveVaultState | null;
   venues: VenueRiskInput[];
@@ -54,6 +56,7 @@ interface OpsConsoleProps {
 }
 
 export function OpsConsole({
+  vaultId,
   network,
   vault,
   venues,
@@ -83,8 +86,8 @@ export function OpsConsole({
   const [upgradeHashInput, setUpgradeHashInput] = useState("");
 
   useEffect(() => {
-    void fetchVaultRoles().then((r) => setRoles(r));
-  }, [network, walletAddr]);
+    void fetchVaultRoles(vaultId).then((r) => setRoles(r));
+  }, [network, walletAddr, vaultId]);
 
   useEffect(() => {
     if (!selectedAdapter && venues[0]?.id) {
@@ -92,23 +95,40 @@ export function OpsConsole({
     }
   }, [venues, selectedAdapter]);
 
+  // Loads the on-chain caps once per venue. A refresh must not overwrite what the curator is typing.
+  const venuesLoaded = venues.length > 0;
   useEffect(() => {
     const match = venues.find((v) => v.id === selectedAdapter);
     if (!match) return;
     setCapBpsInput(String(match.maxAllocationBps));
-    const approxUsd = Math.max(
-      1000,
-      Math.round(((vault?.totalAssets ?? 0) * (match.maxAllocationBps / 10_000)) / 10_000_000)
-    );
-    setAbsCapUsdInput(String(approxUsd));
-  }, [selectedAdapter, venues, vault?.totalAssets]);
+    setAbsCapUsdInput(String(match.maxAbsoluteCap / 10_000_000));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAdapter, venuesLoaded]);
+
+  const assetSymbol = VAULTS[vaultId].assetSymbol;
 
   const isGuardian = Boolean(walletAddr && roles?.guardian === walletAddr);
   const isAllocator = Boolean(walletAddr && roles?.allocator === walletAddr);
   const isCurator = Boolean(walletAddr && roles?.curator === walletAddr);
   const isOwner = Boolean(walletAddr && roles?.owner === walletAddr);
 
+  // `busy` reaches the buttons a render late, so a fast double click needs a synchronous lock.
+  const busyRef = useRef(false);
+
+  /** Runs `fn` with the typed numbers, or says which text is not a number. */
+  function withNumbers(raw: string[], fn: (nums: number[]) => void) {
+    const nums = raw.map(parsePlainNumber);
+    const bad = nums.indexOf(null);
+    if (bad >= 0) {
+      setErrMsg(`"${raw[bad]}" is not a number. Use digits only, without commas.`);
+      return;
+    }
+    fn(nums as number[]);
+  }
+
   async function runAction(label: string, fn: () => Promise<string>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setErrMsg("");
     setStatusMsg("");
@@ -119,6 +139,7 @@ export function OpsConsole({
     } catch (e) {
       setErrMsg(e instanceof Error ? e.message : `${label} failed`);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -177,7 +198,7 @@ export function OpsConsole({
               <NumberTicker
                 value={(vault?.totalAssets ?? 0) / 10_000_000}
                 decimals={2}
-                prefix="$"
+                suffix={` ${assetSymbol}`}
                 locale="en-US"
                 startOnView={false}
               />
@@ -191,7 +212,7 @@ export function OpsConsole({
               <NumberTicker
                 value={(vault?.idleAssets ?? 0) / 10_000_000}
                 decimals={2}
-                prefix="$"
+                suffix={` ${assetSymbol}`}
                 locale="en-US"
                 startOnView={false}
               />
@@ -205,11 +226,10 @@ export function OpsConsole({
               <NumberTicker
                 value={(vault?.sharePrice ?? 10_000_000) / 10_000_000}
                 decimals={4}
-                prefix="$"
                 startOnView={false}
               />
               <span className="ml-1.5 text-xs font-normal text-[var(--muted)]">
-                / ${((vault?.highWaterMark ?? 10_000_000) / 10_000_000).toFixed(4)}
+                / {((vault?.highWaterMark ?? 10_000_000) / 10_000_000).toFixed(4)}
               </span>
             </div>
           </CardContent>
@@ -303,7 +323,7 @@ export function OpsConsole({
                 variant="outline"
                 size="sm"
                 disabled={busy || !walletAddr || network === "mainnet"}
-                onClick={() => void runAction("Harvest Yield", () => executeHarvest(walletAddr))}
+                onClick={() => void runAction("Harvest Yield", () => executeHarvest(walletAddr, vaultId))}
               >
                 <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Harvest &amp; Accrue
               </Button>
@@ -382,13 +402,11 @@ export function OpsConsole({
                   size="sm"
                   variant="outline"
                   disabled={busy || !isCurator || !selectedAdapter || network === "mainnet"}
-                  onClick={() => {
-                    const bps = Number(capBpsInput) || 0;
-                    const abs = BigInt(Math.round((Number(absCapUsdInput) || 0) * 10_000_000));
-                    void runAction("Submit Cap Increase", () =>
-                      executeSubmitCapIncrease(walletAddr, selectedAdapter, bps, abs, 0)
-                    );
-                  }}
+                  onClick={() =>
+                    withNumbers([capBpsInput, absCapUsdInput], ([bps, abs]) => void runAction("Submit Cap Increase", () =>
+                      executeSubmitCapIncrease(walletAddr, selectedAdapter, bps, BigInt(Math.round(abs * 10_000_000)), 0)
+                    ))
+                  }
                 >
                   Submit Hike
                 </Button>
@@ -396,13 +414,11 @@ export function OpsConsole({
                   size="sm"
                   variant="outline"
                   disabled={busy || !isCurator || !selectedAdapter || network === "mainnet"}
-                  onClick={() => {
-                    const bps = Number(capBpsInput) || 0;
-                    const abs = BigInt(Math.round((Number(absCapUsdInput) || 0) * 10_000_000));
-                    void runAction("Set Adapter Caps", () =>
-                      executeSetAdapterCaps(walletAddr, selectedAdapter, bps, abs, 0)
-                    );
-                  }}
+                  onClick={() =>
+                    withNumbers([capBpsInput, absCapUsdInput], ([bps, abs]) => void runAction("Set Adapter Caps", () =>
+                      executeSetAdapterCaps(walletAddr, selectedAdapter, bps, BigInt(Math.round(abs * 10_000_000)), 0)
+                    ))
+                  }
                 >
                   Instant Cut
                 </Button>
@@ -451,9 +467,9 @@ export function OpsConsole({
                   variant="outline"
                   disabled={busy || !isCurator || network === "mainnet"}
                   onClick={() =>
-                    void runAction("Set Unlock Period", () =>
-                      executeSetProfitUnlockPeriod(walletAddr, Number(unlockSecondsInput) || 0)
-                    )
+                    withNumbers([unlockSecondsInput], ([secs]) => void runAction("Set Unlock Period", () =>
+                      executeSetProfitUnlockPeriod(walletAddr, secs)
+                    ))
                   }
                 >
                   Apply
@@ -473,9 +489,9 @@ export function OpsConsole({
                   variant="outline"
                   disabled={busy || !isCurator || network === "mainnet"}
                   onClick={() =>
-                    void runAction("Set Idle Buffer", () =>
-                      executeSetIdleBufferBps(walletAddr, Number(idleBufferBpsInput) || 0)
-                    )
+                    withNumbers([idleBufferBpsInput], ([bps]) => void runAction("Set Idle Buffer", () =>
+                      executeSetIdleBufferBps(walletAddr, bps)
+                    ))
                   }
                 >
                   Apply
@@ -499,14 +515,11 @@ export function OpsConsole({
                   size="sm"
                   variant="outline"
                   disabled={busy || !isCurator || network === "mainnet"}
-                  onClick={() => {
-                    const limitStroops = BigInt(
-                      Math.max(0, Math.round((Number(depositLimitUsdInput) || 0) * 10_000_000))
-                    );
-                    void runAction("Set Deposit Limit", () =>
-                      executeSetDepositLimit(walletAddr, limitStroops)
-                    );
-                  }}
+                  onClick={() =>
+                    withNumbers([depositLimitUsdInput], ([limit]) => void runAction("Set Deposit Limit", () =>
+                      executeSetDepositLimit(walletAddr, BigInt(Math.round(limit * 10_000_000)))
+                    ))
+                  }
                 >
                   Set Limit
                 </Button>
@@ -536,13 +549,9 @@ export function OpsConsole({
                     variant="outline"
                     disabled={busy || !isCurator || !groupNameInput.trim() || network === "mainnet"}
                     onClick={() =>
-                      void runAction("Set Group Cap", () =>
-                        executeSetGroupCap(
-                          walletAddr,
-                          groupNameInput.trim(),
-                          Number(groupCapBpsInput) || 0
-                        )
-                      )
+                      withNumbers([groupCapBpsInput], ([bps]) => void runAction("Set Group Cap", () =>
+                        executeSetGroupCap(walletAddr, groupNameInput.trim(), bps)
+                      ))
                     }
                   >
                     Set Cap
@@ -773,7 +782,7 @@ export function OpsConsole({
                     </Badge>
                   </div>
                   <div className="font-mono text-[11px] text-[var(--muted)]">
-                    {shortAddr(v.id)} · Allocated {formatUsd(v.realAssets)}
+                    {shortAddr(v.id)} · Allocated {formatVaultAmount(v.realAssets, { unitPrefix: "", assetSymbol, preserveNative: true })}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

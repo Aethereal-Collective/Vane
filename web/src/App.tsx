@@ -82,6 +82,7 @@ import {
   executeWithdrawAssets,
   executeWithdrawMin,
   fetchVaultRoles,
+  UNCONFIRMED,
   executeZapDeposit,
   executeZapDepositMultiHop,
   executeZapDepositSplit,
@@ -127,6 +128,8 @@ const VANE_SKULLET_THEME = {
   speed: "fast" as const,
   radius: "6px",
 };
+
+const STALE_MSG = "Stellar is not answering, so these numbers may be out of date. Refresh to try again.";
 
 export default function App() {
   const [initialRoute] = useState<ParsedRoute>(() => {
@@ -248,7 +251,7 @@ export default function App() {
     if (typeof window === "undefined") return 0;
     const raw = new URLSearchParams(window.location.search).get("partner");
     const n = raw ? parseInt(raw, 10) : 0;
-    return Number.isFinite(n) && n > 0 ? n : 0;
+    return Number.isFinite(n) && n > 0 && n <= 0xffffffff ? n : 0;
   });
 
   const [simAmount, setSimAmount] = useState<string>("10000");
@@ -277,6 +280,7 @@ export default function App() {
     tab: ActionTab;
     payAsset?: VaultId;
     amount?: string;
+    unit?: "assets" | "shares";
     percent?: 10 | 25 | 50 | 75 | 100;
     nonce: number;
   } | null>(null);
@@ -399,6 +403,7 @@ export default function App() {
   }, [theme, isEmbedMode]);
 
   const loadActivity = useCallback(async () => {
+    if (activeVaultIdRef.current !== vaultId) return;
     const reqId = ++activityReqIdRef.current;
     const targetVaultId = vaultId;
     setActivityLoading(true);
@@ -420,6 +425,8 @@ export default function App() {
 
   const loadSnapshot = useCallback(
     async (silent = false) => {
+      // Called late from another vault's transaction, this would cancel the load of the vault now on screen.
+      if (activeVaultIdRef.current !== vaultId) return;
       const reqId = ++snapshotReqIdRef.current;
       const targetVaultId = vaultId;
       if (!silent) {
@@ -433,11 +440,11 @@ export default function App() {
         return;
       }
       try {
-        setActiveVaultId(targetVaultId);
         const snap = await fetchVaultSnapshot(network, targetVaultId);
         if (reqId !== snapshotReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
         setVault(snap.vault);
         setVenues(snap.venues);
+        setErrorMsg((prev) => (prev === STALE_MSG ? "" : prev));
         if (walletAddr) {
           const [bals, pos] = await Promise.all([
             fetchUserBalances(walletAddr, targetVaultId),
@@ -457,9 +464,8 @@ export default function App() {
         }
       } catch {
         if (reqId !== snapshotReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
-        if (!silent) {
-          setErrorMsg("Stellar is not answering, so these numbers may be out of date. Refresh to try again.");
-        }
+        // A failed background refresh must not leave old numbers looking live.
+        setErrorMsg((prev) => (silent && prev ? prev : STALE_MSG));
       } finally {
         if (reqId === snapshotReqIdRef.current && activeVaultIdRef.current === targetVaultId && !silent) {
           setLoading(false);
@@ -542,7 +548,7 @@ export default function App() {
     let active = true;
     setAllocatorAddr("");
     if (walletAddr && network === "testnet") {
-      void fetchVaultRoles().then((r) => {
+      void fetchVaultRoles(vaultId).then((r) => {
         if (active) setAllocatorAddr(r?.allocator ?? "");
       });
     }
@@ -713,6 +719,17 @@ export default function App() {
     setSubmitting(false);
   }
 
+  /** A transaction nobody has confirmed may still land, so it is not shown as failed. */
+  function reportFailure(toastId: string, title: string, msg: string) {
+    const unknown = msg.startsWith(UNCONFIRMED);
+    updateToast(
+      toastId,
+      { status: unknown ? "warning" : "error", title: unknown ? "Not confirmed yet" : title, detail: msg },
+      unknown ? 20_000 : undefined
+    );
+    if (unknown) void loadSnapshot(true);
+  }
+
   async function handleZapDeposit(params: {
     payVaultId: VaultId;
     amountStroops: number;
@@ -820,11 +837,7 @@ export default function App() {
     } catch (e) {
       const msg = extractErrorMessage(e, "Zap deposit failed");
       setErrorMsg(msg);
-      updateToast(toastId, {
-        status: "error",
-        title: "Swap & Deposit failed",
-        detail: msg,
-      });
+      reportFailure(toastId, "Swap & Deposit failed", msg);
       void loadSnapshot(true);
     } finally {
       endSubmit();
@@ -907,7 +920,7 @@ export default function App() {
           (await fetchLiveQuote("testnet", "deposit", depositStroops, activeVault.id).catch(() => null)) ??
           depositStroops / spRatio;
         const minSharesOut = Math.max(1, Math.floor(expectedShares * slipFactor));
-        hash = await executeDepositWithPartner(walletAddr, depositStroops, minSharesOut, partnerId);
+        hash = await executeDepositWithPartner(walletAddr, depositStroops, minSharesOut, partnerId, activeVault.id);
       } else {
         const isFullWithdraw =
           userShares > 0 &&
@@ -917,14 +930,14 @@ export default function App() {
             (await fetchLiveQuote("testnet", "redeem_shares", userShares, activeVault.id).catch(() => null)) ??
             userShares * spRatio;
           const minAssetsOut = Math.max(1, Math.floor(expectedAssets * slipFactor));
-          hash = await executeWithdrawMin(walletAddr, userShares, minAssetsOut, partnerId);
+          hash = await executeWithdrawMin(walletAddr, userShares, minAssetsOut, partnerId, activeVault.id);
         } else if (withdrawUnit === "assets") {
           const assetsStroops = Math.round(val * 10_000_000);
           const expectedShares =
             (await fetchLiveQuote("testnet", "withdraw_assets", assetsStroops, activeVault.id).catch(() => null)) ??
             assetsStroops / spRatio;
           const maxSharesIn = Math.max(1, Math.ceil(expectedShares * (1 + slippageBps / 10_000)));
-          hash = await executeWithdrawAssets(walletAddr, assetsStroops, maxSharesIn);
+          hash = await executeWithdrawAssets(walletAddr, assetsStroops, maxSharesIn, activeVault.id);
         } else {
           const sharesStroops =
             userShares > 0
@@ -934,7 +947,7 @@ export default function App() {
             (await fetchLiveQuote("testnet", "redeem_shares", sharesStroops, activeVault.id).catch(() => null)) ??
             sharesStroops * spRatio;
           const minAssetsOut = Math.max(1, Math.floor(expectedAssets * slipFactor));
-          hash = await executeWithdrawMin(walletAddr, sharesStroops, minAssetsOut, partnerId);
+          hash = await executeWithdrawMin(walletAddr, sharesStroops, minAssetsOut, partnerId, activeVault.id);
         }
       }
       setTxHash(hash);
@@ -950,31 +963,28 @@ export default function App() {
     } catch (e) {
       const msg = extractErrorMessage(e, "Transaction failed");
       setErrorMsg(msg);
-      updateToast(toastId, {
-        status: "error",
-        title: "Transaction failed",
-        detail: msg,
-      });
+      reportFailure(toastId, "Transaction failed", msg);
     } finally {
       endSubmit();
     }
   }
 
-  async function handleRequestRedeem() {
+  async function handleRequestRedeem(ask?: { shares: string; vaultId: VaultId }) {
     if (!walletAddr) {
       await handleConnect();
       return;
     }
-    const val = parseFloat(amountInput);
+    const targetVault = ask?.vaultId ?? vaultId;
+    const val = parseFloat(ask?.shares ?? amountInput);
     if (!Number.isFinite(val) || val <= 0) {
       setErrorMsg("Enter a valid positive share amount.");
       return;
     }
     const spRatio = vault && vault.sharePrice > 0 ? vault.sharePrice / 10_000_000 : 1;
-    const rawQueueStroops = Math.round(
-      (withdrawUnit === "assets" && spRatio > 0 ? val / spRatio : val) * 10_000_000
-    );
-    const sharesStroops = userShares > 0 ? Math.min(userShares, rawQueueStroops) : rawQueueStroops;
+    const inAssets = !ask && withdrawUnit === "assets";
+    const rawQueueStroops = Math.round((inAssets ? val / spRatio : val) * 10_000_000);
+    const held = userVaultMap[targetVault]?.vaultShares ?? 0;
+    const sharesStroops = held > 0 ? Math.min(held, rawQueueStroops) : rawQueueStroops;
     if (!Number.isSafeInteger(sharesStroops)) {
       setErrorMsg("Amount is too large.");
       return;
@@ -992,7 +1002,7 @@ export default function App() {
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
-      const hash = await executeRequestRedeem(walletAddr, sharesStroops);
+      const hash = await executeRequestRedeem(walletAddr, sharesStroops, targetVault);
       setTxHash(hash);
       setAmountInput("");
       updateToast(toastId, {
@@ -1005,7 +1015,7 @@ export default function App() {
     } catch (e) {
       const msg = extractErrorMessage(e, "Async redeem request failed");
       setErrorMsg(msg);
-      updateToast(toastId, { status: "error", title: "Redeem request failed", detail: msg });
+      reportFailure(toastId, "Redeem request failed", msg);
     } finally {
       endSubmit();
     }
@@ -1032,7 +1042,7 @@ export default function App() {
           detail: stepMsg,
         });
       });
-      const hash = await executeFulfillRedeem(walletAddr);
+      const hash = await executeFulfillRedeem(walletAddr, activeVault.id);
       setTxHash(hash);
       updateToast(toastId, { status: "success", title: "Redemption fulfilled", txHash: hash });
       await loadSnapshot();
@@ -1040,13 +1050,13 @@ export default function App() {
     } catch (e) {
       const msg = extractErrorMessage(e, "Fulfill redeem failed");
       setErrorMsg(msg);
-      updateToast(toastId, { status: "error", title: "Fulfill failed", detail: msg });
+      reportFailure(toastId, "Fulfill failed", msg);
     } finally {
       endSubmit();
     }
   }
 
-  async function handleCancelRedeem() {
+  async function handleCancelRedeem(targetVault: VaultId = vaultId) {
     if (!walletAddr) {
       await handleConnect();
       return;
@@ -1060,7 +1070,7 @@ export default function App() {
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
-      const hash = await executeCancelRedeem(walletAddr);
+      const hash = await executeCancelRedeem(walletAddr, targetVault);
       setTxHash(hash);
       updateToast(toastId, { status: "success", title: "Queue canceled", txHash: hash });
       await loadSnapshot();
@@ -1068,7 +1078,7 @@ export default function App() {
     } catch (e) {
       const msg = extractErrorMessage(e, "Cancel redeem failed");
       setErrorMsg(msg);
-      updateToast(toastId, { status: "error", title: "Cancel failed", detail: msg });
+      reportFailure(toastId, "Cancel failed", msg);
     } finally {
       endSubmit();
     }
@@ -1117,7 +1127,7 @@ export default function App() {
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
-      const hash = await executeTransferShares(walletAddr, dest, sharesStroops);
+      const hash = await executeTransferShares(walletAddr, dest, sharesStroops, activeVault.id);
       setTxHash(hash);
       setAmountInput("");
       updateToast(toastId, { status: "success", title: "Transfer confirmed", txHash: hash });
@@ -1126,13 +1136,13 @@ export default function App() {
     } catch (e) {
       const msg = extractErrorMessage(e, `Transfer ${activeVault.shareSymbol} failed`);
       setErrorMsg(msg);
-      updateToast(toastId, { status: "error", title: "Transfer failed", detail: msg });
+      reportFailure(toastId, "Transfer failed", msg);
     } finally {
       endSubmit();
     }
   }
 
-  async function handleHarvest() {
+  async function handleHarvest(targetVault: VaultId = vaultId) {
     if (!walletAddr) {
       await handleConnect();
       return;
@@ -1146,7 +1156,7 @@ export default function App() {
       detail: "Approve transaction in your Stellar wallet...",
     });
     try {
-      const hash = await executeHarvest(walletAddr);
+      const hash = await executeHarvest(walletAddr, targetVault);
       setTxHash(hash);
       updateToast(toastId, { status: "success", title: "Yield harvested", txHash: hash });
       await loadSnapshot();
@@ -1154,7 +1164,7 @@ export default function App() {
     } catch (e) {
       const msg = extractErrorMessage(e, "Harvest failed");
       setErrorMsg(msg);
-      updateToast(toastId, { status: "error", title: "Harvest failed", detail: msg });
+      reportFailure(toastId, "Harvest failed", msg);
     } finally {
       endSubmit();
     }
@@ -1258,8 +1268,7 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const commandItems: CommandItem[] = useMemo(
-    () => [
+  const commandItems: CommandItem[] = [
       {
         id: "act-deposit",
         group: "Actions",
@@ -1398,9 +1407,7 @@ export default function App() {
         hint: "/verify",
         onSelect: () => openLegal("verify"),
       },
-    ],
-    [theme]
-  );
+    ];
 
   function jumpToSection(id: string) {
     if (view !== "overview") {
@@ -2201,6 +2208,8 @@ export default function App() {
               />
             ) : view === "ops" ? (
               <OpsConsole
+                key={vaultId}
+                vaultId={vaultId}
                 network={network}
                 vault={vault}
                 venues={venues}
@@ -2337,6 +2346,7 @@ export default function App() {
               const vaults: AgentClientSnapshot["vaults"] = {};
               for (const id of ["xlm", "usdc", "eur"] as VaultId[]) {
                 const u = userVaultMap[id];
+                if (!u) continue; // Not read yet, which is not the same as empty.
                 const sum = allVaultSummaries.find((s) => s.id === id);
                 const fallbackPrice =
                   id === vaultId && vault && vault.sharePrice > 0
@@ -2417,7 +2427,7 @@ export default function App() {
                   navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
                 }
                 setAgentOpen(false);
-                void handleHarvest();
+                void handleHarvest(action.vaultId);
                 return;
               }
               if (action.kind === "claim_faucet") {
@@ -2426,12 +2436,12 @@ export default function App() {
                 return;
               }
               if (action.kind === "request_redeem") {
-                if (action.amount) setAmountInput(action.amount);
+                if (!action.amount) return;
                 if (action.vaultId && action.vaultId !== vaultId) {
                   navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
                 }
                 setAgentOpen(false);
-                void handleRequestRedeem();
+                void handleRequestRedeem({ shares: action.amount, vaultId: action.vaultId ?? vaultId });
                 return;
               }
               if (action.kind === "cancel_redeem") {
@@ -2439,7 +2449,7 @@ export default function App() {
                   navigateTo({ view: "vaults", vaultId: action.vaultId, vaultTab: "overview" });
                 }
                 setAgentOpen(false);
-                void handleCancelRedeem();
+                void handleCancelRedeem(action.vaultId);
                 return;
               }
               if (action.kind === "open_risk") {
@@ -2515,6 +2525,7 @@ export default function App() {
                   targetVault: action.vaultId,
                   tab: "withdraw",
                   amount: action.amount,
+                  unit: action.unit,
                   percent: action.percent,
                   nonce: Date.now(),
                 });

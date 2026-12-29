@@ -1,3 +1,8 @@
+import { runVaneAgentTurn } from "../agentAssist";
+import { buildSafetyAlertsReport } from "../apiHandlers";
+import { formatInDisplayCurrency } from "../currency";
+import { isU64 } from "../mcpHandler";
+import { overLimit } from "../rateLimit";
 import { cleanAmountInput } from "../utils";
 import { describe, expect, it, vi } from "vitest";
 import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
@@ -299,5 +304,90 @@ describe("cleanAmountInput", () => {
     ["abc", ""],
   ])("%s becomes %s", (raw, want) => {
     expect(cleanAmountInput(raw)).toBe(want);
+  });
+});
+
+describe("Unknown is not reported as zero, healthy or live", () => {
+  it("agent says the data is unreadable when every tool fails", async () => {
+    const ctx = {
+      activeVaultId: "xlm" as const,
+      walletAddr: "G".padEnd(56, "A"),
+      mcpCall: async () => {
+        throw new Error("rpc down");
+      },
+    };
+    const safety = await runVaneAgentTurn("Run live safety & PQ check", ctx);
+    expect(safety.text).toContain("could not read");
+    const yields = await runVaneAgentTurn("Compare live vault yields", ctx);
+    expect(yields.text).toContain("could not read");
+    expect(yields.text).not.toContain("0.00%");
+    const mine = await runVaneAgentTurn("check my position", ctx);
+    expect(mine.text).not.toContain("0.0000");
+    const quote = await runVaneAgentTurn("Quote 25 XLM to vUSDC Zap", ctx);
+    expect(quote.text).toContain("No quote");
+  });
+
+  it("agent reads the amount the user wrote and invents none", async () => {
+    const ctx = {
+      activeVaultId: "xlm" as const,
+      walletAddr: "G".padEnd(56, "A"),
+      mcpCall: async () => ({ sharesOut: 1, exchangeRate: 1, assetsOut: 1100 }),
+    };
+    const act = async (q: string) => (await runVaneAgentTurn(q, ctx)).actions[0];
+    expect(await act("deposit 1,000 XLM")).toMatchObject({ amount: "1000" });
+    expect(await act("withdraw 1,000.5 XLM")).toMatchObject({ amount: "1000.5", unit: "assets" });
+    expect(await act("withdraw 1000 vXLM")).toMatchObject({ amount: "1000", unit: "shares" });
+    expect((await act("deposit 30% XLM")).amount).toBeUndefined();
+    expect((await act("withdraw XLM")).amount).toBeUndefined();
+    expect((await act("request redeem vXLM")).kind).toBe("open_vault");
+    const to = `G3${"B7".repeat(27)}`;
+    expect(await act(`transfer to ${to} 5 vXLM`)).toMatchObject({ amount: "5", recipient: to });
+  });
+
+  it("a failed safety check is a warning, and three keys are not four", () => {
+    const report = buildSafetyAlertsReport({
+      routerId: "C",
+      latestLedger: 1,
+      paused: false,
+      lastRebalanceTs: 0,
+      isolatedVenues: [],
+      pendingTimelocks: [],
+      roles: { owner: "a", curator: "b", allocator: "c", guardian: "a" },
+      unchecked: ["USDC price"],
+    });
+    expect(report.alerts).toHaveLength(1);
+    expect(report.alerts[0].severity).toBe("warning");
+    expect(report.alerts[0].detail).toContain("USDC price");
+    expect(report.roleSeparation.allRolesSeparated).toBe(false);
+
+    const fallen = buildSafetyAlertsReport({
+      routerId: "C",
+      latestLedger: 1,
+      paused: false,
+      lastRebalanceTs: 0,
+      isolatedVenues: [],
+      pendingTimelocks: [],
+      roles: { owner: "a", curator: "b", allocator: "c", guardian: "d" },
+      sharePrice: 8_997_290,
+      highWaterMark: 10_000_000,
+    });
+    expect(fallen.alerts[0]).toMatchObject({ severity: "critical", title: "Share price is 10.0% below its peak" });
+  });
+
+  it("limits one caller without touching another", () => {
+    const from = (ip: string) => new Request("http://x", { headers: { "x-forwarded-for": ip } });
+    for (let i = 0; i < 3; i++) expect(overLimit(from("1.1.1.1"), 3, 1000, 0)).toBe(false);
+    expect(overLimit(from("1.1.1.1"), 3, 1000, 0)).toBe(true);
+    expect(overLimit(from("2.2.2.2"), 3, 1000, 0)).toBe(false);
+    expect(overLimit(from("1.1.1.1"), 3, 1000, 1000)).toBe(false);
+  });
+
+  it("accepts only whole 64-bit sub-account IDs", () => {
+    for (const ok of [0, 1042, "18446744073709551615"]) expect(isU64(ok)).toBe(true);
+    for (const bad of [-1, 1.5, 2 ** 60, "18446744073709551616", "1e3", "", null]) expect(isU64(bad)).toBe(false);
+  });
+
+  it("keeps dollars when a currency has no rate", () => {
+    expect(formatInDisplayCurrency(12, { currencyOverride: "XQZ" })).toBe("$12.00");
   });
 });

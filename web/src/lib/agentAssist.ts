@@ -1,4 +1,5 @@
 import type { VaultId } from "./config";
+import { cleanAmountInput } from "./utils.js";
 
 export interface AgentToolTrace {
   tool: string;
@@ -47,6 +48,8 @@ export interface AgentAction {
   vaultId?: VaultId;
   vaultTab?: AgentVaultTabId;
   amount?: string;
+  /** What `amount` counts in a withdrawal. */
+  unit?: "assets" | "shares";
   percent?: 10 | 25 | 50 | 75 | 100;
   payAsset?: VaultId;
   recipient?: string;
@@ -227,13 +230,18 @@ function parsePercentToken(lower: string): 10 | 25 | 50 | 75 | 100 | undefined {
   return undefined;
 }
 
+const AMOUNT_RE = /\b(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\b/g;
+
+/** An address holds digits that are not an amount. */
+const withoutAddresses = (text: string) => text.replace(/\b[GC][A-Za-z0-9]{8,}\b/g, " ");
+
 function parseSignedAmountIssue(query: string): "negative" | "zero" | "overflow" | null {
   const negMatch = query.match(/(?:^|\s)-\s*(\d+(?:[.,]\d+)?)/);
   if (negMatch) return "negative";
-  const nums = query.match(/\b(\d+(?:[.,]\d+)?)\b/g);
+  const nums = withoutAddresses(query).match(AMOUNT_RE);
   if (!nums) return null;
   for (const raw of nums) {
-    const n = Number(raw.replace(",", "."));
+    const n = Number(cleanAmountInput(raw));
     if (Number.isFinite(n) && n === 0 && !/0\.\d*[1-9]/.test(raw)) {
       return "zero";
     }
@@ -277,11 +285,18 @@ function parseVaultMention(text: string): VaultId | null {
   return null;
 }
 
-function parseAmount(text: string, fallback = "25"): string {
-  const m = text.match(/(\d+(?:[.,]\d+)?)/);
-  if (!m) return fallback;
-  return m[1].replace(",", ".");
+/** The amount the user wrote, or null. A percentage is not an amount. */
+function parseAmount(text: string): string | null {
+  const m = withoutAddresses(text)
+    .replace(/\d+(?:[.,]\d+)?\s*%/g, " ")
+    .match(AMOUNT_RE);
+  return m ? cleanAmountInput(m[0]) : null;
 }
+
+const couldNotRead = (isId: boolean, what: string) =>
+  isId
+    ? `Data ${what} tidak bisa dibaca dari jaringan saat ini, jadi aku tidak bisa kasih angka. Coba lagi sebentar.`
+    : `I could not read ${what} from the network right now, so I have no figures to give. Please try again shortly.`;
 
 function vaultLabel(id: VaultId): string {
   return id === "usdc" ? "vUSDC" : id === "eur" ? "vEUR" : "vXLM";
@@ -469,7 +484,10 @@ export async function runVaneAgentTurn(
   // 0a3. Async Request Redeem
   if (/\b(request redeem|async redeem|antri redeem|queue redeem)\b/.test(lower)) {
     const targetVault = parseVaultMention(query) ?? context.activeVaultId;
-    const amountStr = parseAmount(query, "10");
+    const pct = parsePercentToken(lower);
+    const held = context.clientSnapshot?.vaults?.[targetVault]?.shares ?? 0;
+    const amountStr =
+      pct && held > 0 ? ((held * pct) / 100 / 10_000_000).toFixed(7) : parseAmount(query);
     if (!context.walletAddr) {
       return {
         text: isId
@@ -477,6 +495,16 @@ export async function runVaneAgentTurn(
           : "Connect your Stellar wallet first to request an async redemption.",
         toolTraces: traces,
         actions: [{ label: "Connect Wallet", kind: "connect_wallet" }],
+        suggestions: ["Check my profit & positions"],
+      };
+    }
+    if (!amountStr || !(Number(amountStr) > 0)) {
+      return {
+        text: isId
+          ? `Tulis jumlah share yang mau diantrikan, contoh: 'antri redeem 10 ${vaultLabel(targetVault)}'.`
+          : `Tell me how many shares to queue, for example 'request redeem 10 ${vaultLabel(targetVault)}'.`,
+        toolTraces: traces,
+        actions: [{ label: `Open ${vaultLabel(targetVault)}`, kind: "open_vault", vaultId: targetVault }],
         suggestions: ["Check my profit & positions"],
       };
     }
@@ -606,7 +634,8 @@ export async function runVaneAgentTurn(
       };
     }
     const pct = parsePercentToken(lower);
-    const amountStr = parseAmount(query, "5");
+    const amountStr = parseAmount(query);
+    const what = pct ? (pct === 100 ? "Max" : `${pct}%`) : (amountStr ?? "");
     const validAddr = query.match(/\b(G[A-Z2-7]{55})\b/);
     const invalidGToken = !validAddr ? query.match(/\b(G[A-Za-z0-9]{4,})\b/) : null;
     if (invalidGToken) {
@@ -617,11 +646,10 @@ export async function runVaneAgentTurn(
         toolTraces: traces,
         actions: [
           {
-            label: `Prefill Transfer ${amountStr} ${vaultLabel(targetVault)}`,
+            label: `Prefill Transfer ${what} ${vaultLabel(targetVault)}`.replace("  ", " "),
             kind: "prefill_transfer",
             vaultId: targetVault,
-            amount: amountStr,
-            ...(pct ? { percent: pct } : {}),
+            ...(pct ? { percent: pct } : amountStr ? { amount: amountStr } : {}),
           },
         ],
         suggestions: ["Check my profit & positions"],
@@ -630,15 +658,15 @@ export async function runVaneAgentTurn(
     const recipient = validAddr ? validAddr[1] : undefined;
     return {
       text: isId
-        ? `Siap menyiapkan transfer ${pct === 100 ? "semua" : amountStr} ${vaultLabel(targetVault)}${recipient ? ` ke ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Klik tombol di bawah untuk membuka form Transfer yang sudah terisi.`
-        : `Ready to transfer ${pct === 100 ? "max" : amountStr} ${vaultLabel(targetVault)}${recipient ? ` to ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Click below to open the prefilled Transfer form.`,
+        ? `Siap menyiapkan transfer ${what} ${vaultLabel(targetVault)}${recipient ? ` ke ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Klik tombol di bawah untuk membuka form Transfer yang sudah terisi.`
+        : `Ready to transfer ${what} ${vaultLabel(targetVault)}${recipient ? ` to ${recipient.slice(0, 6)}...${recipient.slice(-4)}` : ""}. Click below to open the prefilled Transfer form.`,
       toolTraces: traces,
       actions: [
         {
-          label: `Prefill Transfer ${pct === 100 ? "Max" : amountStr} ${vaultLabel(targetVault)}`,
+          label: `Prefill Transfer ${what} ${vaultLabel(targetVault)}`.replace("  ", " "),
           kind: "prefill_transfer",
           vaultId: targetVault,
-          ...(pct ? { percent: pct } : { amount: amountStr }),
+          ...(pct ? { percent: pct } : amountStr ? { amount: amountStr } : {}),
           ...(recipient ? { recipient } : {}),
         },
       ],
@@ -665,8 +693,8 @@ export async function runVaneAgentTurn(
     if (!fx || rate == null) {
       return {
         text: isId
-          ? `Kode mata uang "${requestedCurrency}" tidak ditemukan di daftar 166 mata uang ISO-4217. Coba kode valid seperti IDR, USD, EUR, JPY, SGD, atau GBP.`
-          : `Currency code "${requestedCurrency}" is not in the 166 supported ISO-4217 currencies. Try IDR, USD, EUR, JPY, SGD, or GBP.`,
+          ? `Kurs "${requestedCurrency}" tidak bisa diambil. Kodenya mungkin tidak didukung atau layanan kurs sedang mati. Coba kode valid seperti IDR, USD, EUR, JPY, SGD, atau GBP.`
+          : `No rate for "${requestedCurrency}" right now. The code may not be supported, or the rate service is down. Try IDR, USD, EUR, JPY, SGD, or GBP.`,
         toolTraces: traces,
         actions: [
           { label: "Switch Currency to IDR", kind: "set_currency", currency: "IDR" },
@@ -875,7 +903,7 @@ export async function runVaneAgentTurn(
         : "xlm";
 
     if (fromVault === toVault) {
-      const amountStr = parseAmount(query, "50");
+      const amountStr = parseAmount(query) ?? "50";
       return {
         text: isId
           ? `${assetLabel(fromVault)} ke ${vaultLabel(toVault)} adalah aset yang sama, jadi tidak perlu swap/Zap. Kamu bisa langsung deposit 1 langkah dengan 0% fee.`
@@ -894,7 +922,7 @@ export async function runVaneAgentTurn(
       };
     }
 
-    const amountStr = parseAmount(query, fromVault === "xlm" ? "25" : "5");
+    const amountStr = parseAmount(query) ?? (fromVault === "xlm" ? "25" : "5");
     const quote = await tracedCall(
       mcpCall,
       traces,
@@ -925,6 +953,14 @@ export async function runVaneAgentTurn(
         suggestions: ["Compare live vault yields", "Run live safety & PQ check"],
       };
     }
+    return {
+      text: isId
+        ? `Tidak ada quote untuk ${amountStr} ${assetLabel(fromVault)} ke ${vaultLabel(toVault)} saat ini. Pool mungkin kurang likuid atau jaringan sibuk.`
+        : `No quote is available for ${amountStr} ${assetLabel(fromVault)} into ${vaultLabel(toVault)} right now. The pool may lack liquidity or the network may be busy.`,
+      toolTraces: traces,
+      actions: [{ label: `Open ${vaultLabel(toVault)}`, kind: "open_vault", vaultId: toVault }],
+      suggestions: ["Compare live vault yields"],
+    };
   }
 
   // 2. Withdraw Preview
@@ -942,32 +978,54 @@ export async function runVaneAgentTurn(
       };
     }
     const pct = parsePercentToken(lower);
-    const snapVault = context.clientSnapshot?.vaults?.[targetVault];
-    const maxAssets = snapVault?.currentValue ?? 0;
-    const amountStr =
-      pct && maxAssets > 0
-        ? ((maxAssets * pct) / 100).toFixed(4)
-        : parseAmount(query, "10");
-    const wd = await tracedCall(
-      mcpCall,
-      traces,
-      "preview_withdraw",
-      { vault: targetVault, shares: Number(amountStr) },
-      (d) => `${Number(d.assetsOut || 0).toFixed(4)} ${assetLabel(targetVault)}`,
-      onToolEvent
-    );
-    const outAmt = wd ? Number(wd.assetsOut || 0).toFixed(4) : amountStr;
+    const held = (context.clientSnapshot?.vaults?.[targetVault]?.shares ?? 0) / 10_000_000;
+    const typed = parseAmount(query);
+    const unit = /\bv(usdc|xlm|eur)\b/.test(lower) ? ("shares" as const) : ("assets" as const);
+    const probe = pct ? (held * pct) / 100 : Number(typed ?? 0);
+    const wd =
+      probe > 0
+        ? await tracedCall(
+            mcpCall,
+            traces,
+            "preview_withdraw",
+            { vault: targetVault, shares: Number(probe.toFixed(7)) },
+            (d) => `${Number(d.assetsOut || 0).toFixed(4)} ${assetLabel(targetVault)}`,
+            onToolEvent
+          )
+        : null;
+    const assetsOut = Number(wd?.assetsOut ?? 0);
+    const shareName = vaultLabel(targetVault);
+    const assetName = assetLabel(targetVault);
+    const what = pct
+      ? `${pct === 100 ? "Max" : `${pct}%`} ${shareName}`
+      : typed
+        ? `${typed} ${unit === "shares" ? shareName : assetName}`
+        : shareName;
+    let estimate = "";
+    if (assetsOut > 0) {
+      // Asking for assets burns fewer shares than the number typed, at the same price per share.
+      estimate =
+        !pct && unit === "assets"
+          ? isId
+            ? ` Estimasi ${((probe * probe) / assetsOut).toFixed(4)} ${shareName} dipakai.`
+            : ` That uses about ${((probe * probe) / assetsOut).toFixed(4)} ${shareName}.`
+          : isId
+            ? ` Estimasi yang diterima ${assetsOut.toFixed(4)} ${assetName}.`
+            : ` You receive about ${assetsOut.toFixed(4)} ${assetName}.`;
+    } else if (probe > 0) {
+      estimate = isId ? " Estimasi tidak bisa dibaca saat ini." : " The estimate could not be read right now.";
+    }
     return {
       text: isId
-        ? `Withdraw ${pct === 100 ? "semua" : amountStr} ${vaultLabel(targetVault)} mengembalikan estimasi ${outAmt} ${assetLabel(targetVault)} dengan 0% exit fee.`
-        : `Withdrawing ${pct === 100 ? "max" : amountStr} ${vaultLabel(targetVault)} returns approx. ${outAmt} ${assetLabel(targetVault)} with 0% exit fee. Instant buffer withdrawals settle in 1 ledger.`,
+        ? `Withdraw ${what} dengan 0% exit fee.${estimate} Klik tombol di bawah untuk membuka form.`
+        : `Withdraw ${what} with 0% exit fee.${estimate} Click below to open the form.`,
       toolTraces: traces,
       actions: [
         {
-          label: `Prefill Withdraw ${pct === 100 ? "Max" : amountStr} ${vaultLabel(targetVault)}`,
+          label: `Prefill Withdraw ${what}`,
           kind: "prefill_withdraw",
           vaultId: targetVault,
-          ...(pct ? { percent: pct } : { amount: amountStr }),
+          ...(pct ? { percent: pct } : typed ? { amount: typed, unit } : {}),
         },
       ],
       suggestions: ["Check my vault position", "Compare live vault yields"],
@@ -989,29 +1047,40 @@ export async function runVaneAgentTurn(
       };
     }
     const pct = parsePercentToken(lower);
-    const amountStr = parseAmount(query, "50");
-    const dep = await tracedCall(
-      mcpCall,
-      traces,
-      "preview_deposit",
-      { vault: targetVault, amountUsdc: Number(amountStr) },
-      (d) => `${Number(d.sharesOut || 0).toFixed(4)} ${vaultLabel(targetVault)}`,
-      onToolEvent
-    );
-    const estShares = dep ? Number(dep.sharesOut || 0).toFixed(4) : amountStr;
-    const price = dep ? Number(dep.exchangeRate || 1).toFixed(4) : "1.0000";
+    const amountStr = parseAmount(query);
+    const dep =
+      !pct && amountStr
+        ? await tracedCall(
+            mcpCall,
+            traces,
+            "preview_deposit",
+            { vault: targetVault, amountUsdc: Number(amountStr) },
+            (d) => `${Number(d.sharesOut || 0).toFixed(4)} ${vaultLabel(targetVault)}`,
+            onToolEvent
+          )
+        : null;
+    const what = `${pct ? (pct === 100 ? "Max" : `${pct}%`) : (amountStr ?? "")} ${assetLabel(targetVault)}`.trim();
+    const estimate = dep
+      ? isId
+        ? ` Estimasi ${Number(dep.sharesOut || 0).toFixed(4)} ${vaultLabel(targetVault)} pada share price ${Number(dep.exchangeRate || 1).toFixed(4)} ${assetLabel(targetVault)}.`
+        : ` That mints about ${Number(dep.sharesOut || 0).toFixed(4)} ${vaultLabel(targetVault)} at share price ${Number(dep.exchangeRate || 1).toFixed(4)} ${assetLabel(targetVault)}.`
+      : !pct && amountStr
+        ? isId
+          ? " Estimasi share tidak bisa dibaca saat ini."
+          : " The share estimate could not be read right now."
+        : "";
     return {
       text: isId
-        ? `Deposit ${pct ? `${pct}%` : amountStr} ${assetLabel(targetVault)} ke ${vaultLabel(targetVault)} menghasilkan estimasi ${estShares} ${vaultLabel(targetVault)} pada share price ${price} ${assetLabel(targetVault)} (0% fee).`
-        : `Depositing ${pct ? `${pct}%` : amountStr} ${assetLabel(targetVault)} into ${vaultLabel(targetVault)} mints approx. ${estShares} ${vaultLabel(targetVault)} at share price ${price} ${assetLabel(targetVault)} (0% entry fee).`,
+        ? `Deposit ${what} ke ${vaultLabel(targetVault)} dengan 0% fee.${estimate}`
+        : `Deposit ${what} into ${vaultLabel(targetVault)} with 0% entry fee.${estimate}`,
       toolTraces: traces,
       actions: [
         {
-          label: `Open & Prefill ${pct === 100 ? "Max" : pct ? `${pct}%` : amountStr} ${assetLabel(targetVault)}`,
+          label: `Open & Prefill ${what}`,
           kind: "prefill_deposit",
           vaultId: targetVault,
           payAsset: targetVault,
-          ...(pct ? { percent: pct } : { amount: amountStr }),
+          ...(pct ? { percent: pct } : amountStr ? { amount: amountStr } : {}),
         },
       ],
       suggestions: ["Quote 25 XLM to vUSDC Zap", "Run live safety & PQ check"],
@@ -1052,6 +1121,9 @@ export async function runVaneAgentTurn(
     const summaryLines = vaultIds.map((v, i) => {
       const p = positions[i];
       const snap = context.clientSnapshot?.vaults?.[v];
+      if (!p && !snap) {
+        return `${vaultLabel(v)}: ${isId ? "tidak bisa dibaca saat ini" : "could not be read right now"}`;
+      }
       const sh = p ? Number(p.shares || 0) : (snap?.shares ?? 0) / 10_000_000;
       const val = p ? Number(p.currentValueAssets || 0) : (snap?.currentValue ?? 0);
       const cost = snap?.costBasis ?? null;
@@ -1123,14 +1195,28 @@ export async function runVaneAgentTurn(
         onToolEvent
       ),
     ]);
+    if (!alerts && !p30) {
+      return {
+        text: couldNotRead(isId, `${vaultLabel(context.activeVaultId)} safety`),
+        toolTraces: traces,
+        actions: [{ label: "Open Risk Monitor", kind: "open_risk" }],
+        suggestions: ["Run live safety & PQ check"],
+      };
+    }
     const alertList = Array.isArray(alerts?.alerts)
       ? (alerts.alerts as Array<{ title?: string; severity?: string }>)
       : [];
-    const topAlert = alertList[0]?.title || "All active adapters within caps";
-    const pqNonce = p30?.cap87PqGuardianNonce ?? 0;
-    const ttlDays = p30?.contractTtlMinDays != null ? `${p30.contractTtlMinDays}d TTL` : "Healthy TTL";
+    const open = alertList.filter((a) => a.severity !== "info");
+    const alertText = !alerts
+      ? "alerts could not be read right now"
+      : open.length > 0
+        ? `${open.length} active notice(s) (${open[0].title})`
+        : "no active notices";
+    const p30Text = p30
+      ? `Protocol 30 CAP-87 ML-DSA-65 Guardian nonce #${String(p30.cap87PqGuardianNonce ?? 0)}, timelock ${Number(p30.timelockSeconds ?? 0) / 3600}h${p30.contractTtlMinDays != null ? `, ${p30.contractTtlMinDays}d until contract storage expires` : ""}`
+      : "Protocol 30 status could not be read right now";
     return {
-      text: `Live ${vaultLabel(context.activeVaultId)} safety check: ${alertList.length} active notice(s) (${topAlert}). Protocol 30 CAP-87 ML-DSA-65 Guardian is active (nonce #${pqNonce}), 24h asymmetric timelock enforced, ${ttlDays}.`,
+      text: `Live ${vaultLabel(context.activeVaultId)} safety check: ${alertText}. ${p30Text}.`,
       toolTraces: traces,
       actions: [{ label: "Open Risk Monitor", kind: "open_risk" }],
       suggestions: ["Compare live vault yields", "Quote 25 XLM to vUSDC Zap"],
@@ -1159,14 +1245,24 @@ export async function runVaneAgentTurn(
         )
       ),
     ]);
-    const items = (["xlm", "usdc", "eur"] as VaultId[])
-      .map((v, i) => {
+    const ids: VaultId[] = ["xlm", "usdc", "eur"];
+    const items = ids
+      .flatMap((v, i) => {
         const d = exposures[i];
-        const apyPct = d ? Number(d.blendedApyBps || 0) / 100 : 0;
-        const tvl = d ? Number(d.totalAssets ?? d.totalAssetsUsd ?? 0) : 0;
-        return { v, apyPct, tvl };
+        return d
+          ? [{ v, apyPct: Number(d.blendedApyBps || 0) / 100, tvl: Number(d.totalAssets ?? 0) }]
+          : [];
       })
       .sort((a, b) => b.apyPct - a.apyPct);
+    if (items.length === 0) {
+      return {
+        text: couldNotRead(isId, "vault APY"),
+        toolTraces: traces,
+        actions: [{ label: "Open Risk Monitor", kind: "open_risk" }],
+        suggestions: ["Compare live vault yields"],
+      };
+    }
+    const missing = ids.filter((v) => !items.some((x) => x.v === v)).map(vaultLabel);
 
     const best = items[0];
     const summary = items
@@ -1177,7 +1273,7 @@ export async function runVaneAgentTurn(
       .join(" | ");
 
     return {
-      text: `Live vault comparison (highest APY is ${vaultLabel(best.v)} at ${best.apyPct.toFixed(2)}%): ${summary}.`,
+      text: `Live vault comparison (highest APY is ${vaultLabel(best.v)} at ${best.apyPct.toFixed(2)}%): ${summary}.${missing.length ? ` Not readable right now: ${missing.join(", ")}.` : ""}`,
       toolTraces: traces,
       actions: items.map((x) => ({
         label: `Open ${vaultLabel(x.v)}`,

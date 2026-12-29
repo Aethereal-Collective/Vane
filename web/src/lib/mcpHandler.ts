@@ -49,6 +49,12 @@ function base32Encode(buf: Uint8Array): string {
   return out;
 }
 
+/** A wrong sub-account ID credits someone else, so nothing is rounded or guessed. */
+export function isU64(raw: unknown): boolean {
+  if (typeof raw === "number") return Number.isSafeInteger(raw) && raw >= 0;
+  return typeof raw === "string" && /^\d{1,20}$/.test(raw) && BigInt(raw) < 2n ** 64n;
+}
+
 function encodeMuxedContractAddress(contractId: string, muxedId: number | bigint): string {
   const rawContract = StrKey.decodeContract(contractId);
   const idBytes = new Uint8Array(8);
@@ -256,7 +262,7 @@ export const MCP_TOOLS = [
   {
     name: "get_vault_history",
     description:
-      "Query historical on-chain Soroban deposit, withdraw, rebalance, and harvest events for a Vane vault.",
+      "Share price and high-water mark of a Vane vault over time, taken from its on-chain harvest events. The network keeps about one week of events.",
     inputSchema: {
       type: "object",
       properties: {
@@ -400,8 +406,8 @@ export const MCP_TOOLS = [
           description: "Optional minimum vault shares out. Default: the previewed shares less 0.5%.",
         },
         muxedId: {
-          type: "number",
-          description: "Optional CAP-84 muxed sub-account ID (u64).",
+          type: ["string", "integer"],
+          description: "Optional CAP-84 muxed sub-account ID (u64). Send IDs above 2^53 as a decimal string.",
         },
       },
       required: ["userAddress", "amountUsdc"],
@@ -1072,12 +1078,15 @@ export async function handleMcpRpcRequest(
       const account = await server.getAccount(userAddress);
       const contract = new Contract(activeRouterId);
       const userSc = new Address(userAddress).toScVal();
-      const hasMuxed = args.muxedId != null && Number.isFinite(Number(args.muxedId));
+      const hasMuxed = args.muxedId != null;
+      if (hasMuxed && !isU64(args.muxedId)) {
+        throw new Error("muxedId must be a whole number from 0 to 18446744073709551615. Send large IDs as a string.");
+      }
       const methodName = hasMuxed ? "deposit_muxed" : "deposit_with_partner";
       const opArgs = hasMuxed
         ? [
             userSc,
-            new Address(encodeMuxedContractAddress(activeRouterId, Math.trunc(Number(args.muxedId)))).toScVal(),
+            new Address(encodeMuxedContractAddress(activeRouterId, BigInt(args.muxedId as string | number))).toScVal(),
             nativeToScVal(stroops, { type: "i128" }),
             nativeToScVal(minSharesStroops, { type: "i128" }),
           ]

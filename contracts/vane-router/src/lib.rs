@@ -1034,6 +1034,80 @@ impl VaneRouter {
         Ok(())
     }
 
+    /// Lowers the accounted total to `total` and lets locked profit absorb the loss first. A higher `total` is left
+    /// for the next harvest, which locks the gain so nobody can deposit just ahead of it.
+    fn settle_loss(env: &Env, total: i128) -> i128 {
+        let s = env.storage().instance();
+        let loss = s
+            .get(&DataKey::LastAccountedTotalAssets)
+            .unwrap_or(0i128)
+            .saturating_sub(total);
+        if loss <= 0 {
+            return 0;
+        }
+        let locked = Self::current_locked_profit(env);
+        if locked > 0 {
+            s.set(&DataKey::LockedProfit, &(locked - loss).max(0));
+            s.set(&DataKey::LastProfitReportTs, &env.ledger().timestamp());
+        }
+        Self::set_last_accounted(env, total);
+        loss
+    }
+
+    /// Cash plus every venue that answers. Isolating a venue must work while another one is down too.
+    fn readable_total_assets(env: &Env) -> Result<i128, RouterError> {
+        let mut total = Self::idle_balance(env)?;
+        for cfg in Self::adapters(env).iter() {
+            if cfg.status == AdapterStatus::Active || cfg.status == AdapterStatus::WindDown {
+                if let Ok(Ok(bal)) = YieldAdapterClient::new(env, &cfg.adapter).try_real_assets() {
+                    total = total.checked_add(bal).ok_or(RouterError::Overflow)?;
+                }
+            }
+        }
+        Ok(total)
+    }
+
+    /// Pulls cash from the venues until the vault holds `need`. The second pass asks for 5% extra to cover a
+    /// venue that paid short; what is left over stays in the vault as cash.
+    fn pull_from_venues(env: &Env, need: i128) -> Result<(), RouterError> {
+        let mut shortfall = need - Self::idle_balance(env)?;
+        if shortfall <= 0 {
+            return Ok(());
+        }
+        let list = Self::ordered_withdraw_adapters(env);
+        for pass in 0..2i128 {
+            for cfg in list.iter() {
+                if shortfall <= 0 {
+                    return Ok(());
+                }
+                if cfg.status != AdapterStatus::Active && cfg.status != AdapterStatus::WindDown {
+                    continue;
+                }
+                let client = YieldAdapterClient::new(env, &cfg.adapter);
+                let Ok(Ok(adapter_bal)) = client.try_real_assets() else {
+                    continue;
+                };
+                if adapter_bal <= 0 {
+                    continue;
+                }
+                let bal_before = Self::raw_token_balance(env)?;
+                let ask = shortfall + pass * (shortfall / 20 + 1);
+                if client.try_withdraw(&adapter_bal.min(ask)).is_err() {
+                    continue;
+                }
+                let got = Self::raw_token_balance(env)?
+                    .checked_sub(bal_before)
+                    .ok_or(RouterError::Overflow)?;
+                Self::add_tracked_idle(env, got)?;
+                shortfall -= got;
+            }
+        }
+        if shortfall > 0 {
+            return Err(RouterError::InsufficientLiquidity);
+        }
+        Ok(())
+    }
+
     fn effective_total_assets(env: &Env) -> Result<i128, RouterError> {
         let raw = Self::compute_total_assets(env)?;
         let locked = Self::current_locked_profit(env);
@@ -1465,7 +1539,8 @@ impl VaneRouter {
         let den = total_shares
             .checked_add(VIRTUAL_OFFSET)
             .ok_or(RouterError::Overflow)?;
-        Ok(num / den)
+        // Below a price of 1 the virtual offset would promise the last holder more than the vault has.
+        Ok((num / den).min(total_assets))
     }
 
     fn div_ceil_pos(num: i128, den: i128) -> Result<i128, RouterError> {
@@ -1736,7 +1811,10 @@ impl VaneRouter {
         for pos in 0..cached_len {
             let (idx, real_assets, apy_bps, util_bps) = cached_mut[pos];
             let cfg = list.get(idx).unwrap();
-            if matches!(&only, Some((adapter, _)) if *adapter != cfg.adapter) {
+            // WindDown venues are listed only so their balance counts towards the group cap.
+            if cfg.status != AdapterStatus::Active
+                || matches!(&only, Some((adapter, _)) if *adapter != cfg.adapter)
+            {
                 continue;
             }
             let effective_cap = Self::dynamic_effective_cap(&cfg, util_bps, cap_basis)?;
@@ -1957,7 +2035,7 @@ impl VaneRouter {
                 adapter_total = adapter_total
                     .checked_add(bal)
                     .ok_or(RouterError::Overflow)?;
-                if cfg.status == AdapterStatus::Active && cached_len < 12 {
+                if cached_len < 12 {
                     cached[cached_len] = (i, bal, m.apy_bps, m.utilization_bps);
                     cached_len += 1;
                 }
@@ -1980,6 +2058,7 @@ impl VaneRouter {
         };
         let _ = reported_yield;
         let realized_total = nav_delta;
+        Self::settle_loss(env, raw_total_assets);
         Self::set_last_accounted(env, raw_total_assets);
 
         // Morpho Vault V2 maxRate: cap yield velocity per second when enabled
@@ -2106,17 +2185,30 @@ impl VaneRouter {
                 .set(&DataKey::ProfitUnlockEndTs, &target_end);
         }
 
+        let mut total_shares: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalShares)
+            .unwrap_or(0);
+        if total_shares == 0 && raw_total_assets > VIRTUAL_OFFSET {
+            // Money that turns up after everyone left, such as a recovered venue, belongs to the treasury to
+            // return to them. Without this the next depositor would own it.
+            let treasury = Self::roles(env)?.protocol_treasury;
+            Self::set_shares(env, &treasury, raw_total_assets);
+            total_shares = raw_total_assets;
+            let s = env.storage().instance();
+            s.set(&DataKey::TotalShares, &total_shares);
+            s.set(&DataKey::LockedProfit, &0i128);
+            s.set(&DataKey::ProfitUnlockEndTs, &0u64);
+            s.set(&DataKey::HighWaterMark, &SCALE);
+            s.set(&DataKey::AnchorSharePrice, &SCALE);
+        }
         let locked_now = Self::current_locked_profit(env);
         let total_assets = if locked_now >= raw_total_assets {
             0
         } else {
             raw_total_assets - locked_now
         };
-        let total_shares: i128 = env
-            .storage()
-            .instance()
-            .get(&DataKey::TotalShares)
-            .unwrap_or(0);
         let current_price = Self::compute_share_price(total_assets, total_shares)?;
         let hwm: i128 = env
             .storage()
@@ -2535,9 +2627,16 @@ impl VaneRouter {
             }
         }
 
+        // The vault trusts a venue's own balance report. Under a timelock a new venue therefore counts for nothing
+        // until its first cap has waited out the delay, or a false report could be cashed in at once.
+        let status = if Self::timelock_seconds(env.clone()) > 0 {
+            AdapterStatus::Removed
+        } else {
+            AdapterStatus::Active
+        };
         list.push_back(AdapterConfig {
             adapter: adapter.clone(),
-            status: AdapterStatus::Active,
+            status,
             max_allocation_bps: 0,
             max_absolute_cap: 0,
             risk_tier,
@@ -2550,7 +2649,7 @@ impl VaneRouter {
             adapter,
             max_allocation_bps: 0,
             max_absolute_cap: 0,
-            status: AdapterStatus::Active as u32,
+            status: status as u32,
         }
         .publish(&env);
         Ok(())
@@ -2590,7 +2689,17 @@ impl VaneRouter {
                 }
                 let leaving_isolated = (cfg.status == AdapterStatus::Impaired
                     || cfg.status == AdapterStatus::Removed)
-                    && status != cfg.status;
+                    && status != cfg.status
+                    && status != AdapterStatus::Removed;
+                if status == AdapterStatus::Removed
+                    && (cfg.status == AdapterStatus::Active || cfg.status == AdapterStatus::WindDown)
+                {
+                    // Dropping a venue that still holds money would cut the share price at once.
+                    let left = YieldAdapterClient::new(&env, &adapter).try_real_assets();
+                    if !matches!(left, Ok(Ok(bal)) if bal < MIN_ROUTE_AMOUNT) {
+                        return Err(RouterError::InvalidConfig);
+                    }
+                }
                 if timelock > 0 && (is_increase || leaving_isolated) {
                     return Err(RouterError::TimelockRequired);
                 }
@@ -2612,8 +2721,7 @@ impl VaneRouter {
             .instance()
             .remove(&DataKey::PendingCap(adapter.clone()));
         if status_changed {
-            let ta = Self::compute_total_assets(&env)?;
-            Self::set_last_accounted(&env, ta);
+            Self::settle_loss(&env, Self::readable_total_assets(&env)?);
         }
         Self::bump_instance(&env);
 
@@ -2704,8 +2812,11 @@ impl VaneRouter {
             .get(&DataKey::PerformanceFeeBps)
             .unwrap_or(1_000);
         let timelock = Self::timelock_seconds(env.clone());
-        if timelock > 0 && fee_bps > current {
-            return Err(RouterError::TimelockRequired);
+        if fee_bps > current {
+            Self::assert_not_abdicated(&env, Symbol::new(&env, "fee_inc"))?;
+            if timelock > 0 {
+                return Err(RouterError::TimelockRequired);
+            }
         }
         // Settle past gains at the old rate before the new one applies.
         Self::run_nonreentrant(&env, || Self::internal_harvest(&env).map(|_| ()))?;
@@ -3147,46 +3258,7 @@ impl VaneRouter {
             }
 
             // Serve from idle buffer first, then pull shortfall from active/wind-down adapters
-            let mut available = Self::idle_balance(env)?;
-            if available < total_payout {
-                let mut shortfall = total_payout - available;
-                let list = Self::ordered_withdraw_adapters(env);
-                for i in 0..list.len() {
-                    if shortfall <= 0 {
-                        break;
-                    }
-                    let cfg = list.get(i).unwrap();
-                    if cfg.status == AdapterStatus::Active
-                        || cfg.status == AdapterStatus::WindDown
-                    {
-                        let client = YieldAdapterClient::new(env, &cfg.adapter);
-                        let Ok(Ok(adapter_bal)) = client.try_real_assets() else {
-                            continue;
-                        };
-                        if adapter_bal > 0 {
-                            let pull = if adapter_bal < shortfall {
-                                adapter_bal
-                            } else {
-                                shortfall
-                            };
-                            let bal_before = Self::raw_token_balance(env)?;
-                            if client.try_withdraw(&pull).is_err() {
-                                continue;
-                            }
-                            let bal_after = Self::raw_token_balance(env)?;
-                            let got = bal_after
-                                .checked_sub(bal_before)
-                                .ok_or(RouterError::Overflow)?;
-                            Self::add_tracked_idle(env, got)?;
-                            shortfall -= got;
-                            available += got;
-                        }
-                    }
-                }
-                if available < total_payout {
-                    return Err(RouterError::InsufficientLiquidity);
-                }
-            }
+            Self::pull_from_venues(env, total_payout)?;
 
             Self::sub_tracked_idle(env, total_payout)?;
             Self::adjust_last_accounted(env, -total_payout)?;
@@ -3360,7 +3432,7 @@ impl VaneRouter {
             if total_assets_after < min_allowed {
                 return Err(RouterError::SlippageExceeded);
             }
-            Self::set_last_accounted(&env, total_assets_after);
+            Self::settle_loss(&env, total_assets_after);
 
             let ts = env.ledger().timestamp();
             env.storage().instance().set(&DataKey::LastRebalanceTs, &ts);
@@ -3463,9 +3535,11 @@ impl VaneRouter {
         Self::run_nonreentrant(&env, || {
             let mut list = Self::adapters(&env);
             let mut found = false;
+            let mut already_lost = false;
             for i in 0..list.len() {
                 let mut cfg = list.get(i).unwrap();
                 if cfg.adapter == adapter {
+                    already_lost = cfg.status == AdapterStatus::Impaired;
                     cfg.status = AdapterStatus::Impaired;
                     cfg.max_allocation_bps = 0;
                     cfg.max_absolute_cap = 0;
@@ -3490,19 +3564,16 @@ impl VaneRouter {
             let actual_received = bal_after
                 .checked_sub(bal_before)
                 .ok_or(RouterError::Overflow)?;
-            if pre_principal > actual_received {
-                let bad_debt = pre_principal - actual_received;
-                let prev_lost: i128 = env
-                    .storage()
-                    .instance()
-                    .get(&DataKey::LostAssets)
-                    .unwrap_or(0);
-                let next_lost = prev_lost.checked_add(bad_debt).ok_or(RouterError::Overflow)?;
-                env.storage().instance().set(&DataKey::LostAssets, &next_lost);
-            }
+            // A venue impaired earlier was already counted as lost, so what it returns now reduces that figure.
+            let lost_delta = if already_lost {
+                -actual_received
+            } else {
+                (pre_principal - actual_received).max(0)
+            };
+            let lost = (Self::lost_assets(env.clone()) + lost_delta).max(0);
+            env.storage().instance().set(&DataKey::LostAssets, &lost);
             Self::add_tracked_idle(&env, actual_received)?;
-            let ta = Self::compute_total_assets(&env)?;
-            Self::set_last_accounted(&env, ta);
+            Self::settle_loss(&env, Self::readable_total_assets(&env)?);
             Self::bump_instance(&env);
 
             AdapterImpaired {
@@ -3540,23 +3611,11 @@ impl VaneRouter {
         env.storage()
             .instance()
             .remove(&DataKey::PendingCap(adapter.clone()));
-        let prev_accounted: i128 = env
-            .storage()
-            .instance()
-            .get(&DataKey::LastAccountedTotalAssets)
-            .unwrap_or(0);
-        let ta = Self::compute_total_assets(env)?;
-        if prev_accounted > ta {
-            let shortfall = prev_accounted - ta;
-            let prev_lost: i128 = env
-                .storage()
-                .instance()
-                .get(&DataKey::LostAssets)
-                .unwrap_or(0);
-            let next_lost = prev_lost.checked_add(shortfall).ok_or(RouterError::Overflow)?;
-            env.storage().instance().set(&DataKey::LostAssets, &next_lost);
-        }
-        Self::set_last_accounted(env, ta);
+        let shortfall = Self::settle_loss(env, Self::readable_total_assets(env)?);
+        let lost = Self::lost_assets(env.clone())
+            .checked_add(shortfall)
+            .ok_or(RouterError::Overflow)?;
+        env.storage().instance().set(&DataKey::LostAssets, &lost);
         Self::bump_instance(env);
 
         AdapterForceImpaired { guardian, adapter }.publish(env);
@@ -4266,46 +4325,7 @@ impl VaneRouter {
                     .set(&DataKey::AnchorSharePrice, &SCALE);
             }
 
-            let mut available = Self::idle_balance(env)?;
-            if available < total_payout {
-                let mut shortfall = total_payout - available;
-                let list = Self::ordered_withdraw_adapters(env);
-                for i in 0..list.len() {
-                    if shortfall <= 0 {
-                        break;
-                    }
-                    let cfg = list.get(i).unwrap();
-                    if cfg.status == AdapterStatus::Active
-                        || cfg.status == AdapterStatus::WindDown
-                    {
-                        let client = YieldAdapterClient::new(env, &cfg.adapter);
-                        let Ok(Ok(adapter_bal)) = client.try_real_assets() else {
-                            continue;
-                        };
-                        if adapter_bal > 0 {
-                            let pull = if adapter_bal < shortfall {
-                                adapter_bal
-                            } else {
-                                shortfall
-                            };
-                            let bal_before = Self::raw_token_balance(env)?;
-                            if client.try_withdraw(&pull).is_err() {
-                                continue;
-                            }
-                            let bal_after = Self::raw_token_balance(env)?;
-                            let got = bal_after
-                                .checked_sub(bal_before)
-                                .ok_or(RouterError::Overflow)?;
-                            Self::add_tracked_idle(env, got)?;
-                            shortfall -= got;
-                            available += got;
-                        }
-                    }
-                }
-                if available < total_payout {
-                    return Err(RouterError::InsufficientLiquidity);
-                }
-            }
+            Self::pull_from_venues(env, total_payout)?;
 
             Self::sub_tracked_idle(env, total_payout)?;
             Self::adjust_last_accounted(env, -total_payout)?;
@@ -4404,6 +4424,18 @@ impl VaneRouter {
         env.storage()
             .instance()
             .remove(&DataKey::PendingTimelockExecutableAt);
+        if seconds > current {
+            // Changes queued under the shorter delay would skip the new one. They must be submitted again.
+            let s = env.storage().instance();
+            s.remove(&DataKey::PendingFeeBps);
+            s.remove(&DataKey::PendingFeeExecutableAt);
+            s.remove(&DataKey::PendingUpgrade);
+            s.remove(&DataKey::PendingGuardian);
+            s.remove(&DataKey::PendingGuardianExecutableAt);
+            for cfg in Self::adapters(&env).iter() {
+                s.remove(&DataKey::PendingCap(cfg.adapter));
+            }
+        }
         Self::bump_instance(&env);
         Ok(())
     }
@@ -4563,9 +4595,6 @@ impl VaneRouter {
         for i in 0..list.len() {
             let mut cfg = list.get(i).unwrap();
             if cfg.adapter == adapter {
-                if cfg.status == AdapterStatus::Impaired || cfg.status == AdapterStatus::Removed {
-                    return Err(RouterError::AdapterNotActive);
-                }
                 cfg.max_allocation_bps = pending.max_allocation_bps;
                 cfg.max_absolute_cap = pending.max_absolute_cap;
                 cfg.status = pending.status;
@@ -4579,8 +4608,7 @@ impl VaneRouter {
         }
         Self::set_adapters(&env, &list);
         env.storage().instance().remove(&key);
-        let ta = Self::compute_total_assets(&env)?;
-        Self::set_last_accounted(&env, ta);
+        Self::settle_loss(&env, Self::readable_total_assets(&env)?);
         Self::bump_instance(&env);
 
         CapIncreaseAccepted {
@@ -5027,46 +5055,7 @@ impl VaneRouter {
                     .set(&DataKey::AnchorSharePrice, &SCALE);
             }
 
-            let mut available = Self::idle_balance(&env)?;
-            if available < total_payout {
-                let mut shortfall = total_payout - available;
-                let list = Self::ordered_withdraw_adapters(&env);
-                for i in 0..list.len() {
-                    if shortfall <= 0 {
-                        break;
-                    }
-                    let cfg = list.get(i).unwrap();
-                    if cfg.status == AdapterStatus::Active
-                        || cfg.status == AdapterStatus::WindDown
-                    {
-                        let client = YieldAdapterClient::new(&env, &cfg.adapter);
-                        let Ok(Ok(adapter_bal)) = client.try_real_assets() else {
-                            continue;
-                        };
-                        if adapter_bal > 0 {
-                            let pull = if adapter_bal < shortfall {
-                                adapter_bal
-                            } else {
-                                shortfall
-                            };
-                            let bal_before = Self::raw_token_balance(&env)?;
-                            if client.try_withdraw(&pull).is_err() {
-                                continue;
-                            }
-                            let bal_after = Self::raw_token_balance(&env)?;
-                            let got = bal_after
-                                .checked_sub(bal_before)
-                                .ok_or(RouterError::Overflow)?;
-                            Self::add_tracked_idle(&env, got)?;
-                            shortfall -= got;
-                            available += got;
-                        }
-                    }
-                }
-                if available < total_payout {
-                    return Err(RouterError::InsufficientLiquidity);
-                }
-            }
+            Self::pull_from_venues(&env, total_payout)?;
 
             Self::sub_tracked_idle(&env, total_payout)?;
             Self::adjust_last_accounted(&env, -total_payout)?;
@@ -5461,6 +5450,14 @@ impl VaneRouter {
         if max_group_bps > 10_000 {
             return Err(RouterError::InvalidConfig);
         }
+        // 0 means no limit. Under a timelock a group limit can only be added or tightened.
+        let current = Self::group_cap_bps_val(&env, &group);
+        if Self::timelock_seconds(env.clone()) > 0
+            && current > 0
+            && (max_group_bps == 0 || max_group_bps > current)
+        {
+            return Err(RouterError::TimelockRequired);
+        }
         env.storage()
             .instance()
             .set(&DataKey::GroupCapBps(group.clone()), &max_group_bps);
@@ -5491,6 +5488,12 @@ impl VaneRouter {
         }
         if !found {
             return Err(RouterError::AdapterNotFound);
+        }
+        // Moving a venue out of its group would lift that group's limit from it.
+        if Self::timelock_seconds(env.clone()) > 0
+            && Self::adapter_group_opt(&env, &adapter).is_some_and(|g| g != group)
+        {
+            return Err(RouterError::TimelockRequired);
         }
         env.storage()
             .instance()
@@ -5543,6 +5546,11 @@ impl VaneRouter {
                 .ok_or(RouterError::Overflow)?
                 / BPS_DENOM;
 
+            // Leaving an AMM venue is a swap. If anyone could trigger it, they could first move the pool against us.
+            if cfg.risk_tier >= 3 && caller != Self::roles(&env)?.allocator {
+                return Err(RouterError::DeallocateNotPermitted);
+            }
+
             let is_winddown_or_overutil = cfg.status == AdapterStatus::WindDown
                 || metrics.utilization_bps > cfg.max_util_bps;
             let allowed = is_winddown_or_overutil || idle < target_buffer;
@@ -5568,6 +5576,13 @@ impl VaneRouter {
             let received = bal_after
                 .checked_sub(bal_before)
                 .ok_or(RouterError::Overflow)?;
+            // Anyone may call this, so only the allocator may accept a larger loss than a rebalance would.
+            let lost = metrics.real_assets - client.real_assets() - received;
+            if lost > pull * Self::max_rebalance_slippage_bps(env.clone()) as i128 / BPS_DENOM
+                && caller != Self::roles(&env)?.allocator
+            {
+                return Err(RouterError::SlippageExceeded);
+            }
             Self::add_tracked_idle(&env, received)?;
             Self::bump_instance(&env);
 
@@ -5803,3 +5818,5 @@ mod test_exit;
 
 #[cfg(test)]
 mod test_audit;
+mod test_isolation;
+mod test_sandwich;

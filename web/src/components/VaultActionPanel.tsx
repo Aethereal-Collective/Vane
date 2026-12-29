@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
-import { cleanAmountInput } from "@/lib/utils";
+import { cleanAmountInput, compactNumber } from "@/lib/utils";
 import { AnimatePresence, motion } from "motion/react";
 import { Skeleton } from "skullet/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
@@ -16,7 +16,6 @@ import {
 import {
   computeWaterFillingAllocation,
   formatApy,
-  formatCompactUsd,
   formatVaultAmount,
   shortAddr,
   shortVenueName,
@@ -83,6 +82,7 @@ interface VaultActionPanelProps {
     tab: ActionTab;
     payAsset?: VaultId;
     amount?: string;
+    unit?: "assets" | "shares";
     percent?: 10 | 25 | 50 | 75 | 100;
     nonce: number;
   } | null;
@@ -201,7 +201,7 @@ export function VaultActionPanel({
 
   useEffect(() => {
     setIsMaxSelected(false);
-  }, [tab, withdrawUnit, activeVault.id, payVaultId]);
+  }, [tab, withdrawUnit, activeVault.id, payVaultId, walletAddr]);
 
   useEffect(() => {
     setLiveQuoteOut(null);
@@ -266,6 +266,7 @@ export function VaultActionPanel({
     if (prefillSignal.nonce === lastAppliedPrefillNonceRef.current) return;
     lastAppliedPrefillNonceRef.current = prefillSignal.nonce;
     let resolvedAmount = prefillSignal.amount;
+    if (prefillSignal.unit) setWithdrawUnit(prefillSignal.unit);
     if (prefillSignal.percent) {
       const pct = prefillSignal.percent;
       if (prefillSignal.tab === "deposit") {
@@ -303,6 +304,7 @@ export function VaultActionPanel({
     prefillSignal,
     activeVault.id,
     setAmountInput,
+    setWithdrawUnit,
     setTab,
     userAssetBal,
     payAssetBalance,
@@ -826,7 +828,7 @@ export function VaultActionPanel({
                                   : "text-[var(--fg)]"
                           }`}
                         >
-                          {activeRoute.priceImpactPct.toFixed(2)}%
+                          {activeRoute.impactUnknown ? "Unknown" : `${activeRoute.priceImpactPct.toFixed(2)}%`}
                         </span>
                         {routeBundle && routeBundle.routes.length > 1 && (
                           <button
@@ -890,7 +892,7 @@ export function VaultActionPanel({
                               </span>
                             </div>
                             <div className="mt-0.5 flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--muted)] tabular-nums">
-                              <span>Impact: {route.priceImpactPct.toFixed(2)}%</span>
+                              <span>Impact: {route.impactUnknown ? "Unknown" : `${route.priceImpactPct.toFixed(2)}%`}</span>
                               <span>
                                 {(route.estimatedShares / 10_000_000).toFixed(4)} {activeVault.shareSymbol}
                               </span>
@@ -920,7 +922,9 @@ export function VaultActionPanel({
                   {activeRoute?.impactSeverity === "critical" && (
                     <div className="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2.5 py-2 text-[11px] text-[var(--danger)] space-y-1.5">
                       <div>
-                        High price impact ({activeRoute.priceImpactPct.toFixed(2)}%) due to pool depth. Lower trade size or confirm to proceed.
+                        {activeRoute.impactUnknown
+                          ? "The price impact of this route could not be measured. Check the output amount before you confirm."
+                          : `High price impact (${activeRoute.priceImpactPct.toFixed(2)}%) due to pool depth. Lower trade size or confirm to proceed.`}
                       </div>
                       <label className="flex items-center gap-2 cursor-pointer font-medium text-[var(--fg)]">
                         <Checkbox
@@ -928,7 +932,7 @@ export function VaultActionPanel({
                           onCheckedChange={(v) => setHighImpactConfirmed(v === true)}
                           className="h-3.5 w-3.5"
                         />
-                        <span>I understand the high price impact on this route</span>
+                        <span>I accept the price impact on this route</span>
                       </label>
                     </div>
                   )}
@@ -941,7 +945,7 @@ export function VaultActionPanel({
                     {quoteLoading || (isZapMode && routesLoading) ? (
                       `100.0000 ${activeVault.shareSymbol}`
                     ) : estSharesOut >= 1_000_000 ? (
-                      `${formatCompactUsd(estSharesOut).replace("$", "")} ${activeVault.shareSymbol}`
+                      `${compactNumber(estSharesOut)} ${activeVault.shareSymbol}`
                     ) : (
                       <NumberTicker
                         value={estSharesOut}
@@ -1049,7 +1053,7 @@ export function VaultActionPanel({
                 <span className="text-[var(--muted)]">Est. Shares Burned</span>
                 <span className="font-mono font-medium text-[var(--fg)] tabular-nums">
                   {estSharesBurned >= 1_000_000
-                    ? `${formatCompactUsd(estSharesBurned).replace("$", "")} ${activeVault.shareSymbol}`
+                    ? `${compactNumber(estSharesBurned)} ${activeVault.shareSymbol}`
                     : `${estSharesBurned.toFixed(4)} ${activeVault.shareSymbol}`}
                 </span>
               </div>

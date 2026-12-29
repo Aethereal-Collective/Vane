@@ -2321,6 +2321,7 @@ dependencies = [
  "proptest",
  "soroban-sdk",
  "vane-adapter",
+ "vane-adapter-soroswap",
 ]
 
 [[package]]

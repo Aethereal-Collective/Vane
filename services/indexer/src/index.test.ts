@@ -20,7 +20,7 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
     expect(blend?.poolTvlUsd).toBe(21_400_000);
     expect(blend?.apyBps).toBe(745);
     expect(blend?.source).toBe("defillama");
-    expect(rows.length).toBe(10);
+    expect(rows).toHaveLength(1); // Nothing is made up for venues the index does not list.
 
     const apy = computeWeightedApyBps(
       [
@@ -46,7 +46,9 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
       blendedApyBps: 715,
       paused: false,
     });
-    await store.upsertVenueTvl(parseLlamaPools([], now));
+    await store.upsertVenueTvl(
+      parseLlamaPools([{ chain: "Stellar", project: "blend-pools-v2", symbol: "USDC", tvlUsd: 5, apy: 1 }], now)
+    );
     await store.upsertEvents([
       {
         id: "ev-1",
@@ -67,7 +69,7 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
     expect(((await histRes.json()) as { points: unknown[] }).points).toHaveLength(1);
 
     const tvlRes = await handleIndexerRequest(new Request("https://idx.vane.test/v1/venues/tvl"), store);
-    expect(((await tvlRes.json()) as { venues: unknown[] }).venues).toHaveLength(10);
+    expect(((await tvlRes.json()) as { venues: unknown[] }).venues).toHaveLength(1);
 
     const expRes = await handleIndexerRequest(
       new Request("https://idx.vane.test/api/v1/vault/exposure"),
@@ -76,7 +78,7 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
     );
     expect(expRes.status).toBe(200);
     const expBody = (await expRes.json()) as { exposures: unknown[]; blendedApyBps: number };
-    expect(expBody.exposures).toHaveLength(10);
+    expect(expBody.exposures).toHaveLength(1);
     expect(expBody.blendedApyBps).toBe(715);
 
     // x402 gate rejects missing/invalid/bypass proofs, accepts 64-hex tx hash
@@ -90,7 +92,7 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
     const emptyExp = await handleIndexerRequest(new Request("https://idx.vane.test/api/v1/vault/exposure"), emptyStore);
     expect(emptyExp.status).toBe(503);
 
-    const spentSet = new Set<string>();
+    let paidAt = new Date().toISOString();
     const fakeHorizon = async (input: RequestInfo | URL) => {
       const u = String(input);
       if (u.endsWith("/operations?limit=20")) {
@@ -110,7 +112,7 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
           { status: 200 }
         );
       }
-      return new Response(JSON.stringify({ successful: true }), { status: 200 });
+      return new Response(JSON.stringify({ successful: true, created_at: paidAt }), { status: 200 });
     };
 
     const r200 = await handleIndexerRequest(
@@ -120,7 +122,7 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
       store,
       "",
       "testnet",
-      { fetchFn: fakeHorizon, spentSet }
+      { fetchFn: fakeHorizon }
     );
     expect(r200.status).toBe(200);
 
@@ -131,8 +133,21 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
       store,
       "",
       "testnet",
-      { fetchFn: fakeHorizon, spentSet }
+      { fetchFn: fakeHorizon }
     );
     expect(rReplay.status).toBe(402);
+
+    const pay = (hash: string) =>
+      handleIndexerRequest(
+        new Request("https://idx.vane.test/api/v1/agent/risk-graph", { headers: { "X-PAYMENT": hash } }),
+        store,
+        "",
+        "testnet",
+        { fetchFn: fakeHorizon }
+      );
+    const race = await Promise.all([pay("b".repeat(64)), pay("B".repeat(64))]);
+    expect(race.map((x) => x.status).sort()).toEqual([200, 402]);
+    paidAt = new Date(Date.now() - 90_000_000).toISOString();
+    expect((await pay("c".repeat(64))).status).toBe(402);
   });
 });

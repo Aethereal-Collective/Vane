@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { NETWORK_CONFIG, VAULTS, type VaultId } from "../lib/config";
 import { formatVaultAmount, type VenueRiskInput } from "../lib/risk";
 import { fetchExitReport, type ExitReport } from "../lib/stellar";
@@ -17,8 +17,11 @@ export function ExitReportPanel({
   const amount = (raw: number) =>
     formatVaultAmount(raw, { unitPrefix: vault.unitPrefix, assetSymbol: vault.assetSymbol });
 
+  const latest = useRef(0);
   const run = useCallback(
-    async (isCurrent: () => boolean = () => true) => {
+    async () => {
+      const id = ++latest.current;
+      const isCurrent = () => id === latest.current;
       setRunning(true);
       setFailed(false);
       setReport(null);
@@ -35,10 +38,9 @@ export function ExitReportPanel({
   );
 
   useEffect(() => {
-    let current = true;
-    void run(() => current);
+    void run();
     return () => {
-      current = false;
+      latest.current++;
     };
   }, [run]);
 

@@ -13,7 +13,7 @@ import {
   type VaultId,
   type VaultRegistryEntry,
 } from "../lib/config";
-import { getDisplayCurrency } from "../lib/currency";
+import { getAssetUsdPrice, getDisplayCurrency } from "../lib/currency";
 import type { SmartRouteCandidate } from "../lib/smartRouter";
 import {
   formatApy,
@@ -88,7 +88,7 @@ interface VaultsDashboardProps {
   activityLoading: boolean;
   onRefreshActivity: () => void;
   userCostBasisUsd?: number | null;
-  historyPoints?: { day: string; price: number; hwm: number }[] | null;
+  historyPoints?: { ts: number; day: string; price: number; hwm: number }[] | null;
   historyDays?: number;
   onSelectHistoryDays?: (days: number) => void;
   slippageBps: number;
@@ -589,15 +589,15 @@ export function VaultsDashboard({
                   </CardHeader>
                   <CardContent className="p-0">
                     {(() => {
-                      const totalTvlAll =
-                        allVaultSummaries.length > 0
-                          ? allVaultSummaries.reduce((acc, s) => acc + s.totalAssets, 0)
-                          : vault?.totalAssets ?? 0;
+                      // The vaults hold different assets, so they are weighted by dollar value.
+                      const usd = (s: VaultSummaryItem) =>
+                        s.totalAssets * getAssetUsdPrice(VAULTS[s.id].assetSymbol);
+                      const totalTvlAll = allVaultSummaries.reduce((acc, s) => acc + usd(s), 0);
                       const weightedAllApy =
                         allVaultSummaries.length > 0 && totalTvlAll > 0
                           ? Math.round(
                               allVaultSummaries.reduce(
-                                (acc, s) => acc + s.blendedApyBps * s.totalAssets,
+                                (acc, s) => acc + s.blendedApyBps * usd(s),
                                 0
                               ) / totalTvlAll
                             )
@@ -646,6 +646,7 @@ export function VaultsDashboard({
                     {VAULT_LIST.map((vItem) => {
                       const isCurrent = vItem.id === activeVault.id;
                       const summary = allVaultSummaries.find((s) => s.id === vItem.id);
+                      const known = isCurrent ? Boolean(vault ?? summary) : Boolean(summary);
                       const tvlRaw = isCurrent ? (vault?.totalAssets ?? summary?.totalAssets ?? 0) : (summary?.totalAssets ?? 0);
                       const apyVal = isCurrent ? blendedApyBps : (summary?.blendedApyBps ?? 0);
                       const activeCount = isCurrent
@@ -669,7 +670,7 @@ export function VaultsDashboard({
                                 </span>
                               </div>
                               <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
-                                {vItem.shareSymbol} · {activeCount} active venues · {vItem.assetSymbol}
+                                {vItem.shareSymbol} · {known ? `${activeCount} active venues` : "Not readable right now"} · {vItem.assetSymbol}
                               </div>
                             </div>
                           </div>
@@ -678,17 +679,19 @@ export function VaultsDashboard({
                             <div>
                               <div className="text-[10px] text-[var(--muted)]">TVL</div>
                               <div className="font-semibold text-[var(--fg)]">
-                                {formatVaultAmount(tvlRaw, {
-                                  unitPrefix: vItem.unitPrefix,
-                                  assetSymbol: vItem.assetSymbol,
-                                  compact: compactNumbers,
-                                })}
+                                {known
+                                  ? formatVaultAmount(tvlRaw, {
+                                      unitPrefix: vItem.unitPrefix,
+                                      assetSymbol: vItem.assetSymbol,
+                                      compact: compactNumbers,
+                                    })
+                                  : "--"}
                               </div>
                             </div>
                             <div>
                               <div className="text-[10px] text-[var(--muted)]">Est. APY</div>
                               <div className="font-semibold text-[var(--accent)]">
-                                {formatApy(apyVal)}
+                                {known ? formatApy(apyVal) : "--"}
                               </div>
                             </div>
                             <button

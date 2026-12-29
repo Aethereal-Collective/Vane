@@ -91,13 +91,13 @@ Transactions you can check:
 
 | Suite | Command | Result |
 |---|---|---|
-| Contracts | `cd contracts && cargo test` | 142/142 |
+| Contracts | `cd contracts && cargo test` | 162/162 |
 | Injected faults | `cd web && node ../scripts/mutation_test.mjs` | 20/20 caught |
 | Live testnet checks | `node scripts/uat_live_testnet.mjs` | 33/33 |
 | Zero-key verifier | `node scripts/verify_testnet_readonly.mjs` | 33/33 |
 | Browser, real Varial extension | `scripts/e2e_real_wallet.mjs` | 15/15 against the live app |
 | Browser, scripted test signer | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | 149/149 against the live app, 7/7 on a disposable vault |
-| Web units | `cd web && npm test` | 74/74 |
+| Web units | `cd web && npm test` | 80/80 |
 
 An injected fault counts as caught only when a test fails. A mutant that does not compile stops the run.
 

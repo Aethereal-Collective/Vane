@@ -99,31 +99,27 @@ export function planWaterFillRebalances(
 
     if (sources.length === 0 || targets.length === 0) break;
 
-    const src = sources[0];
-    const dst = targets.find((t) => t.adapter !== src.adapter);
-    if (!dst) break;
-
+    // The first source that has a worthwhile move; a small excess must not block a bigger drain behind it.
+    let pick: { src: (typeof working)[number]; dst: (typeof working)[number]; rawMove: bigint } | null = null;
+    for (const src of sources) {
+      const dst = targets.find((t) => t.adapter !== src.adapter);
+      if (!dst) continue;
+      const drainAll = src.status === "WindDown" || src.utilizationBps > src.maxUtilBps;
+      const overCap = src.current > src.cap;
+      // Skip yield-chasing if score gain is negligible (< 4000 weighted bps = ~0.40% Tier-1 APY)
+      if (!drainAll && !overCap && dst.score - src.score < 4_000) continue;
+      const available = !drainAll && overCap ? src.current - src.cap : src.current;
+      const room = dst.cap - dst.current;
+      const amount = available < room ? available : room;
+      if (amount < cfg.minMoveStroops) continue;
+      pick = { src, dst, rawMove: amount };
+      break;
+    }
+    if (!pick) break;
+    const { src, dst, rawMove } = pick;
     const srcMustDrain =
       src.status === "WindDown" || src.utilizationBps > src.maxUtilBps || src.current > src.cap;
     const scoreGain = dst.score - src.score;
-
-    // Skip yield-chasing if score gain is negligible (< 4000 weighted bps = ~0.40% Tier-1 APY)
-    if (!srcMustDrain && scoreGain < 4_000) {
-      break;
-    }
-
-    const srcAvailable =
-      src.status === "WindDown" || src.utilizationBps > src.maxUtilBps
-        ? src.current
-        : src.current > src.cap
-          ? src.current - src.cap
-          : src.current;
-
-    const dstRoom = dst.cap - dst.current;
-    const rawMove = srcAvailable < dstRoom ? srcAvailable : dstRoom;
-    if (rawMove < cfg.minMoveStroops) {
-      break;
-    }
 
     src.current -= rawMove;
     dst.current += rawMove;
