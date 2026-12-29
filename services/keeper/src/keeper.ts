@@ -42,6 +42,12 @@ export function isTtlHealthy(remainingLedgers: number): boolean {
   return remainingLedgers >= 120_960;
 }
 
+/** Smallest move worth its fee, in vault units. Fractions are allowed so a small vault is kept in order too. */
+export function minMoveStroops(raw = "25"): bigint {
+  const units = Number(raw);
+  return BigInt(Math.round((units > 0 && Number.isFinite(units) ? units : 25) * 1e7)) || 1n;
+}
+
 export interface KeeperCycleResult {
   dryRun: boolean;
   paused: boolean;
@@ -57,7 +63,6 @@ export interface KeeperCycleResult {
 }
 
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
-const SCALE_STROOPS = 10_000_000n;
 
 function simulateRead<T>(
   server: SorobanRpc.Server,
@@ -344,13 +349,13 @@ async function runCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
     // Non-fatal if TTL check skipped
   }
 
-  const minMoveUsd = BigInt(Math.max(1, Number(env.MIN_REBALANCE_USD ?? "25")));
+  const minMove = minMoveStroops(env.MIN_REBALANCE_USD);
   const plannedMoves = planWaterFillRebalances(vault, venues, {
-    minMoveStroops: minMoveUsd * SCALE_STROOPS,
+    minMoveStroops: minMove,
     maxMovesPerCycle: 4,
   });
 
-  const plannedRefills = planBufferRefill(vault, venues, minMoveUsd * SCALE_STROOPS);
+  const plannedRefills = planBufferRefill(vault, venues, minMove);
 
   const rebalanceTxs: string[] = [];
   const refillTxs: string[] = [];
@@ -360,7 +365,6 @@ async function runCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
 
   if (!dryRun && env.ALLOCATOR_SECRET && !vault.paused) {
     const signer = Keypair.fromSecret(env.ALLOCATOR_SECRET);
-    const minMove = minMoveUsd * SCALE_STROOPS;
     let coolingDown = false;
     const attempt = async (what: string, txs: string[], method: string, args: xdr.ScVal[] = []) => {
       const submit = () => submitSignedCall(server, passphrase, signer, routerId, method, args);

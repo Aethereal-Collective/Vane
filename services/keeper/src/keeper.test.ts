@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isReflectorUsdcHealthy, isTtlHealthy } from "./keeper";
+import { isReflectorUsdcHealthy, isTtlHealthy, minMoveStroops } from "./keeper";
 import {
   effectiveCapStroops,
   planBufferRefill,
@@ -129,5 +129,11 @@ describe("Vane Keeper Water-Filling Planner", () => {
     expect(isReflectorUsdcHealthy(1.0, 2500)).toBe(false);
     expect(isTtlHealthy(2_000_000)).toBe(true);
     expect(isTtlHealthy(100_000)).toBe(false);
+  });
+
+  it("takes a fractional smallest move and falls back to 25 on nonsense", () => {
+    expect(minMoveStroops("0.05")).toBe(500_000n);
+    expect(minMoveStroops("1.5")).toBe(15_000_000n);
+    for (const raw of [undefined, "", "0", "-3", "abc"]) expect(minMoveStroops(raw)).toBe(250_000_000n);
   });
 });
