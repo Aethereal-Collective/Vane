@@ -2,7 +2,7 @@ import {
   formatInDisplayCurrency,
   getAssetUsdPrice,
   getDisplayCurrency,
-} from "./currency";
+} from "./currency.js";
 
 export type RiskTierLabel = "TIER A" | "TIER B" | "TIER C";
 
