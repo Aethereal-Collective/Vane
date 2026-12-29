@@ -62,3 +62,8 @@
 - **PQ key:** set on vXLM only, and its private key was discarded after the proof.
 - **Replaced the same day:** vXLM `CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN`, vUSDC `CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK`, vEUR `CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U`. Their deposits waited for an operator. Depositors can still withdraw.
 - The routers from 2026-12-24 and later stay live and untouched, but the app no longer uses them.
+
+## Real Wallet Findings (2026-12-29)
+- Varial (formerly Freighter) starts on Main Net and grants site access per network. After a switch to Test Net the site must request access again, or Confirm stays disabled. `ensureWalletAccess` in `web/src/lib/wallet.ts` does this before every transaction.
+- Right after the faucet, Varial can still hold the old zero balance and show "Insufficient funds for fee". Choosing "Got it" continues normally.
+- Run `scripts/e2e_real_wallet.mjs` after any change to connecting or signing. Do not run the browser suites while CI runs its live testnet checks: both use the same vaults.
