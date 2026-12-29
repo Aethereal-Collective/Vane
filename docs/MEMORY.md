@@ -68,3 +68,4 @@
 - Right after the faucet, Varial can still hold the old zero balance and show "Insufficient funds for fee". Choosing "Got it" continues normally.
 - Contract fixes of 29 December (SPEC section 4) are in the code only. The live vaults in this file still run the earlier build.
 - Run `scripts/e2e_real_wallet.mjs` after any change to connecting or signing. Do not run the browser suites while CI runs its live testnet checks: both use the same vaults.
+- Vercel runs `web/api` as plain Node modules. On 29 December an import without `.js` in `risk.ts` took every API route down for a few minutes while the build and CI stayed green. `serverlessImports.test.ts` now catches this.

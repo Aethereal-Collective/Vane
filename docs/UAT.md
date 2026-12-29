@@ -14,7 +14,7 @@ Results from 29 December 2026.
 | **Zero-key verifier** | `node scripts/verify_testnet_readonly.mjs` | State, roles, storage lifetime, transaction proofs | **33/33** |
 | **Browser, real wallet** | `VARIAL_DIR=<unzipped extension> node scripts/e2e_real_wallet.mjs` | The Varial 5.54.0 extension holds the key and every approval is a click in its own window: Main Net start, faucet, deposit, decline, reload, withdrawal, transfer, one-step and two-step swaps, locked wallet | **15/15** |
 | **Browser, scripted signer** | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | Real testnet transactions signed by a test key that answers in place of the extension. Covers network faults and simultaneous users | **149/149** (35 + 30 + 33 + 30 + 21), plus **7/7** for pause and the redemption queue on a disposable vault |
-| **Web units** | `cd web && npm test` | Risk, routing, API, MCP, currency, agent, amounts | **73/73** |
+| **Web units** | `cd web && npm test` | Risk, routing, API, MCP, currency, agent, amounts | **74/74** |
 | **Packages and services** | `npm test` in each folder | SDK (4), CLI (4), MCP (3), keeper (4), indexer (2) | **17/17** |
 | **Production build** | `cd web && npm run build` | `tsc -b && vite build` | **0 errors** |
 
