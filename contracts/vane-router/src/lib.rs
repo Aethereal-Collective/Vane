@@ -3307,21 +3307,7 @@ impl VaneRouter {
         }
 
         Self::run_nonreentrant(&env, || {
-            let cooldown: u64 = env
-                .storage()
-                .instance()
-                .get(&DataKey::RebalanceCooldownSecs)
-                .unwrap_or(0);
-            if cooldown > 0 {
-                let last_ts: u64 = env
-                    .storage()
-                    .instance()
-                    .get(&DataKey::LastRebalanceTs)
-                    .unwrap_or(0);
-                if last_ts > 0 && env.ledger().timestamp() < last_ts.saturating_add(cooldown) {
-                    return Err(RouterError::CooldownActive);
-                }
-            }
+            Self::start_rebalance_cooldown(&env)?;
             Self::assert_oracle_healthy(&env)?;
             let (_, _, _, total_assets_before, _, _) = Self::internal_harvest(&env)?;
 
@@ -3435,7 +3421,6 @@ impl VaneRouter {
             Self::settle_loss(&env, total_assets_after);
 
             let ts = env.ledger().timestamp();
-            env.storage().instance().set(&DataKey::LastRebalanceTs, &ts);
             Self::bump_instance(&env);
 
             Rebalanced {
@@ -5532,6 +5517,26 @@ impl VaneRouter {
         Self::group_cap_bps_val(&env, &group)
     }
 
+    fn start_rebalance_cooldown(env: &Env) -> Result<(), RouterError> {
+        let cooldown: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::RebalanceCooldownSecs)
+            .unwrap_or(0);
+        let last: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::LastRebalanceTs)
+            .unwrap_or(0);
+        let now = env.ledger().timestamp();
+        if cooldown > 0 && last > 0 && now < last.saturating_add(cooldown) {
+            return Err(RouterError::CooldownActive);
+        }
+        env.storage().instance().set(&DataKey::LastRebalanceTs, &now);
+        Ok(())
+    }
+
+    /// The allocator may move any amount back to cash.
     /// Morpho-V2-style permissionless deallocation from WindDown, over-utilized, or buffer-starved adapters back into vault idle.
     pub fn force_deallocate(
         env: Env,
@@ -5573,15 +5578,22 @@ impl VaneRouter {
                 / BPS_DENOM;
 
             // Leaving an AMM venue is a swap. If anyone could trigger it, they could first move the pool against us.
-            if cfg.risk_tier >= 3 && caller != Self::roles(&env)?.allocator {
+            let is_allocator = caller == Self::roles(&env)?.allocator;
+            if cfg.risk_tier >= 3 && !is_allocator {
                 return Err(RouterError::DeallocateNotPermitted);
             }
 
             let is_winddown_or_overutil = cfg.status == AdapterStatus::WindDown
                 || metrics.utilization_bps > cfg.max_util_bps;
-            let allowed = is_winddown_or_overutil || idle < target_buffer;
-            if !allowed {
+            let deficit = target_buffer.saturating_sub(idle);
+            // Beyond refilling cash, this is the first half of a rebalance: `rebalance` itself does not fit in one
+            // transaction on a vault with many venues. It gets the same cooldown and loss limit.
+            let is_move = !is_winddown_or_overutil && amount > deficit && is_allocator;
+            if !is_winddown_or_overutil && deficit <= 0 && !is_move {
                 return Err(RouterError::DeallocateNotPermitted);
+            }
+            if is_move {
+                Self::start_rebalance_cooldown(&env)?;
             }
 
             let mut pull = if metrics.real_assets < amount {
@@ -5589,8 +5601,7 @@ impl VaneRouter {
             } else {
                 amount
             };
-            if !is_winddown_or_overutil {
-                let deficit = target_buffer.saturating_sub(idle);
+            if !is_winddown_or_overutil && !is_move {
                 pull = pull.min(deficit);
             }
             if pull <= 0 {
@@ -5605,7 +5616,7 @@ impl VaneRouter {
             // Anyone may call this, so only the allocator may accept a larger loss than a rebalance would.
             let lost = metrics.real_assets - client.real_assets() - received;
             if lost > pull * Self::max_rebalance_slippage_bps(env.clone()) as i128 / BPS_DENOM
-                && caller != Self::roles(&env)?.allocator
+                && (is_move || !is_allocator)
             {
                 return Err(RouterError::SlippageExceeded);
             }

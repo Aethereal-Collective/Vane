@@ -37,7 +37,7 @@ const VENUE_WRITE_BYTES = 16_384;
 /**
  * The vault picks a venue when the transaction runs, not when it is simulated. If someone else deposits in
  * between, it can pick another venue, and the network rejects any entry the transaction did not declare.
- * This declares the entries of every venue, so the deposit lands whichever one is picked.
+ * This declares the entries of every venue and of both fee receivers, so the deposit lands either way.
  */
 async function coverEveryVenue(
   server: rpc.Server,
@@ -57,7 +57,9 @@ async function coverEveryVenue(
     return res;
   };
 
-  const adapters = scValToNative((await read("get_adapters")).result!.retval) as Array<{ adapter: string }>;
+  const [adapters, roles] = (await Promise.all([read("get_adapters"), read("get_roles")])).map((s) =>
+    scValToNative(s.result!.retval)
+  ) as [Array<{ adapter: string }>, { fee_receiver: string; protocol_treasury: string }];
   // A venue that cannot be simulated is left out: the deposit then works as it would without this step.
   const legs = (
     await Promise.allSettled(adapters.map((a) => read("exit_leg", new Address(a.adapter).toScVal())))
@@ -74,8 +76,18 @@ async function coverEveryVenue(
       })
     )
   );
+  // The fee is minted while the transaction runs, so a gain that appears after simulation writes these two balances.
+  const feeBalances = [roles.fee_receiver, roles.protocol_treasury].map((who) =>
+    xdr.LedgerKey.contractData(
+      new xdr.LedgerKeyContractData({
+        contract: new Address(routerId).toScAddress(),
+        key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("ShareBalance"), new Address(who).toScVal()]),
+        durability: xdr.ContractDataDurability.persistent,
+      })
+    )
+  );
   const byKey = (keys: readonly xdr.LedgerKey[]) => new Map(keys.map((k) => [k.toXDR("base64"), k]));
-  const readWrite = byKey([...footprints.flatMap((f) => f.readWrite), ...refused]);
+  const readWrite = byKey([...footprints.flatMap((f) => f.readWrite), ...refused, ...feeBalances]);
   const readOnly = byKey(footprints.flatMap((f) => f.readOnly));
   for (const k of readWrite.keys()) readOnly.delete(k);
 

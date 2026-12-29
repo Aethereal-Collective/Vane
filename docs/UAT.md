@@ -8,7 +8,7 @@ Results from 29 December 2026.
 
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
-| **Smart contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (137), `vane-zapper` (11), `vane-adapter-soroswap` (5), `vane-adapter-blend` (5), `vane-adapter-defindex` (3), `vane-adapter-aquarius` (2) | **163/163** |
+| **Smart contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (138), `vane-zapper` (11), `vane-adapter-soroswap` (5), `vane-adapter-blend` (5), `vane-adapter-defindex` (3), `vane-adapter-aquarius` (2) | **164/164** |
 | **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 20 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **20/20 caught** |
 | **Live testnet checks** | `cd web && npm run uat:live` | Real RPC calls with exact error codes, plus an exit rehearsal of every venue | **33/33** |
 | **Zero-key verifier** | `node scripts/verify_testnet_readonly.mjs` | State, roles, storage lifetime, transaction proofs | **33/33** |

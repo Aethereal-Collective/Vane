@@ -320,3 +320,27 @@ fn standard_vault_views_match_the_vault() {
     assert_eq!(v.r.convert_to_assets(&(7 * T)), v.r.preview_redeem(&(7 * T)));
     assert_eq!((v.r.convert_to_shares(&0), v.r.convert_to_assets(&0)), (0, 0));
 }
+
+#[test]
+fn the_allocator_can_rebalance_in_two_steps_with_a_cooldown_and_a_loss_limit() {
+    let v = setup();
+    v.r.set_rebalance_cooldown(&60);
+    v.env.ledger().with_mut(|l| l.timestamp += 61);
+    v.dep(1_000 * T);
+    let before = v.r.get_vault_state();
+    assert!(before.idle_assets >= 100 * T);
+    let from = if v.a.real_assets() > 0 { &v.a } else { &v.b };
+    let pull = |who: &Address| v.r.try_force_deallocate(who, &from.address, &(200 * T));
+
+    // Cash is at its target, so nobody else may pull more.
+    let anyone = Address::generate(&v.env);
+    assert_eq!(pull(&anyone), Err(Ok(RouterError::DeallocateNotPermitted)));
+    assert_eq!(pull(&v.roles.allocator), Ok(Ok(200 * T)));
+    assert_eq!(v.r.route_to(&from.address, &(50 * T)), 50 * T);
+    assert_eq!(pull(&v.roles.allocator), Err(Ok(RouterError::CooldownActive)));
+
+    // A venue that pays 5% short is over the 1% limit.
+    v.env.ledger().with_mut(|l| l.timestamp += 61);
+    from.set_exit(&9_500);
+    assert!(pull(&v.roles.allocator).is_err());
+}

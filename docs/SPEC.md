@@ -79,6 +79,8 @@ Every yield venue adapter exposes:
 - `blendedApyBps` is measured against all vault assets, so idle cash lowers it, and the performance fee is already taken off. It matches the app.
 - Risk scores and grades use utilization and backstop only where they are read live (Blend). Two-asset pools lose 20 points. There is no loss-probability field: the earlier one was a fixed table with no data behind it.
 - `idleBufferPct` is the cash held now. `targetBufferPct` is the share the vault aims for.
+- Clients must also declare the share balances of `fee_receiver` and `protocol_treasury` as writable. A gain that appears between simulation and execution mints the fee to them, and Stellar rejects undeclared entries.
+- `rebalance` does not fit in one transaction on the five-venue vXLM vault. In the repository version the allocator uses `force_deallocate` (same cooldown and loss limit) and then `route_to`. In the live version `force_deallocate` only refills cash up to its target, so a venue can stay a little over its cap until the next withdrawal.
 - Reads are repeated up to 5 times when the RPC says it is full. A refusal by the contract is never repeated.
 - `totalAssetsUsd`, `idleAssetsUsd`, `realAssetsUsd` and `usdPerUnit` are `null` when the price oracle does not answer. USDC is counted at one dollar.
 - `poolTvlUsd` is `null` on testnet. `mainnetReferenceTvlUsd` holds the mainnet figure of the same protocol.

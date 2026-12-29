@@ -60,3 +60,8 @@
 - **Decision:** The router follows SEP-41 for its shares and adds the read-only SEP-56 names `query_asset`, `total_supply`, `convert_to_shares` and `convert_to_assets`. `deposit`, `mint` and `withdraw` keep their own signatures, `max_*` do not take the SEP-56 receiver on the deposit side, and `redeem` is called `withdraw`.
 - **Rationale:** SEP-56 is not final. Its four-address entry points would break the app, SDK, zapper and partners for no user benefit today. The views let explorers and wallets price a share without Vane-specific code.
 - **Consequences:** Vane is not a full SEP-56 vault and must not be described as one. The views reach the live vaults with the next deployment.
+
+## ADR-015: Rebalance in Two Transactions
+- **Decision:** The allocator may move money from any venue to cash with `force_deallocate`, under the same cooldown and loss limit as `rebalance`, and send it on with `route_to`. The keeper tries `rebalance` first and falls back to the two steps when the network says the transaction is too large.
+- **Rationale:** Measured on 29 December 2026, no venue pair on the live vXLM vault could be rebalanced in one transaction: each was refused by a cap or by the network budget. Morpho Vault V2 also separates `deallocate` and `allocate`.
+- **Consequences:** The money is cash between the two steps and earns nothing for about a minute. The live vaults get this with the next deployment.

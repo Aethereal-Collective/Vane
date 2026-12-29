@@ -91,7 +91,7 @@ Transactions you can check:
 
 | Suite | Command | Result |
 |---|---|---|
-| Contracts | `cd contracts && cargo test` | 163/163 |
+| Contracts | `cd contracts && cargo test` | 164/164 |
 | Injected faults | `cd web && node ../scripts/mutation_test.mjs` | 20/20 caught |
 | Live testnet checks | `node scripts/uat_live_testnet.mjs` | 33/33 |
 | Zero-key verifier | `node scripts/verify_testnet_readonly.mjs` | 33/33 |

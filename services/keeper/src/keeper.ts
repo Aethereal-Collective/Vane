@@ -363,8 +363,13 @@ async function runCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
     const minMove = minMoveUsd * SCALE_STROOPS;
     let coolingDown = false;
     const attempt = async (what: string, txs: string[], method: string, args: xdr.ScVal[] = []) => {
+      const submit = () => submitSignedCall(server, passphrase, signer, routerId, method, args);
       try {
-        const { hash, value } = await submitSignedCall(server, passphrase, signer, routerId, method, args);
+        // The vault can change between simulation and execution. The network then rolls everything back, so try once more.
+        const { hash, value } = await submit().catch((err) => {
+          if (String(err).includes("Transaction failed")) return submit();
+          throw err;
+        });
         if (method === "route_to" && value === 0n) return false; // Accepted, but the venue was refused.
         txs.push(hash);
         return true;
@@ -412,11 +417,23 @@ async function runCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
       ? planWaterFillRebalances(live.vault, live.venues, { minMoveStroops: minMove, maxMovesPerCycle: 4 })
       : [];
     for (const move of plan) {
-      const ok = await attempt(move.reason, rebalanceTxs, "rebalance", [
-        new Address(move.fromAdapter).toScVal(),
+      const from = new Address(move.fromAdapter).toScVal();
+      const amount = nativeToScVal(move.amountStroops, { type: "i128" });
+      const failures = errors.length;
+      let ok = await attempt(move.reason, rebalanceTxs, "rebalance", [
+        from,
         new Address(move.toAdapter).toScVal(),
-        nativeToScVal(move.amountStroops, { type: "i128" }),
+        amount,
       ]);
+      if (!ok && errors.length > failures && errors[failures].includes("Error(Budget, ExceededLimit)")) {
+        // Too large for one transaction on a vault with many venues: pull to cash here, and the routing step sends it on.
+        errors.length = failures;
+        ok = await attempt(`${move.reason} (to cash)`, rebalanceTxs, "force_deallocate", [
+          new Address(signer.publicKey()).toScVal(),
+          from,
+          amount,
+        ]);
+      }
       if (ok) doneMoves.push(move);
       if (coolingDown) break; // The rest of the plan waits for the next cycle.
     }
