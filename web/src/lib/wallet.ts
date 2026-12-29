@@ -111,10 +111,12 @@ export async function fetchLiveWalletState(): Promise<LiveWalletState> {
       ? addrRes.value.address.trim()
       : "";
   const address = rawAddr.startsWith("G") && rawAddr.length >= 56 ? rawAddr : null;
-  const network =
+  const rawNetwork =
     netRes.status === "fulfilled" && typeof netRes.value?.network === "string"
       ? netRes.value.network
       : null;
+  // Wallets show this network to the user as Main Net.
+  const network = rawNetwork === "PUBLIC" ? "Main Net" : rawNetwork;
   const networkPassphrase =
     netRes.status === "fulfilled" && typeof netRes.value?.networkPassphrase === "string"
       ? netRes.value.networkPassphrase
@@ -226,6 +228,20 @@ export function disconnectStellarWallet(): void {
     }
   } catch {
     // ignore disconnect errors
+  }
+}
+
+/**
+ * Varial grants access per network. A user who connected on Main Net and then switched to Test Net has no
+ * access there, and Varial disables Confirm. Asking again is silent when access is already granted.
+ */
+export async function ensureWalletAccess(address: string): Promise<void> {
+  ensureWalletKitInitialized();
+  const wallet = StellarWalletsKit.selectedModule;
+  if (wallet.productId !== VARIAL_ID) return;
+  const granted = await wallet.getAddress();
+  if (granted.address !== address) {
+    throw new Error("Your wallet is on another account now. Check the account shown here and try again.");
   }
 }
 

@@ -36,7 +36,7 @@ import {
   type SdexPathHop,
   type SmartRouteBundle,
 } from "./smartRouter";
-import { signTransactionXdr } from "./wallet";
+import { ensureWalletAccess, signTransactionXdr } from "./wallet";
 
 let currentVaultId: VaultId = "xlm";
 
@@ -625,7 +625,8 @@ function formatContractError(err: unknown): Error {
   return err instanceof Error ? err : new Error(raw);
 }
 
-const TX_VALID_SECONDS = 60;
+// Long enough to unlock a wallet, grant access and read the request.
+const TX_VALID_SECONDS = 180;
 const UNCONFIRMED = "The result is not confirmed yet";
 
 async function submitContractCall(
@@ -635,6 +636,7 @@ async function submitContractCall(
   args: xdr.ScVal[]
 ): Promise<string> {
   const server = getServer("testnet");
+  await ensureWalletAccess(userAddress);
   const account = await server.getAccount(userAddress);
   const contract = new Contract(contractId);
 
@@ -1087,6 +1089,7 @@ export async function executeSdexSwapAndDeposit(params: {
   const beforeBal = await fetchSacBalance(userAddress, toVault.assetId).catch(() => 0);
   onProgress?.("Step 1/2: Approve Stellar SDEX swap in your wallet...");
 
+  await ensureWalletAccess(userAddress);
   const acctRes = await fetch(`${horizonUrl}/accounts/${encodeURIComponent(userAddress)}`);
   if (!acctRes.ok) {
     throw new Error(`Horizon account lookup failed (${acctRes.status}). Fund account on Testnet first.`);
@@ -1123,7 +1126,7 @@ export async function executeSdexSwapAndDeposit(params: {
         path: pathAssets.map(buildPathHopAsset),
       })
     )
-    .setTimeout(60)
+    .setTimeout(TX_VALID_SECONDS)
     .build();
 
   const signedSwapXdr = await signTransactionXdr(tx.toXDR(), userAddress, passphrase);
@@ -1242,6 +1245,7 @@ export async function ensureVaultAssetTrustline(
   const destAsset = buildClassicAsset(vaultId);
   if (destAsset.isNative()) return false;
 
+  await ensureWalletAccess(userAddress);
   const acctRes = await fetch(`${horizonUrl}/accounts/${encodeURIComponent(userAddress)}`);
   if (!acctRes.ok) return false;
   const acctJson = (await acctRes.json()) as {
@@ -1262,7 +1266,7 @@ export async function ensureVaultAssetTrustline(
     networkPassphrase: passphrase,
   })
     .addOperation(Operation.changeTrust({ asset: destAsset }))
-    .setTimeout(60)
+    .setTimeout(TX_VALID_SECONDS)
     .build();
 
   const signedXdr = await signTransactionXdr(tx.toXDR(), userAddress, passphrase);
@@ -2153,6 +2157,7 @@ export async function fundTestnetFriendbot(address: string): Promise<void> {
 export async function executeX402Payment(walletAddr: string, payTo: string): Promise<string> {
   const { Asset, Networks, Operation } = await import("@stellar/stellar-sdk");
   const horizonUrl = NETWORK_CONFIG.testnet.horizonUrl;
+  await ensureWalletAccess(walletAddr);
   const accRes = await fetch(`${horizonUrl}/accounts/${walletAddr}`, { cache: "no-store" });
   if (!accRes.ok) {
     throw new Error("Account not funded yet. Fund your account first.");
@@ -2170,7 +2175,7 @@ export async function executeX402Payment(walletAddr: string, payTo: string): Pro
         amount: "0.0100000",
       })
     )
-    .setTimeout(60)
+    .setTimeout(TX_VALID_SECONDS)
     .build();
 
   const signedXdr = await signTransactionXdr(tx.toXDR(), walletAddr);

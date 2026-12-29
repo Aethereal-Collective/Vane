@@ -241,7 +241,7 @@ const scenarios = {
       rpcReply(route, body, { status: "PENDING", hash: "ab".repeat(32), latestLedger: 1, latestLedgerCloseTime: "1" }));
     await amount(page).fill("5");
     await page.click('button:has-text("Deposit XLM")');
-    const r = await outcome(page, RESULT, 130000);
+    const r = await outcome(page, RESULT, 260000);
     const shares = await balance(VXLM, kp.publicKey());
     check("A transaction that never lands is not called confirmed", r && r !== "Deposit confirmed" && shares === 0, `ui="${r}" shares=${shares} err="${await errorText(page)}"`);
     await ctx.close();
@@ -271,7 +271,7 @@ const scenarios = {
       rpcReply(route, body, { status: "TRY_AGAIN_LATER", hash: "cd".repeat(32), latestLedger: 1, latestLedgerCloseTime: "1" }));
     await amount(page).fill("5");
     await page.click('button:has-text("Deposit XLM")');
-    const r = await outcome(page, RESULT, 130000);
+    const r = await outcome(page, RESULT, 260000);
     check("A busy network is reported as not sent", r === "Transaction failed", `ui="${r}" err="${await errorText(page)}"`);
     await ctx.close();
   },
@@ -281,10 +281,10 @@ const scenarios = {
     const kp = await wallet();
     const { ctx, page, state } = await open(browser, kp);
     await connect(page);
-    state.signDelay = 66000;
+    state.signDelay = 186000;
     await amount(page).fill("5");
     await page.click('button:has-text("Deposit XLM")');
-    const r = await outcome(page, RESULT, 130000);
+    const r = await outcome(page, RESULT, 260000);
     check("Signing too late is explained", r === "Transaction failed" && /ran out|expired/.test(await errorText(page)), `ui="${r}" err="${await errorText(page)}"`);
     await ctx.close();
   },
