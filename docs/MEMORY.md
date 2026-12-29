@@ -48,3 +48,15 @@
   - `CAP-87` `ML-DSA-65` PQ Key TX: `ede87e9137862d0468951b20fbc761b7f2070326d20e1e45221e0f5c5a1ccf0d`
   - Morpho V2 / Timelock Config: `max_rate_bps = 5000`, `profit_unlock_period = 21600`, `timelock_seconds = 86400`
 - **Verification Matrix:** `103/103` Rust `cargo test`, `10/10` Mutation Testing KILLED (`scripts/mutation_test.mjs`), `28/28` Live Testnet UAT (`npm run uat:live`), `24/24` Web Vitest, `4/4` `@vane/sdk`, `2/2` `@vane/cli`.
+
+## Exit Rehearsal Deployment (2026-12-29)
+- **vXLM Router (main product):** `CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN`
+  - Blend `CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP`, DeFindex `CCHVQROUOZ3SIFECSY5KTDT7BY4QRZ2PZF4FD5K2CZQ7HXJ3IPYLYFDV`, Soroswap `CAFHL3V553V6IF4LBKLJ5RPLBMQGNZZ4DVCGLQW6PUWRQSCLHWEUMZUD`, Soroswap bUSDC `CCMCVZPBHTIWTXN6NCKXPV647PO2DOHJBFHQ7HLYD42GWV6TMOZW3GFB`, Aquarius `CBBCSN7UHS6NA3T2H52F5HN26DA3IIP6KVL2UF4EFKPX3SG52S2AEJE6`
+- **vUSDC Router (experimental):** `CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK`
+- **vEUR Router (experimental):** `CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U`
+- **Settings:** `min_exit_bps = 9900`, `timelock_seconds = 86400`, `max_rate_bps = 20000`, `profit_unlock_period = 21600`
+- **Refusal proof (separate test router `CAWRI2PGLJRP3VVL5UJEX6JUS6VTN2KFU5HCC775DSGFSHDKXCZ7DPAX`, floor 9980):** `9326b343b479d18c7782c9a2c4d1a627769ee0ed8245f26b54c356c041e9a530`, recovered 9970
+- **Lesson:** simulated `writeBytes` are too low for a rolled-back rehearsal (144 bytes short). Every sender adds 2,048 bytes.
+- **Lesson:** `route_idle` and `deposit` leave money idle while the exit floor is on. The allocator must call `route_to` per venue.
+- **PQ key:** set on vXLM only, and its private key was discarded after the proof.
+- The routers from 2026-12-24 and later stay live and untouched, but the app no longer uses them.

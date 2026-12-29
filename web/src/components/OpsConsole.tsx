@@ -21,7 +21,7 @@ import {
   executeResetPriceAnchor,
   executeRevokePendingCap,
   executeRevokePendingUpgrade,
-  executeRouteIdle,
+  executeRouteTo,
   executeSetAdapterCaps,
   executeSetAdapterGroup,
   executeSetDepositLimit,
@@ -320,12 +320,12 @@ export function OpsConsole({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={busy || !isAllocator || vault?.paused || network === "mainnet"}
+                disabled={busy || !isAllocator || !selectedAdapter || vault?.paused || network === "mainnet"}
                 onClick={() =>
-                  void runAction("Route Idle Capital", () => executeRouteIdle(walletAddr, 6))
+                  void runAction("Route Idle Capital", () => executeRouteTo(walletAddr, selectedAdapter))
                 }
               >
-                <Zap className="mr-1.5 h-3.5 w-3.5" /> Route Idle (6 Hops)
+                <Zap className="mr-1.5 h-3.5 w-3.5" /> Route idle to {venues.find((v) => v.id === selectedAdapter)?.name ?? "venue"}
               </Button>
             </div>
             <p className="text-xs text-[var(--muted)]">

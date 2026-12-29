@@ -20,9 +20,9 @@ const HORIZON_URL = "https://horizon-testnet.stellar.org";
 const RPC_URL = "https://soroban-testnet.stellar.org";
 
 const VAULT_ROUTERS = {
-  xlm: "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ",
-  usdc: "CA5DFCQON7C7CW2FOWZPM7W2O2QI3WJINJCJTNEPZFH4GO5OECWZAWD5",
-  eur: "CDMKDXO3XEFIR3FPZ6F6JAP3DSQ7OEGF3QE4B5VFTA7K5766GF62HUS4",
+  xlm: "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN",
+  usdc: "CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK",
+  eur: "CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U",
 };
 const VAULT_ASSETS = {
   xlm: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
@@ -30,8 +30,8 @@ const VAULT_ASSETS = {
   eur: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
 };
 const ACTIVE_ADAPTERS = {
-  xlm_defindex: "CAH2MOSP2KJJIXKZGZTZKHX6S3COONWAAVNFDMJA2PNVOP6I5WZPUW7N",
-  eur_soroswap: "CDTULLBFS2STI2MG3KVOMIER7M2IXPUAGFHB4WLKPWTSGFFDQ4EPRJIL",
+  xlm_defindex: "CCHVQROUOZ3SIFECSY5KTDT7BY4QRZ2PZF4FD5K2CZQ7HXJ3IPYLYFDV",
+  eur_soroswap: "CCRM634IPWKKIGC7ZAP6KHQ3PIIFRLLEPAGXLGBEC2W5UJM2CR6N4NY4",
 };
 const ZAPPER_ID = "CBNGQQMKT4TV76SXFQHWBNXKPDGLBT5GVOT72RSPDMY2MCA27T7OBHB7";
 
@@ -121,35 +121,32 @@ async function invokeContractOnChain(signerKp, contractId, method, args) {
   throw new Error(`tx(${method}) timeout`);
 }
 
-async function simulateMustFail(callerAddr, contractId, method, args) {
-  try {
-    const src = new StellarSdk.Account(callerAddr, "0");
-    const c = new StellarSdk.Contract(contractId);
-    const tx = new StellarSdk.TransactionBuilder(src, {
-      fee: "100",
-      networkPassphrase: TESTNET_PASSPHRASE,
-    })
-      .addOperation(c.call(method, ...args))
-      .setTimeout(30)
-      .build();
-    const sim = await rpcServer.simulateTransaction(tx);
-    if (sim.error || !sim.result) {
-      return { rejected: true, reason: String(sim.error || "no result") };
-    }
-    const authEntries = sim.result.auth || [];
-    for (const entry of authEntries) {
-      const cred = entry.credentials();
-      if (cred.switch().name === "sorobanCredentialsAddress") {
-        const reqAddr = StellarSdk.Address.fromScAddress(cred.address().address()).toString();
-        if (reqAddr !== callerAddr) {
-          return { rejected: true, reason: `requires different signer auth (${reqAddr})` };
-        }
-      }
-    }
-    return { rejected: false, reason: "unexpectedly succeeded simulation" };
-  } catch (e) {
-    return { rejected: true, reason: e instanceof Error ? e.message : String(e) };
-  }
+// Only the named contract or auth error counts as a rejection:
+// a wrong argument type, a network failure or any other error is a failed probe.
+async function simulateMustFail(callerAddr, contractId, method, args, expected) {
+  const tx = new StellarSdk.TransactionBuilder(new StellarSdk.Account(callerAddr, "0"), {
+    fee: "100",
+    networkPassphrase: TESTNET_PASSPHRASE,
+  })
+    .addOperation(new StellarSdk.Contract(contractId).call(method, ...args))
+    .setTimeout(30)
+    .build();
+  const res = await fetch("https://soroban-testnet.stellar.org", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "simulateTransaction",
+      // Signatures are checked first, so amount checks are only reachable when auth is recorded, not enforced.
+      params: expected.startsWith("Error(Auth")
+        ? { transaction: tx.toXDR(), authMode: "enforce" }
+        : { transaction: tx.toXDR() },
+    }),
+  });
+  const json = await res.json();
+  const reason = String(json.error?.message || json.result?.error || "simulation succeeded");
+  return { rejected: reason.includes(expected), reason: reason.split("\n")[0] };
 }
 
 async function waitIdle(page) {
@@ -823,7 +820,7 @@ async function main() {
     const fulfillHiddenForNonAllocator = (await page.locator('button:has-text("Fulfill")').count()) === 0;
     const nonCuratorFulfill = await simulateMustFail(pk1, VAULT_ROUTERS.xlm, "fulfill_redeem", [
       new StellarSdk.Address(pk1).toScVal(),
-    ]);
+    ], "Error(Auth, InvalidAction)");
     await page.click('button:has-text("Cancel Queue")');
     const cleanupCancel = await waitTxResult(page, "Queue canceled", "Cancel failed");
     const pendingAfterFulfill = await readPendingRedeem(VAULT_ROUTERS.xlm, pk1);
@@ -990,57 +987,37 @@ async function main() {
     // Use funded kp2 as unauthorized attacker account so simulations test real contract guards
     const attackerSc = new StellarSdk.Address(pk2).toScVal();
     const pk1Sc = new StellarSdk.Address(pk1).toScVal();
+    const i128 = (n) => StellarSdk.nativeToScVal(n, { type: "i128" });
+    const u32 = (n) => StellarSdk.nativeToScVal(n, { type: "u32" });
+    const addr = (a) => new StellarSdk.Address(a).toScVal();
+    const yes = StellarSdk.nativeToScVal(true, { type: "bool" });
+    const PAIR_USDC_XLM = "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS";
+    const NO_AUTH = "Error(Auth, InvalidAction)";
     const probes = [
-      ["Non-guardian emergency_pause on vXLM", VAULT_ROUTERS.xlm, "emergency_pause", [attackerSc]],
-      ["Non-guardian emergency_pause on vUSDC", VAULT_ROUTERS.usdc, "emergency_pause", [attackerSc]],
-      ["Non-guardian emergency_pause on vEUR", VAULT_ROUTERS.eur, "emergency_pause", [attackerSc]],
-      ["Non-curator set_idle_buffer_bps on vXLM", VAULT_ROUTERS.xlm, "set_idle_buffer_bps", [attackerSc, StellarSdk.nativeToScVal(5000, { type: "u32" })]],
-      ["Non-owner set_performance_fee_bps on vUSDC", VAULT_ROUTERS.usdc, "set_performance_fee_bps", [attackerSc, StellarSdk.nativeToScVal(5000, { type: "u32" })]],
-      ["Non-allocator rebalance on vEUR", VAULT_ROUTERS.eur, "rebalance", [attackerSc, StellarSdk.xdr.ScVal.scvVec([])]],
-      ["Router deposit(0) rejected", VAULT_ROUTERS.xlm, "deposit", [attackerSc, StellarSdk.nativeToScVal(0, { type: "i128" })]],
-      ["Router deposit(-100) rejected", VAULT_ROUTERS.xlm, "deposit", [attackerSc, StellarSdk.nativeToScVal(-100, { type: "i128" })]],
-      ["Router withdraw(0) rejected", VAULT_ROUTERS.xlm, "withdraw", [attackerSc, StellarSdk.nativeToScVal(0, { type: "i128" })]],
-      ["Router withdraw(excessive shares) rejected", VAULT_ROUTERS.xlm, "withdraw", [attackerSc, StellarSdk.nativeToScVal(999_999_999_999_999n, { type: "i128" })]],
-      ["Router withdraw_min(impossible min_assets_out) rejected", VAULT_ROUTERS.xlm, "withdraw_min", [pk1Sc, StellarSdk.nativeToScVal(1000, { type: "i128" }), StellarSdk.nativeToScVal(999_999_999_999_999n, { type: "i128" })]],
-      ["Spoofed transfer(kp1 -> attacker) simulated by attacker rejected", VAULT_ROUTERS.xlm, "transfer", [pk1Sc, attackerSc, StellarSdk.nativeToScVal(100, { type: "i128" })]],
-      ["Direct adapter deposit bypassing router (DeFindex) rejected", ACTIVE_ADAPTERS.xlm_defindex, "deposit", [StellarSdk.nativeToScVal(1000, { type: "i128" })]],
-      ["Direct adapter withdraw bypassing router (Soroswap) rejected", ACTIVE_ADAPTERS.eur_soroswap, "withdraw", [StellarSdk.nativeToScVal(1000, { type: "i128" })]],
-      [
-        "Zapper zap_deposit(0) rejected",
-        ZAPPER_ID,
-        "zap_deposit",
-        [
-          attackerSc,
-          new StellarSdk.Address(VAULT_ASSETS.usdc).toScVal(),
-          StellarSdk.nativeToScVal(0, { type: "i128" }),
-          new StellarSdk.Address(VAULT_ROUTERS.xlm).toScVal(),
-          new StellarSdk.Address("CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS").toScVal(),
-          StellarSdk.nativeToScVal(1, { type: "i128" }),
-          StellarSdk.nativeToScVal(1, { type: "i128" }),
-        ],
-      ],
-      [
-        "Zapper zap_deposit(impossible min_swapped_out) rejected",
-        ZAPPER_ID,
-        "zap_deposit",
-        [
-          pk1Sc,
-          new StellarSdk.Address(VAULT_ASSETS.usdc).toScVal(),
-          StellarSdk.nativeToScVal(100_000, { type: "i128" }),
-          new StellarSdk.Address(VAULT_ROUTERS.xlm).toScVal(),
-          new StellarSdk.Address("CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS").toScVal(),
-          StellarSdk.nativeToScVal(999_999_999_999_999n, { type: "i128" }),
-          StellarSdk.nativeToScVal(1, { type: "i128" }),
-        ],
-      ],
+      ["Non-guardian emergency_pause on vXLM", VAULT_ROUTERS.xlm, "emergency_pause", [yes], NO_AUTH],
+      ["Non-guardian emergency_pause on vUSDC", VAULT_ROUTERS.usdc, "emergency_pause", [yes], NO_AUTH],
+      ["Non-guardian emergency_pause on vEUR", VAULT_ROUTERS.eur, "emergency_pause", [yes], NO_AUTH],
+      ["Non-curator set_idle_buffer_bps on vXLM", VAULT_ROUTERS.xlm, "set_idle_buffer_bps", [u32(5000)], NO_AUTH],
+      ["Non-curator set_min_exit_bps on vXLM", VAULT_ROUTERS.xlm, "set_min_exit_bps", [u32(0)], NO_AUTH],
+      ["Non-owner set_performance_fee_bps on vUSDC", VAULT_ROUTERS.usdc, "set_performance_fee_bps", [u32(2000)], NO_AUTH],
+      ["Non-allocator route_to on vXLM", VAULT_ROUTERS.xlm, "route_to", [addr(ACTIVE_ADAPTERS.xlm_defindex), i128(1000)], NO_AUTH],
+      ["Router deposit(0)", VAULT_ROUTERS.xlm, "deposit", [attackerSc, i128(0)], "Error(Contract, #4)"],
+      ["Router deposit(-100)", VAULT_ROUTERS.xlm, "deposit", [attackerSc, i128(-100)], "Error(Contract, #4)"],
+      ["Router withdraw(0)", VAULT_ROUTERS.xlm, "withdraw", [attackerSc, i128(0)], "Error(Contract, #4)"],
+      ["Withdraw another user's shares", VAULT_ROUTERS.xlm, "withdraw", [pk1Sc, i128(1000)], NO_AUTH],
+      ["Transfer another user's shares", VAULT_ROUTERS.xlm, "transfer", [pk1Sc, attackerSc, i128(100)], NO_AUTH],
+      ["Direct adapter deposit bypassing router (DeFindex)", ACTIVE_ADAPTERS.xlm_defindex, "deposit", [i128(1000)], NO_AUTH],
+      ["Direct adapter withdraw bypassing router (Soroswap)", ACTIVE_ADAPTERS.eur_soroswap, "withdraw", [i128(1000)], NO_AUTH],
+      ["Exit rehearsal called by an outsider", ACTIVE_ADAPTERS.xlm_defindex, "rehearse_exit", [i128(0), u32(1)], NO_AUTH],
+      ["Zapper zap_deposit(0)", ZAPPER_ID, "zap_deposit", [attackerSc, addr(VAULT_ASSETS.usdc), i128(0), addr(VAULT_ROUTERS.xlm), addr(PAIR_USDC_XLM), i128(1), i128(1)], "Error(Contract, #"],
     ];
 
     let blockedCount = 0;
     const failedProbes = [];
-    for (const [label, cid, fn, args] of probes) {
-      const res = await simulateMustFail(pk2, cid, fn, args);
+    for (const [label, cid, fn, args, expected] of probes) {
+      const res = await simulateMustFail(pk2, cid, fn, args, expected);
       if (res.rejected) blockedCount += 1;
-      else failedProbes.push(label);
+      else failedProbes.push(`${label} (${res.reason})`);
     }
     record(
       `Cat 7: All ${probes.length} live on-chain exploit/security probes blocked`,

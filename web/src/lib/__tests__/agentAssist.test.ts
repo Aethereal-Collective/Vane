@@ -506,13 +506,13 @@ describe("Vane Agent MCP Assistant (agentAssist.ts)", () => {
     expect(slip.actions[0]).toMatchObject({ kind: "set_slippage", slippageBps: 100 });
 
     const verify = await runVaneAgentTurn(
-      "verifikasi kontrak CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3",
+      "verifikasi kontrak CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP",
       { activeVaultId: "xlm", walletAddr: "", mcpCall: mcp }
     );
     expect(verify.actions[0]).toMatchObject({
       kind: "open_legal",
       legalDoc: "verify",
-      contractId: "CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3",
+      contractId: "CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP",
     });
   });
 });

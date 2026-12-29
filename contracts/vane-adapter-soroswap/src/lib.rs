@@ -1,9 +1,10 @@
 #![no_std]
 use soroban_sdk::{
-    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, token,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
     Address, Env, String, Symbol,
 };
 
+const REHEARSAL_BPS_BITS: u32 = 14; // 0..=10_000 fits below the salt
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280 * 30;
 const INSTANCE_TTL_EXTEND: u32 = 17_280 * 150;
 const MAX_APY_BPS: u32 = 2_000;
@@ -740,6 +741,27 @@ impl VaneSoroswapAdapter {
         }
         .publish(&env);
         Ok(delta)
+    }
+
+    /// Exit rehearsal. Deposits `amount` (0 to test the current position), withdraws everything, then always
+    /// fails with `salt << 14 | recovered_bps` so that no state change survives. The caller's salt is never
+    /// passed on, so a venue that fails with a made-up code cannot pose as a result.
+    pub fn rehearse_exit(env: Env, amount: i128, salt: u32) -> Result<i128, SoroswapAdapterError> {
+        let mut claimed = Self::query_live_assets(&env)?;
+        if amount > 0 {
+            Self::deposit(env.clone(), amount)?;
+            claimed = claimed.checked_add(amount).ok_or(SoroswapAdapterError::Overflow)?;
+        }
+        let recovered = Self::emergency_unwind(env.clone())?;
+        let bps = if claimed > 0 {
+            (recovered.checked_mul(10_000).ok_or(SoroswapAdapterError::Overflow)? / claimed).clamp(0, 10_000)
+        } else {
+            10_000
+        };
+        panic_with_error!(
+            &env,
+            soroban_sdk::Error::from_contract_error((salt << REHEARSAL_BPS_BITS) | bps as u32)
+        )
     }
 
     pub fn emergency_unwind(env: Env) -> Result<i128, SoroswapAdapterError> {

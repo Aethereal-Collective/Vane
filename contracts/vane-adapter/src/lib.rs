@@ -1,9 +1,10 @@
 #![no_std]
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Env,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token, Address, Env,
     String, Symbol,
 };
 
+const REHEARSAL_BPS_BITS: u32 = 14; // 0..=10_000 fits below the salt
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280 * 30;
 const INSTANCE_TTL_EXTEND: u32 = 17_280 * 150;
 const BPS_DENOM: i128 = 10_000;
@@ -378,6 +379,27 @@ impl VaneAdapter {
             .set(&DataKey::BackstopBps, &backstop_bps);
         Self::bump_ttl(&env);
         Ok(())
+    }
+
+    /// Exit rehearsal. Deposits `amount` (0 to test the current position), withdraws everything, then always
+    /// fails with `salt << 14 | recovered_bps` so that no state change survives. The caller's salt is never
+    /// passed on, so a venue that fails with a made-up code cannot pose as a result.
+    pub fn rehearse_exit(env: Env, amount: i128, salt: u32) -> Result<i128, AdapterError> {
+        let mut claimed = Self::real_assets(env.clone());
+        if amount > 0 {
+            Self::deposit(env.clone(), amount)?;
+            claimed = claimed.checked_add(amount).ok_or(AdapterError::Overflow)?;
+        }
+        let recovered = Self::emergency_unwind(env.clone())?;
+        let bps = if claimed > 0 {
+            (recovered.checked_mul(10_000).ok_or(AdapterError::Overflow)? / claimed).clamp(0, 10_000)
+        } else {
+            10_000
+        };
+        panic_with_error!(
+            &env,
+            soroban_sdk::Error::from_contract_error((salt << REHEARSAL_BPS_BITS) | bps as u32)
+        )
     }
 
     /// Emergency unwind called by router/guardian to pull all available principal back to the router.

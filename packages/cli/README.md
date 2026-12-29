@@ -7,6 +7,8 @@ Operator CLI for Vane Router governance, Allocator rebalancing, and Guardian eme
 ```bash
 npm run vane -- status
 npm run vane -- adapters
+npm run vane -- exit-leg <ADAPTER_ID>
+npm run vane -- route-to <ADAPTER_ID> <MAX_STROOPS> --send
 npm run vane -- harvest --dry-run
 npm run vane -- pause true --send
 npm run vane -- force-impair <ADAPTER_ID> --send

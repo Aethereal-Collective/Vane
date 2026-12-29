@@ -26,6 +26,15 @@ describe("@vane/cli", () => {
     expect(buildCommandCall(p4).method).toBe("sweep_other_token");
   });
 
+  it("routes to one named venue and refuses a missing or zero amount", () => {
+    const call = buildCommandCall(parseCliArgs(["route-to", SAMPLE_CONTRACT, "500", "--send"]));
+    expect(call.method).toBe("route_to");
+    expect(call.readOnly).toBe(false);
+    expect(call.argSummary).toEqual([SAMPLE_CONTRACT, "500"]);
+    expect(() => buildCommandCall(parseCliArgs(["route-to", SAMPLE_CONTRACT]))).toThrow();
+    expect(() => buildCommandCall(parseCliArgs(["route-to", SAMPLE_CONTRACT, "0"]))).toThrow();
+  });
+
   it("rejects invalid arguments cleanly", () => {
     expect(() => buildCommandCall(parseCliArgs(["pause", "maybe"]))).toThrow();
     expect(() => buildCommandCall(parseCliArgs(["rebalance", SAMPLE_CONTRACT]))).toThrow();

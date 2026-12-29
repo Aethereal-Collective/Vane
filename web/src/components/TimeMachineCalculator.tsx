@@ -54,10 +54,10 @@ export function TimeMachineCalculator({
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
         <div>
-          <CardTitle className="text-base">Yield Time Machine</CardTitle>
+          <CardTitle className="text-base">Yield estimate</CardTitle>
           <p className="mt-0.5 text-xs text-[var(--fg-body)]">
             Compare holding idle assets against routing into Vane at the current{" "}
-            {(blendedApyBps / 100).toFixed(2)}% net APY.
+            {(blendedApyBps / 100).toFixed(2)}% estimated APY. Not a promise.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
@@ -138,7 +138,7 @@ export function TimeMachineCalculator({
         <div className="grid gap-3 sm:grid-cols-2 lg:col-span-6">
           <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 font-mono tabular-nums">
             <div className="text-[11px] text-[var(--muted)]">
-              If deposited {days}d ago in Vane
+              After {days} days at this rate
             </div>
             <div className="mt-1 text-xl font-semibold text-[var(--positive)]">
               +{fmtAsset(earnedUsd)}
@@ -150,7 +150,7 @@ export function TimeMachineCalculator({
 
           <div className="flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 font-mono tabular-nums">
             <div>
-              <div className="text-[11px] text-[var(--muted)]">Weekly opportunity cost</div>
+              <div className="text-[11px] text-[var(--muted)]">Per week at this rate</div>
               <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
                 +{fmtAsset(weeklyOpportunityCost)} / wk
               </div>

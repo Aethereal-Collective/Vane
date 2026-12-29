@@ -2,25 +2,24 @@
 
 ## Slide 1: Cover
 - **Title:** Vane
-- **Subtitle:** Curated USD Yield Router & Post-Quantum Risk Engine on Stellar Protocol 30
+- **Subtitle:** A Stellar yield vault that only puts your money where it has just proved it can get it back out
 - **Live URL:** `https://vane.aethereal.top`
 
 ## Slide 2: The Problem
-- Stellar DeFi liquidity is growing across Blend v2.1, DeFindex, Soroswap, and Aquarius, but yield is fragmented.
-- Chasing headline APY causes two failures:
-  1. Large deposits dilute small pools instantly.
-  2. High lending utilization (>90%) freezes user withdrawals during volatility.
-- Wallets and AI agents lack a single composable `SEP-41` vault with verifiable risk telemetry.
+- Yield pages show an APY. They do not show whether you can leave.
+- In a lending pool, withdrawals are paid from whatever has not been borrowed.
+- On 22 February 2026 the YieldBlox pool on Blend was exploited. In one transaction, free USDC fell from 1,456,498 to 456,300.
 
 ## Slide 3: The Solution
-- **One Deposit -> Isolated Vault (`vUSDC`, `vXLM`, `vEUR`):** Yield-bearing `SEP-41` share tokens with `1 Asset : 1 Vault` isolation and full ERC-4626 symmetry.
-- **Water-Filling Yield Router:** Automatically routes capital by Marginal Risk-Adjusted APY under hard on-chain exposure caps.
-- **Built-In Circuit Breakers:** Hard `90%` utilization ceiling, `+/-5%` Rolling Price Anchor, and 24-hour timelocked upgrades.
+- **One XLM deposit**, spread across Blend, DeFindex, Soroswap and Aquarius.
+- **Exit rehearsal:** before funding a venue, the contract deposits, withdraws everything, measures what came back, and rolls it back. Below 99% the venue gets nothing.
+- **Degraded withdrawal:** if one venue breaks, depositors can still take their share of the rest.
+- **Main product is vXLM.** vUSDC and vEUR hold two-asset pools only and are labelled experimental.
 
 ## Slide 4: Water-Filling Allocation Engine
 - Formula: `Marginal_APY(v) = (Base_APY(v) * Tier_Weight(v)) * Pool_TVL(v) / (Pool_TVL(v) + Flow(v))`
 - Prevents pool dilution before capital moves on-chain.
-- Instant 1-ledger withdrawals from the `10%` Idle Buffer + async withdrawal queue in curator-defined liquidity order.
+- Withdrawals from the `35%` cash buffer + async withdrawal queue in curator-defined liquidity order.
 
 ## Slide 5: 100% Real-CPI Stellar Protocol 30 Integration
 - **5 Live Soroban CPI Adapters on `vXLM` + 4 on `vUSDC`/`vEUR` (Zero Sandbox Mocks):**
@@ -46,8 +45,9 @@
 - **x402 Agent API Fees** + **CAP-84 Partner Revenue Share** for wallet/neobank integrations.
 
 ## Slide 9: Competitive Edge
-- Only Stellar Protocol 30 vault combining **100% real multi-protocol CPI**, **90% hard utilization auto-isolation**, **CAP-84 + CAP-87 PQ Guardian**, **timelocked WASM upgrades**, **Vane Agent + 14-tool MCP**, and **live x402 risk intelligence**.
-- `121/121` Rust unit/invariant/adversarial tests, `10/10` mutation tests, `58/58` Web Vitest, and `127/127` live Chrome E2E scenarios (`0` console/page errors).
+- Against using DeFindex directly: its public docs do not describe an exit check before funding, a per-source cap in the contract, or a delay on manager actions. Vane adds all three, and uses DeFindex as a venue.
+- Replay of the February exploit with vXLM's Blend limits: a direct USDC lender loses 13.4% if the debt is never repaid, the vault at most 2.7%. Vane would not have prevented the exploit.
+- 134 contract tests, 17 of 17 injected faults caught, 32 live testnet checks. Not audited.
 
 ## Slide 10: Roadmap (Post-Hackathon / SCF)
 - **Milestone 1 (SCF):** Third-party smart contract audit, Mainnet Circle USDC/EURC SAC deployment, Blend v2.1 Mainnet (`CBAKAZUE...WAO`) & DeFindex Mainnet Factory (`CDKFHFJI...NFKI`), multisig role setup.

@@ -12,6 +12,7 @@ Every yield venue adapter exposes:
 - `accrue_yield()` (realizes yield growth based on ledger time & APY)
 - `metrics() -> VenueMetrics` (`apy_bps`, `utilization_bps`, `backstop_bps`, `risk_tier`, `real_assets`)
 - `emergency_unwind() -> i128` (returns all liquid assets to `router`)
+- `rehearse_exit(amount: i128, salt: u32)` (callable only by `router`; deposits `amount`, runs `emergency_unwind`, then always fails with contract error `(salt << 14) | recovered_bps`, so every step is rolled back)
 
 ### B. `vane-router` (Core Curated Yield Router Vault)
 #### Roles
@@ -46,7 +47,18 @@ Every yield venue adapter exposes:
 - `set_withdraw_queue(queue)` / `set_deposit_limit(limit)` / `set_group_cap(group, max_group_bps)` / `set_adapter_group(adapter, group)` (`Curator`, Morpho-V2/Yearn-V3 withdrawal ordering, guarded-launch TVL cap, and anti-contagion dependency caps)
 - `force_deallocate(caller, adapter, amount) -> i128` (permissionless liquidity recovery from `WindDown`, over-utilized, or buffer-starved adapters)
 - `mark_impaired_and_unwind(adapter)` (`Guardian`, sets `Impaired` and unwinds liquidity safely)
+- `route_to(adapter, max_amount) -> i128` (`Allocator`, funds one venue from idle cash after a passing exit rehearsal; returns the amount sent, `0` when refused)
+- `set_min_exit_bps(min_exit_bps)` (`Curator`, exit floor; while a timelock is active it can only be raised, otherwise `TimelockRequired` #19)
+- `min_exit_bps() -> u32`, `exit_leg(adapter) -> ExitLeg { adapter, claimed, recoverable, recoverable_bps }` (live rehearsal of the current position, simulate to read)
+- `withdraw_degraded(user, shares, min_assets_out) -> i128` (exit while a venue cannot be read; that venue is valued at zero for the caller; `VaultNotDegraded` #43 when every venue answers)
 - Read getters: `total_assets()`, `total_shares()`, `share_price()`, `high_water_mark()`, `balance_of(user)`, `max_deposit()`, `max_withdraw(user)`, `get_adapters()`, `get_withdraw_queue()`, `get_vault_state()`
+
+#### Exit Rehearsal Rules
+- With `min_exit_bps > 0`, no venue receives money unless a rehearsal of that exact amount returns at least the floor. A trap, a wrong salt or any other error counts as `0`.
+- The router draws a new salt (`1..=0x1FFFF`) per call from `env.prng()`, so a venue cannot pass by raising a guessed code.
+- `rebalance` into a venue that fails reverts with `ExitNotProven` #42. `route_to` keeps the cash and emits `ExitRefused { adapter, amount, recovered_bps, required_bps }`.
+- One rehearsal per transaction fits the compute budget. With the floor on, `deposit` and `route_idle` leave money idle and the allocator calls `route_to` per venue.
+- Clients must add headroom to simulated `writeBytes`: the network counts entries that a rolled-back rehearsal touched, simulation does not. The CLI, keeper and web app add 2,048 bytes.
 
 ## 2. Share & High-Water Mark Math
 - Scale factor: `SCALE = 10_000_000` (`1e7`, Stellar standard 7 decimals).

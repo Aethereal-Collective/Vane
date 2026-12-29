@@ -232,23 +232,15 @@ async function main() {
     record("Homepage: vXLM Interactive Simulator buttons responsive", true, "100K clicked");
 
     // Run Live On-Chain Attack Lab (5/5 probes blocked)
+    await page.getByRole("tab", { name: "Safety controls" }).click();
     const attackBtn = page.locator('button:has-text("Run Live On-Chain Attack Lab")');
     await attackBtn.scrollIntoViewIfNeeded();
     await attackBtn.click();
-    await page.waitForFunction(
-      () => {
-        const matches = document.body.innerText.match(/BLOCKED ON-CHAIN/gi) || [];
-        return matches.length >= 5;
-      },
-      undefined,
-      { timeout: 35000 }
-    );
-    const blockedCount = await page.evaluate(
-      () => (document.body.innerText.match(/BLOCKED ON-CHAIN/gi) || []).length
-    );
+    await page.getByText("5/5 Blocked On-Chain").waitFor({ timeout: 35000 });
+    const blockedCount = await page.getByText("BLOCKED ON-CHAIN", { exact: true }).count();
     record(
       "Homepage: Live On-Chain Attack Lab blocks 5/5 real Soroban exploits",
-      blockedCount >= 5,
+      blockedCount === 5,
       `blockedBadges=${blockedCount}`
     );
 
@@ -258,7 +250,7 @@ async function main() {
     await faqBtn.click();
     await page.waitForTimeout(250);
     const faqExpanded = await page.evaluate(() =>
-      document.body.innerText.includes("Vane spreads each vault's deposits across vetted Stellar pools")
+      document.body.innerText.includes("Vane spreads each vault's deposits across Stellar venues")
     );
     record("Homepage: Multi-vault FAQ accordion expands & renders copy", faqExpanded, `expanded=${faqExpanded}`);
 
@@ -523,7 +515,7 @@ async function main() {
     // ------------------------------------------------------------------
     await page.goto(`${BASE_URL}/verify`, { waitUntil: "networkidle", timeout: 45000 });
     await page.locator('main input[type="text"]').first().fill(
-      "CAAC2GN6GIMCM6QMT23TVSKLYG4X2NFOO7JCRN325GH3SMDQBKURWDPH"
+      "CBLHBAWITF2PLUATFMGKN6MD74ERRSNGOFTHGLDARRGHTFI7HN7MGQ3R"
     );
     await page.locator("main button").filter({ hasText: /^Verify$/ }).first().click();
     await page.waitForTimeout(250);

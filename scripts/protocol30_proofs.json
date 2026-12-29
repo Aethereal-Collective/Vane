@@ -1,42 +1,42 @@
 {
-  "routerId": "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ",
-  "blendAdapterId": "CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3",
+  "routerId": "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN",
+  "blendAdapterId": "CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP",
   "deployer": "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL",
-  "latestLedger": 6482003,
-  "withdrawQueueTxHash": "5f1d81181968c346eb4c9307d852e173e4d443317047d80960325454dca8d80d",
+  "latestLedger": 6492412,
+  "withdrawQueueTxHash": "87d5424aea8c65069dc050ac2ff3714f8d6f64375af6c194ced9d4c50219690b",
   "oracleGuardVerified": {
     "healthy": false,
     "mode": "dynamic_waterfill_unset"
   },
   "cap84": {
-    "muxedAddress": "WCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLMAAAAAAAAAAECI3UA",
+    "muxedAddress": "WBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIAAAAAAAAAAECJFNA",
     "muxedId": 1042,
-    "txHash": "1ed5ff30cfd358469b1f9258918f5fc3b4074737bc7b4913815db7a7bfdfdc6c",
+    "txHash": "f7bd01ccbb97131a4d7c51f6faaea1865fb1aa3f02f134ed472b3746c2a6f6b0",
     "muxedVolumeStroops": "1000000000"
   },
   "cap84Passive": {
     "muxedIdRegistered": 2048,
-    "muxedAddress2048": "WCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLMAAAAAAAAAAIAAUTO",
-    "registerTxHash": "857b5053d157e7605ea3905eba54e2da60b2335ae73b213afa8dae69dc7efc9b",
-    "passiveTransferTxHash": "6043bf999aeecac28c52164e018a74f0823aa7c19389ac6986e1dd818c610658",
-    "reconcileTxHash": "29c441c3f0e43247a0d1c63025d7cd95e924ee2d4106aa859edba01d777d8599",
-    "quarantineTxHash": "0341875ae1675288e1da9530afef405101f759b8719476aaf2e61ddbe5a07a52",
-    "claimQuarantineTxHash": "ad5ddae758cf838191988adfb40bbb1b6a4a5d88e2aa8e7aaac1058e9ebd7225"
+    "muxedAddress2048": "WBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIAAAAAAAAAAIABKKO",
+    "registerTxHash": "636b94035a6cb7ceaf66e0bc079facb7a3ad85314b116a0bb7be3aedd5ccd62b",
+    "passiveTransferTxHash": "4539d795caeda2e0def71cf3846e3c61ccfbfc580342e68b4f30ee92c2e3939c",
+    "reconcileTxHash": "6a439b6c493593df2fbe4c28baa9bf1318cf5918a617880be7b09544befe87b2",
+    "quarantineTxHash": "72f8ca4fdffc99ec06ad8a9fc7839725c0dd84fa3cf17674f5da39e5e14b9408",
+    "claimQuarantineTxHash": "99f603e8de8b5de9741c04b42a657efc5eb51603627f828fa45b8d9cd654b3bc"
   },
   "cap87": {
-    "setKeyTxHash": "fa260d1d864357d3392794e66327477a83363ba577d80368ec0cebcb08038074",
-    "pqPauseTxHash": "5e2b0c4d7cd68b613a1fbc49f26aa6f2d9f1525111c1990c53461d0a24d734f9",
-    "pqUnpauseTxHash": "9e36b08749ca58977a0cc4f78367f3c8162e6383dc3cc3be69f2a404c2cff727",
+    "setKeyTxHash": "5d7303b0e438098bf113ea2e0c4e3732514a3aad503acb6199c1ccba29d5068a",
+    "pqPauseTxHash": "64192fde7419d06b51c7f3b045dbd708a378a33b9936a206a9f304a683a729f2",
+    "pqUnpauseTxHash": "242763aab72d48c41a8a0bf584906b39dd05dd9d7981675ce59195007a41ed87",
     "nonceAfter": "2"
   },
   "erc4626": {
-    "mintTxHash": "f7500403fa1744ea57f83c1aa8fabbb3d64733451f739ce2db7c86b437722cc4",
-    "withdrawAssetsTxHash": "d4b84ed74679d7fd971b79881c7f42accd2662e0f131f9f1f5f3d11a29484a30"
+    "mintTxHash": "f74ffa95f2b002faf8572019cd3b031bcacb92dc328864087d9d68ed34c91d00",
+    "withdrawAssetsTxHash": "563f1672032e9fd237a09431d493e44107fa30319a02210a4f9ecfc0e640c462"
   },
   "timelockedUpgrade": {
-    "wasmHashHex": "c6e5d3bd6979a3e45dcfbdbbe4d78f60dd10a42ce6fb37a6356540d04f1a06e1",
-    "submitTxHash": "6b5fb247400ece46d3f1e46bb9dbf8556bc4aa8389dfc9ba082420f7550c162c",
-    "revokeTxHash": "130e00f9ab94ff6e5a871ec29c572e47699e2ac6d2d7aa11d0201ebaa3ce148a"
+    "wasmHashHex": "49238c1a7a4938fc6de8fbc4935c7150db634cd6bd69e9847cd274a1873e83e1",
+    "submitTxHash": "a550da87378ebb87784b83bc2e68437f0f83ed6474b597240ea590c90adf3a10",
+    "revokeTxHash": "1258a997bd23fbd9e7b3fb193dab524e00d365ec4ae1e3f500e6decb54069297"
   },
-  "x402PaymentTxHash": "20d019db5c5228685cc33cecfc02602c630ba39a384ce8c9f4a8bec6a5440a04"
+  "x402PaymentTxHash": "6b5a2760c078e1f70252ca87100e1397dca7cc96542cfae89e75a29ca838e6fd"
 }

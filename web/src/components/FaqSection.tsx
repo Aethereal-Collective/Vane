@@ -49,7 +49,7 @@ export function FaqSection({
         id: "yield-routing",
         question: "How does Vane pick where my deposit goes?",
         answer:
-          "Vane spreads each vault's deposits across vetted Stellar pools based on real yield and pool depth. No single pool can exceed its on-chain safety limit.",
+          "Vane spreads each vault's deposits across Stellar venues within a cap for each one. Before a venue receives money, the contract rehearses a full withdrawal. If less than 99% comes back, the venue gets nothing.",
       },
       {
         id: "withdrawals",

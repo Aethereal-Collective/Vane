@@ -18,6 +18,8 @@ export interface VenueRiskInput {
   maxAllocationBps: number;
   maxAbsoluteCap: number;
   realAssets: number;
+  /** What the vault put in. realAssets minus principal is the measured gain or loss. */
+  principal?: number;
   riskTier: number; // 1, 2, 3
   exitProfile: "Instant" | "Queued" | "Fixed-Term";
   hasClawbackFlag: boolean;
@@ -236,6 +238,23 @@ export function evaluateVenueRisk(v: VenueRiskInput): RiskEvaluation {
       },
     ],
   };
+}
+
+/** Only Blend derives its rate and utilization from live reserves. Other adapters store a curator estimate. */
+export function hasLiveRate(v: Pick<VenueRiskInput, "protocolTag">): boolean {
+  return v.protocolTag.toLowerCase() === "blend";
+}
+
+export function isLpVenue(v: Pick<VenueRiskInput, "protocolTag">): boolean {
+  return /^(soroswap|aquarius)/.test(v.protocolTag.toLowerCase());
+}
+
+/** Measured result since entry in percent, or null when nothing is deployed. */
+export function measuredResultPct(
+  v: Pick<VenueRiskInput, "realAssets" | "principal">
+): number | null {
+  if (!v.principal || v.principal <= 0) return null;
+  return ((v.realAssets - v.principal) / v.principal) * 100;
 }
 
 export interface WaterFillEntry {

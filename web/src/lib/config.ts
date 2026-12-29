@@ -31,26 +31,26 @@ export const NETWORK_CONFIG = {
 export const VANE_CONTRACTS = {
   routerId:
     import.meta.env.VITE_VANE_ROUTER_ID ||
-    "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ",
+    "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN",
   assetId:
     import.meta.env.VITE_VANE_ASSET_ID ||
     "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   adapters: {
     blend:
       import.meta.env.VITE_ADAPTER_BLEND_ID ||
-      "CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3",
+      "CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP",
     defindex:
       import.meta.env.VITE_ADAPTER_DEFINDEX_ID ||
-      "CAH2MOSP2KJJIXKZGZTZKHX6S3COONWAAVNFDMJA2PNVOP6I5WZPUW7N",
+      "CCHVQROUOZ3SIFECSY5KTDT7BY4QRZ2PZF4FD5K2CZQ7HXJ3IPYLYFDV",
     soroswap:
       import.meta.env.VITE_ADAPTER_SOROSWAP_ID ||
-      "CA6S3RQNP32B32YV6TKYMGP6ICUMWO37O5QUV7BKCDYA3HJFODV3NCBV",
+      "CAFHL3V553V6IF4LBKLJ5RPLBMQGNZZ4DVCGLQW6PUWRQSCLHWEUMZUD",
     soroswap_b:
       import.meta.env.VITE_ADAPTER_SOROSWAP_B_ID ||
-      "CBBTNGYZARFPQHERVW6LT7DD3EGCCTHGBMMDJL5HD2KHMWOSS4MWX2X2",
+      "CCMCVZPBHTIWTXN6NCKXPV647PO2DOHJBFHQ7HLYD42GWV6TMOZW3GFB",
     aquarius:
       import.meta.env.VITE_ADAPTER_AQUARIUS_ID ||
-      "CBIVBKNFJ3CGK55LPIPUXQLKC7BN2WISOXAB5Q5G5UAKRMSAYZRQMFF4",
+      "CBBCSN7UHS6NA3T2H52F5HN26DA3IIP6KVL2UF4EFKPX3SG52S2AEJE6",
   },
 };
 
@@ -90,6 +90,8 @@ export interface VaultRegistryEntry {
   shareName: string;
   logoKey: "usdc" | "stellar" | "eur";
   unitPrefix: string;
+  /** Set on vaults whose only venues are two-asset pools: share value can fall with the other asset. */
+  riskNotice?: string;
 }
 
 export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
@@ -97,7 +99,7 @@ export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
     id: "usdc",
     routerId:
       import.meta.env.VITE_VANE_USDC_ROUTER_ID ||
-      "CA5DFCQON7C7CW2FOWZPM7W2O2QI3WJINJCJTNEPZFH4GO5OECWZAWD5",
+      "CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK",
     assetId:
       import.meta.env.VITE_VANE_USDC_ASSET_ID ||
       "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
@@ -107,13 +109,14 @@ export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
     shareName: "Vane Yield USDC",
     logoKey: "usdc",
     unitPrefix: "$",
+    riskNotice: "Experimental. Every venue here is a two-asset pool holding USDC with XLM or EURC. You can get back less USDC than you put in.",
   },
   xlm: {
     id: "xlm",
     routerId:
       import.meta.env.VITE_VANE_XLM_ROUTER_ID ||
       import.meta.env.VITE_VANE_ROUTER_ID ||
-      "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ",
+      "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN",
     assetId:
       import.meta.env.VITE_VANE_XLM_ASSET_ID ||
       import.meta.env.VITE_VANE_ASSET_ID ||
@@ -129,7 +132,7 @@ export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
     id: "eur",
     routerId:
       import.meta.env.VITE_VANE_EUR_ROUTER_ID ||
-      "CDMKDXO3XEFIR3FPZ6F6JAP3DSQ7OEGF3QE4B5VFTA7K5766GF62HUS4",
+      "CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U",
     assetId:
       import.meta.env.VITE_VANE_EUR_ASSET_ID ||
       "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
@@ -139,10 +142,11 @@ export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
     shareName: "Vane Yield EUR",
     logoKey: "eur",
     unitPrefix: "€",
+    riskNotice: "Experimental. Every venue here is a two-asset pool holding EURC with XLM or USDC. You can get back less EURC than you put in.",
   },
 };
 
-export const VAULT_LIST: VaultRegistryEntry[] = [VAULTS.usdc, VAULTS.xlm, VAULTS.eur];
+export const VAULT_LIST: VaultRegistryEntry[] = [VAULTS.xlm, VAULTS.usdc, VAULTS.eur];
 
 export const VAULT_META =
   VANE_CONTRACTS.assetId === NATIVE_XLM_TESTNET_SAC

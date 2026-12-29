@@ -392,7 +392,7 @@ export function WalletPnlPanel({
                 </div>
               </div>
               <div className="p-3.5">
-                <div className="text-[11px] text-[var(--muted)]">Blended Net APY</div>
+                <div className="text-[11px] text-[var(--muted)]">Blended est. APY</div>
                 <div className="mt-1 text-base font-semibold text-[var(--accent)]">
                   <NumberTicker value={blendedApyBps / 100} decimals={2} suffix="%" startOnView={false} />
                 </div>

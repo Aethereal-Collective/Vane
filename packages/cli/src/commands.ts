@@ -63,16 +63,26 @@ export function buildCommandCall(parsed: ParsedCommand): PreparedCall {
       return { readOnly: false, method: "check_price_anchor", args: [], argSummary: [] };
     case "reset-anchor":
       return { readOnly: false, method: "reset_price_anchor", args: [], argSummary: [] };
-    case "route-idle": {
-      const maxHops = Number(args[0] ?? "6");
-      if (!Number.isInteger(maxHops) || maxHops <= 0) {
-        throw new Error("Usage: route-idle [MAX_HOPS]");
+    case "route-to": {
+      const [adapter, maxStr] = args;
+      if (!adapter || !maxStr || !/^[1-9]\d*$/.test(maxStr)) {
+        throw new Error("Usage: route-to <ADAPTER_ID> <MAX_AMOUNT_STROOPS>");
       }
       return {
         readOnly: false,
-        method: "route_idle",
-        args: [nativeToScVal(maxHops, { type: "u32" })],
-        argSummary: [maxHops],
+        method: "route_to",
+        args: [new Address(adapter).toScVal(), nativeToScVal(BigInt(maxStr), { type: "i128" })],
+        argSummary: [adapter, maxStr],
+      };
+    }
+    case "exit-leg": {
+      const [adapter] = args;
+      if (!adapter) throw new Error("Usage: exit-leg <ADAPTER_ID>");
+      return {
+        readOnly: true,
+        method: "exit_leg",
+        args: [new Address(adapter).toScVal()],
+        argSummary: [adapter],
       };
     }
     case "rebalance": {
@@ -170,6 +180,7 @@ export function buildCommandCall(parsed: ParsedCommand): PreparedCall {
   }
 }
 
+const WRITE_BYTES_HEADROOM = 2_048;
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
 async function simulateRawRpc(rpcUrl: string, txXdr: string): Promise<unknown> {
@@ -222,8 +233,33 @@ export async function executeCli(parsed: ParsedCommand, cfg: CliConfig): Promise
     .addOperation(contract.call(call.method, ...call.args))
     .setTimeout(60)
     .build();
-  const prepared = await server.prepareTransaction(tx);
+  const sim = await server.simulateTransaction(tx);
+  if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+  // A rolled-back exit rehearsal leaves entries that simulation does not count as writes but the network does.
+  const res = sim.transactionData.build().resources;
+  sim.transactionData.setResources(
+    Math.ceil(res.instructions * 1.05),
+    res.diskReadBytes,
+    res.writeBytes + WRITE_BYTES_HEADROOM
+  );
+  sim.minResourceFee = String(BigInt(sim.minResourceFee) * 2n);
+  const prepared = SorobanRpc.assembleTransaction(tx, sim).build();
   prepared.sign(signer);
   const sent = await server.sendTransaction(prepared);
-  return { mode: "sent", method: call.method, hash: sent.hash, status: sent.status };
+  if (sent.status === "ERROR") throw new Error(`Transaction rejected: ${sent.hash}`);
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const got = await server.getTransaction(sent.hash);
+    if (got.status === "FAILED") throw new Error(`Transaction failed on-chain: ${sent.hash}`);
+    if (got.status === "SUCCESS") {
+      return {
+        mode: "sent",
+        method: call.method,
+        hash: sent.hash,
+        status: got.status,
+        result: got.returnValue ? scValToNative(got.returnValue) : null,
+      };
+    }
+  }
+  throw new Error(`Transaction not confirmed after 45s: ${sent.hash}`);
 }

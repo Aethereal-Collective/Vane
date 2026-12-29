@@ -27,3 +27,12 @@
 ## ADR-007: CAP-87 Post-Quantum `ML-DSA-65` Guardian Kill-Switch
 - **Decision:** Allow the vault `Owner` to register a 1,952-byte NIST FIPS-204 `ML-DSA-65` public key (`set_guardian_pq_key`) and verify 3,309-byte PQ signatures on-chain via `env.crypto().ml_dsa_65_verify` for `pq_emergency_pause` and `pq_force_mark_impaired`, bound to `current_contract_address`, `network_id`, monotonic nonces, and deadlines.
 - **Rationale:** Provides quantum-resistant emergency halt and venue isolation authority with cross-network and same-chain replay protection.
+
+## ADR-008: Rehearse the Exit Before Funding a Venue
+- **Decision:** A venue receives money only after the router has rehearsed the full trip (deposit, complete withdrawal) in the same transaction and measured at least `min_exit_bps` coming back. The adapter always fails at the end of the rehearsal, which rolls everything back, and carries the result in the error code.
+- **Rationale:** APY, utilization and risk scores describe a venue. A rehearsal tests the one thing a depositor needs, which is that the money can leave. Rolling back by failing needs no trusted cleanup code.
+- **Consequences:** Compute cost limits this to one venue per transaction, so deposits wait in cash for the allocator. The test covers the present moment only and says nothing about later price moves.
+
+## ADR-009: A Broken Venue Must Not Trap Everyone
+- **Decision:** `withdraw_degraded` lets a depositor leave while a venue cannot be read. That venue counts as zero for the person leaving, who states the minimum they accept.
+- **Rationale:** Normal withdrawals need every venue to report a balance, so one failing venue could block all exits. Those who leave early give up their claim on it, and those who stay keep any later recovery.

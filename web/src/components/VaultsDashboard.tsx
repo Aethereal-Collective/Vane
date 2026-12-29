@@ -274,7 +274,7 @@ export function VaultsDashboard({
               <span className="font-semibold">{v.shareSymbol}</span>
               <Skeleton loading={Boolean(summariesLoading && !summary)}>
                 <span className="font-mono text-[11px] text-[var(--muted)]">
-                  {summary ? formatApy(summary.blendedApyBps) : "6.50%"}
+                  {summary ? formatApy(summary.blendedApyBps) : "..."}
                 </span>
               </Skeleton>
             </button>
@@ -299,16 +299,21 @@ export function VaultsDashboard({
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--fg-body)]">
               <span>{NETWORK_CONFIG[network].name}</span>
             </div>
+            {activeVault.riskNotice && (
+              <p className="mt-2 max-w-xl text-xs leading-relaxed text-[var(--warning)]">
+                {activeVault.riskNotice}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-8 font-mono tabular-nums">
           <div>
-            <div className="text-[11px] text-[var(--muted)]">Net APY</div>
+            <div className="text-[11px] text-[var(--muted)]">Est. APY</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--accent)]">
               <Skeleton loading={Boolean(loading && !vault)}>
                 {loading && !vault ? (
-                  <span>6.53%</span>
+                  <span>...</span>
                 ) : (
                   <NumberTicker
                     value={blendedApyBps / 100}
@@ -325,7 +330,7 @@ export function VaultsDashboard({
             <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
               <Skeleton loading={Boolean(loading && !vault)}>
                 {loading && !vault ? (
-                  <span>$2,500.00</span>
+                  <span>...</span>
                 ) : vault &&
                   getDisplayCurrency() === "USD" &&
                   !compactNumbers &&
@@ -354,7 +359,7 @@ export function VaultsDashboard({
             <div className="mt-0.5 text-xl font-semibold text-[var(--fg)]">
               <Skeleton loading={Boolean(loading && !vault)}>
                 {loading && !vault ? (
-                  <span>$1.0000</span>
+                  <span>...</span>
                 ) : (
                   <NumberTicker
                     value={sharePrice}
@@ -478,8 +483,8 @@ export function VaultsDashboard({
                       },
                       {
                         step: "02",
-                        title: "Spread risk safely",
-                        desc: "Your assets spread across vetted Stellar pools inside strict safety limits.",
+                        title: "Venues tested first",
+                        desc: "A venue receives money only after a rehearsed withdrawal returns at least 99%.",
                       },
                       {
                         step: "03",
@@ -610,7 +615,7 @@ export function VaultsDashboard({
                             </div>
                           </div>
                           <div className="p-4">
-                            <div className="text-[11px] text-[var(--muted)]">Weighted Net APY</div>
+                            <div className="text-[11px] text-[var(--muted)]">Weighted est. APY</div>
                             <div className="mt-1 text-lg font-semibold text-[var(--accent)]">
                               {formatApy(weightedAllApy)}
                             </div>
@@ -660,7 +665,7 @@ export function VaultsDashboard({
                                   {vItem.vaultName}
                                 </span>
                                 <span className="rounded border border-[var(--positive)]/40 bg-[var(--positive-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--positive)]">
-                                  Live
+                                  {vItem.riskNotice ? "Experimental" : "Live"}
                                 </span>
                               </div>
                               <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
@@ -681,7 +686,7 @@ export function VaultsDashboard({
                               </div>
                             </div>
                             <div>
-                              <div className="text-[10px] text-[var(--muted)]">Net APY</div>
+                              <div className="text-[10px] text-[var(--muted)]">Est. APY</div>
                               <div className="font-semibold text-[var(--accent)]">
                                 {formatApy(apyVal)}
                               </div>

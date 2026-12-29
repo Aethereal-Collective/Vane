@@ -2,7 +2,7 @@
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
-    token, vec, xdr::ToXdr, Address, Bytes, BytesN, Env, IntoVal, MuxedAddress, String, Symbol,
+    token, vec, xdr::{ScErrorType, ToXdr}, Address, Bytes, BytesN, Env, IntoVal, MuxedAddress, String, Symbol,
     Vec,
 };
 
@@ -24,6 +24,8 @@ const MAX_TIMELOCK_SECONDS: u64 = 604_800; // 7 days max
 const MAX_PROFIT_UNLOCK_SECONDS: u64 = 604_800; // 7 days max
 const MAX_MAX_RATE_BPS: u32 = 20_000; // 200% APR ceiling (Morpho Vault V2 MAX_MAX_RATE parity)
 const SECONDS_PER_YEAR: i128 = 31_536_000;
+/// Adapters end an exit rehearsal by failing with `salt << 14 | recovered_bps`, which rolls it back.
+const REHEARSAL_BPS_BITS: u32 = 14;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -71,6 +73,17 @@ pub trait YieldAdapterInterface {
     fn emergency_unwind(env: Env) -> i128;
     fn real_assets(env: Env) -> i128;
     fn metrics(env: Env) -> VenueMetrics;
+    fn rehearse_exit(env: Env, amount: i128, salt: u32) -> i128;
+}
+
+/// One venue's rehearsed exit: what the vault books there and what a full withdrawal returns right now.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExitLeg {
+    pub adapter: Address,
+    pub claimed: i128,
+    pub recoverable: i128,
+    pub recoverable_bps: u32,
 }
 
 #[contracttype]
@@ -235,6 +248,7 @@ pub enum DataKey {
     MaxRateBps,
     LastRateAccrualTs,
     LastAnchorRollTs,
+    MinExitBps,
 }
 
 #[contracterror]
@@ -282,6 +296,8 @@ pub enum RouterError {
     NoPendingGuardian = 39,
     CooldownActive = 40,
     SelectorAbdicated = 41,
+    ExitNotProven = 42,
+    VaultNotDegraded = 43,
 }
 
 #[contractevent]
@@ -295,6 +311,21 @@ pub struct SelectorAbdicatedEvent {
     #[topic]
     pub selector: Symbol,
     pub by: Address,
+}
+
+#[contractevent]
+pub struct MinExitUpdated {
+    pub min_exit_bps: u32,
+}
+
+/// A deposit into `adapter` was refused because its rehearsed exit returned too little. Funds stay in cash.
+#[contractevent]
+pub struct ExitRefused {
+    #[topic]
+    pub adapter: Address,
+    pub amount: i128,
+    pub recovered_bps: u32,
+    pub required_bps: u32,
 }
 
 #[contractevent]
@@ -1542,6 +1573,79 @@ impl VaneRouter {
         (apy_bps as i128) * weight
     }
 
+    /// Deposits `amount` into the venue, withdraws the vault's whole position, measures what came back,
+    /// then rolls everything back. Returns recovered / claimed in bps; any failure to exit counts as 0.
+    fn rehearse_exit(env: &Env, adapter: &Address, amount: i128) -> Result<u32, RouterError> {
+        if amount > 0 {
+            Self::authorize_token_transfer(env, &Self::asset(env)?, adapter, amount);
+        }
+        // An error raised inside the venue can surface with its own code. The one-time salt tells the
+        // adapter's measurement apart from a code the venue made up.
+        let salt = env.prng().gen_range::<u64>(1..=0x1_FFFF) as u32;
+        Ok(
+            match YieldAdapterClient::new(env, adapter).try_rehearse_exit(&amount, &salt) {
+                Err(Ok(e))
+                    if e.is_type(ScErrorType::Contract)
+                        && e.get_code() >> REHEARSAL_BPS_BITS == salt =>
+                {
+                    let bps = e.get_code() & ((1 << REHEARSAL_BPS_BITS) - 1);
+                    if bps <= BPS_DENOM as u32 {
+                        bps
+                    } else {
+                        0
+                    }
+                }
+                _ => 0,
+            },
+        )
+    }
+
+    /// True when the venue may receive `amount`: the guard is off, or the rehearsed exit clears the floor.
+    fn exit_is_proven(env: &Env, adapter: &Address, amount: i128) -> Result<bool, RouterError> {
+        let required_bps = Self::min_exit_bps(env.clone());
+        if required_bps == 0 {
+            return Ok(true);
+        }
+        let recovered_bps = Self::rehearse_exit(env, adapter, amount)?;
+        if recovered_bps >= required_bps {
+            return Ok(true);
+        }
+        ExitRefused {
+            adapter: adapter.clone(),
+            amount,
+            recovered_bps,
+            required_bps,
+        }
+        .publish(env);
+        Ok(false)
+    }
+
+    /// Values only the venues that still answer. Errors unless at least one venue is unreadable, so this
+    /// path cannot be used to skip a normal harvest and its fee.
+    fn degraded_total_assets(env: &Env) -> Result<i128, RouterError> {
+        let mut total = Self::idle_balance(env)?;
+        let mut degraded = false;
+        for cfg in Self::adapters(env).iter() {
+            if cfg.status != AdapterStatus::Active && cfg.status != AdapterStatus::WindDown {
+                continue;
+            }
+            let client = YieldAdapterClient::new(env, &cfg.adapter);
+            let accrued = matches!(client.try_accrue_yield(), Ok(Ok(_)));
+            match client.try_metrics() {
+                Ok(Ok(m)) if accrued => {
+                    total = total
+                        .checked_add(m.real_assets)
+                        .ok_or(RouterError::Overflow)?;
+                }
+                _ => degraded = true,
+            }
+        }
+        if !degraded {
+            return Err(RouterError::VaultNotDegraded);
+        }
+        Ok(total)
+    }
+
     fn authorize_token_transfer(env: &Env, asset: &Address, to: &Address, amount: i128) {
         let from = env.current_contract_address();
         env.authorize_as_current_contract(vec![
@@ -1565,7 +1669,13 @@ impl VaneRouter {
         cached: &[(u32, i128, u32, u32); 12],
         cached_len: usize,
         max_hops: u32,
+        only: Option<(Address, i128)>,
     ) -> Result<u32, RouterError> {
+        // Rehearsing several venues does not fit one transaction. With the exit guard on, money waits in
+        // cash until `route_to` sends it to one named venue.
+        if only.is_none() && Self::min_exit_bps(env.clone()) > 0 {
+            return Ok(0);
+        }
         let idle = Self::idle_balance(env)?;
         let buffer_bps: u32 = env
             .storage()
@@ -1587,6 +1697,9 @@ impl VaneRouter {
             total_assets
         };
         let mut to_deploy = idle - target_buffer;
+        if let Some((_, max_amount)) = &only {
+            to_deploy = to_deploy.min(*max_amount);
+        }
         if to_deploy < MIN_ROUTE_AMOUNT {
             return Ok(0);
         }
@@ -1607,6 +1720,9 @@ impl VaneRouter {
         for pos in 0..cached_len {
             let (idx, real_assets, apy_bps, util_bps) = cached_mut[pos];
             let cfg = list.get(idx).unwrap();
+            if matches!(&only, Some((adapter, _)) if *adapter != cfg.adapter) {
+                continue;
+            }
             let effective_cap = Self::dynamic_effective_cap(&cfg, util_bps, cap_basis)?;
             if effective_cap <= real_assets {
                 continue;
@@ -1676,6 +1792,9 @@ impl VaneRouter {
                 let cap = best_cap.min(group_cap);
                 let deploy_now = to_deploy.min(cap);
                 if deploy_now >= MIN_ROUTE_AMOUNT {
+                    if !Self::exit_is_proven(env, &cfg.adapter, deploy_now)? {
+                        continue;
+                    }
                     Self::authorize_token_transfer(env, &asset, &cfg.adapter, deploy_now);
                     let client = YieldAdapterClient::new(env, &cfg.adapter);
                     if !matches!(client.try_deposit(&deploy_now), Ok(Ok(_))) {
@@ -1764,6 +1883,9 @@ impl VaneRouter {
                 let deploy_now = planned[pos];
                 if deploy_now >= MIN_ROUTE_AMOUNT {
                     let cfg = list.get(candidates[pos].0).unwrap();
+                    if !Self::exit_is_proven(env, &cfg.adapter, deploy_now)? {
+                        continue;
+                    }
                     Self::authorize_token_transfer(env, &asset, &cfg.adapter, deploy_now);
                     let client = YieldAdapterClient::new(env, &cfg.adapter);
                     if !matches!(client.try_deposit(&deploy_now), Ok(Ok(_))) {
@@ -1981,6 +2103,12 @@ impl VaneRouter {
         let mut fee_curator: i128 = 0;
         let mut fee_treasury: i128 = 0;
 
+        if current_price > hwm && total_shares > 0 && fee_bps == 0 {
+            // Gains earned at a zero fee stay fee-free if a fee is introduced later.
+            env.storage()
+                .instance()
+                .set(&DataKey::HighWaterMark, &current_price);
+        }
         if current_price > hwm && total_shares > 0 && fee_bps > 0 {
             let gain_per_share = current_price - hwm;
             let total_gain_assets = gain_per_share
@@ -2540,6 +2668,8 @@ impl VaneRouter {
         if timelock > 0 && fee_bps > current {
             return Err(RouterError::TimelockRequired);
         }
+        // Settle past gains at the old rate before the new one applies.
+        Self::run_nonreentrant(&env, || Self::internal_harvest(&env).map(|_| ()))?;
         env.storage()
             .instance()
             .set(&DataKey::PerformanceFeeBps, &fee_bps);
@@ -2593,6 +2723,8 @@ impl VaneRouter {
         if env.ledger().timestamp() < executable_at {
             return Err(RouterError::TimelockNotElapsed);
         }
+        // Settle past gains at the old rate before the new one applies.
+        Self::run_nonreentrant(&env, || Self::internal_harvest(&env).map(|_| ()))?;
         env.storage()
             .instance()
             .set(&DataKey::PerformanceFeeBps, &fee_bps);
@@ -2782,6 +2914,7 @@ impl VaneRouter {
                 &cached,
                 cached_len,
                 MAX_AUTO_ROUTE_HOPS,
+                None,
             )?;
             Self::bump_instance(env);
 
@@ -2798,7 +2931,21 @@ impl VaneRouter {
 
     /// Burns shares and withdraws underlying assets (served from idle buffer first, then adapters).
     pub fn withdraw(env: Env, user: Address, shares: i128) -> Result<i128, RouterError> {
-        Self::withdraw_core(&env, user, shares, 1)
+        Self::withdraw_core(&env, user, shares, 1, false)
+    }
+
+    /// Exit while a venue is broken. Unreadable venues are valued at zero, so the caller gives up their claim
+    /// on them and must state the least they accept. Remaining depositors keep any later recovery.
+    pub fn withdraw_degraded(
+        env: Env,
+        user: Address,
+        shares: i128,
+        min_assets_out: i128,
+    ) -> Result<i128, RouterError> {
+        if min_assets_out <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        Self::withdraw_core(&env, user, shares, min_assets_out, true)
     }
 
     /// Partner Gateway withdraw with explicit minimum assets slippage guard (`min_assets_out`).
@@ -2812,7 +2959,7 @@ impl VaneRouter {
         if min_assets_out < 0 {
             return Err(RouterError::InvalidAmount);
         }
-        let assets_out = Self::withdraw_core(&env, user.clone(), shares, min_assets_out)?;
+        let assets_out = Self::withdraw_core(&env, user.clone(), shares, min_assets_out, false)?;
         PartnerWithdraw {
             user,
             partner_id,
@@ -2875,6 +3022,7 @@ impl VaneRouter {
         user: Address,
         shares: i128,
         min_assets_out: i128,
+        degraded: bool,
     ) -> Result<i128, RouterError> {
         user.require_auth();
         if shares <= 0 {
@@ -2882,7 +3030,11 @@ impl VaneRouter {
         }
 
         Self::run_nonreentrant(env, || {
-            let (_, _, _, raw_total_assets, _, _) = Self::internal_harvest(env)?;
+            let raw_total_assets = if degraded {
+                Self::degraded_total_assets(env)?
+            } else {
+                Self::internal_harvest(env)?.3
+            };
 
             let user_shares = Self::get_shares(env, &user);
             if shares > user_shares {
@@ -2894,7 +3046,7 @@ impl VaneRouter {
                 .instance()
                 .get(&DataKey::TotalShares)
                 .unwrap_or(0);
-            let is_full_vault_exit = shares == total_shares && total_shares > 0;
+            let is_full_vault_exit = !degraded && shares == total_shares && total_shares > 0;
             let (assets_out, curator_fee, protocol_fee) = if is_full_vault_exit {
                 Self::compute_full_exit_fee_split(env, raw_total_assets, total_shares)?
             } else {
@@ -3144,6 +3296,9 @@ impl VaneRouter {
             }
 
             let asset = Self::asset(&env)?;
+            if !Self::exit_is_proven(&env, &to_adapter, deploy_amt)? {
+                return Err(RouterError::ExitNotProven);
+            }
             Self::authorize_token_transfer(&env, &asset, &to_adapter, deploy_amt);
             to_client.deposit(&deploy_amt);
             let bal_after = Self::raw_token_balance(&env)?;
@@ -3199,15 +3354,45 @@ impl VaneRouter {
                 &cached,
                 cached_len,
                 max_hops.min(MAX_ADAPTERS),
+                None,
             )?;
             Self::bump_instance(&env);
             Ok(routed)
         })
     }
 
+    /// Allocator sends up to `max_amount` of excess cash to one venue, within its caps. With the exit guard on,
+    /// the venue must first pass a rehearsed exit. Returns the amount sent; 0 with an `ExitRefused` event
+    /// means the venue failed and the cash stayed put.
+    pub fn route_to(env: Env, adapter: Address, max_amount: i128) -> Result<i128, RouterError> {
+        if Self::is_paused(&env) {
+            return Err(RouterError::Paused);
+        }
+        Self::roles(&env)?.allocator.require_auth();
+        if max_amount <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
+        Self::run_nonreentrant(&env, || {
+            Self::assert_oracle_healthy(&env)?;
+            let (_, _, _, raw_total, cached, cached_len) = Self::internal_harvest(&env)?;
+            let before = Self::idle_balance(&env)?;
+            Self::auto_route_idle(
+                &env,
+                raw_total,
+                &cached,
+                cached_len,
+                1,
+                Some((adapter, max_amount)),
+            )?;
+            Self::bump_instance(&env);
+            Ok(before - Self::idle_balance(&env)?)
+        })
+    }
+
     /// Public permissionless harvest that realizes accrued yield and mints High-Water Mark fees if share price hits a new high.
     pub fn harvest_and_accrue(env: Env) -> Result<i128, RouterError> {
-        let (realized, _, _, _, _, _) = Self::internal_harvest(&env)?;
+        let (realized, _, _, _, _, _) =
+            Self::run_nonreentrant(&env, || Self::internal_harvest(&env))?;
         Self::bump_instance(&env);
         Ok(realized)
     }
@@ -3646,7 +3831,7 @@ impl VaneRouter {
             let post_raw = raw_total_before
                 .checked_add(amount)
                 .ok_or(RouterError::Overflow)?;
-            let _ = Self::auto_route_idle(&env, post_raw, &cached, cached_len, MAX_ADAPTERS)?;
+            let _ = Self::auto_route_idle(&env, post_raw, &cached, cached_len, MAX_ADAPTERS, None)?;
             Self::bump_instance(&env);
 
             MuxedSurplusReconciled {
@@ -4692,6 +4877,7 @@ impl VaneRouter {
                 &cached,
                 cached_len,
                 MAX_AUTO_ROUTE_HOPS,
+                None,
             )?;
             Self::bump_instance(&env);
 
@@ -5480,6 +5666,56 @@ impl VaneRouter {
         Ok(())
     }
 
+    /// Curator sets the share of a position that a rehearsed exit must return before a venue gets money.
+    /// Once a timelock is active the floor can only be raised.
+    pub fn set_min_exit_bps(env: Env, min_exit_bps: u32) -> Result<(), RouterError> {
+        Self::roles(&env)?.curator.require_auth();
+        if min_exit_bps > BPS_DENOM as u32 {
+            return Err(RouterError::InvalidConfig);
+        }
+        if min_exit_bps < Self::min_exit_bps(env.clone()) && Self::timelock_seconds(env.clone()) > 0
+        {
+            return Err(RouterError::TimelockRequired);
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::MinExitBps, &min_exit_bps);
+        Self::bump_instance(&env);
+        MinExitUpdated { min_exit_bps }.publish(&env);
+        Ok(())
+    }
+
+    pub fn min_exit_bps(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MinExitBps)
+            .unwrap_or(0)
+    }
+
+    /// Rehearses a full exit from one venue: what the vault books there, and what comes back right now.
+    /// Anyone can simulate it. No state changes, because the rehearsal is rolled back.
+    pub fn exit_leg(env: Env, adapter: Address) -> Result<ExitLeg, RouterError> {
+        Self::run_nonreentrant(&env, || {
+            if !Self::adapters(&env).iter().any(|cfg| cfg.adapter == adapter) {
+                return Err(RouterError::AdapterNotFound);
+            }
+            let claimed = match YieldAdapterClient::new(&env, &adapter).try_real_assets() {
+                Ok(Ok(v)) => v,
+                _ => 0,
+            };
+            let recoverable_bps = Self::rehearse_exit(&env, &adapter, 0)?;
+            Ok(ExitLeg {
+                claimed,
+                recoverable: claimed
+                    .checked_mul(recoverable_bps as i128)
+                    .ok_or(RouterError::Overflow)?
+                    / BPS_DENOM,
+                recoverable_bps,
+                adapter,
+            })
+        })
+    }
+
     pub fn max_rate_bps(env: Env) -> u32 {
         env.storage()
             .instance()
@@ -5490,3 +5726,6 @@ impl VaneRouter {
 
 #[cfg(test)]
 mod test;
+
+#[cfg(test)]
+mod test_exit;

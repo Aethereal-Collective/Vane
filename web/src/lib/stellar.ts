@@ -233,6 +233,7 @@ export async function fetchFastExposureSnapshot(): Promise<{
         realAssets?: number;
         realAssetsUsd: number;
         poolTvlUsd: number | null;
+        principal?: number;
         adapterId: string;
       }>;
     };
@@ -268,7 +269,10 @@ export async function fetchFastExposureSnapshot(): Promise<{
         maxAbsoluteCap: 0,
         realAssets: Math.round(Number(e.realAssets ?? e.realAssetsUsd ?? 0) * 10_000_000),
         riskTier: tierNum,
+        principal:
+          typeof e.principal === "number" ? Math.round(e.principal * 10_000_000) : undefined,
         exitProfile: getExitProfile(tag),
+        // The fast path serves only the native XLM vault, which has no issuer.
         hasClawbackFlag: false,
       };
     });
@@ -308,6 +312,82 @@ export async function fetchFastExposureSnapshot(): Promise<{
   }
 }
 
+const ISSUERS: Partial<Record<VaultId, string>> = {
+  usdc: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  eur: "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO",
+};
+const clawbackCache = new Map<VaultId, boolean>();
+
+/** Reads the issuer's clawback flag from Horizon. If the issuer cannot be read, assume it is on. */
+async function fetchClawbackEnabled(vaultId: VaultId): Promise<boolean> {
+  const issuer = ISSUERS[vaultId];
+  if (!issuer) return false;
+  const cached = clawbackCache.get(vaultId);
+  if (cached !== undefined) return cached;
+  try {
+    const res = await fetch(`${NETWORK_CONFIG.testnet.horizonUrl}/accounts/${issuer}`);
+    if (!res.ok) return true;
+    const account = (await res.json()) as { flags?: { auth_clawback_enabled?: boolean } };
+    const enabled = Boolean(account.flags?.auth_clawback_enabled);
+    clawbackCache.set(vaultId, enabled);
+    return enabled;
+  } catch {
+    return true;
+  }
+}
+
+export interface ExitLeg {
+  adapter: string;
+  claimed: number;
+  recoverable: number;
+  recoverableBps: number;
+}
+
+export interface ExitReport {
+  idle: number;
+  claimed: number;
+  recoverable: number;
+  coverageBps: number;
+  minExitBps: number;
+  legs: ExitLeg[];
+}
+
+/** Simulates a full withdrawal from every venue on chain. Each one is rolled back by the contract. */
+export async function fetchExitReport(vaultId: VaultId): Promise<ExitReport> {
+  const routerId = VAULTS[vaultId].routerId;
+  const [state, adapters, minExitBps] = await Promise.all([
+    simulateRead<Record<string, unknown>>("testnet", routerId, "get_vault_state"),
+    simulateRead<Array<Record<string, unknown>>>("testnet", routerId, "get_adapters"),
+    simulateRead<number>("testnet", routerId, "min_exit_bps"),
+  ]);
+  const legs = await Promise.all(
+    adapters
+      .filter((a) => ["Active", "WindDown"].includes(parseAdapterStatus(a.status)))
+      .map(async (a): Promise<ExitLeg> => {
+        const leg = await simulateRead<Record<string, unknown>>("testnet", routerId, "exit_leg", [
+          new Address(String(a.adapter)).toScVal(),
+        ]);
+        return {
+          adapter: String(leg.adapter),
+          claimed: Number(leg.claimed),
+          recoverable: Number(leg.recoverable),
+          recoverableBps: Number(leg.recoverable_bps),
+        };
+      })
+  );
+  const idle = Number(state.idle_assets);
+  const claimed = legs.reduce((sum, l) => sum + l.claimed, idle);
+  const recoverable = legs.reduce((sum, l) => sum + l.recoverable, idle);
+  return {
+    idle,
+    claimed,
+    recoverable,
+    coverageBps: claimed > 0 ? Math.floor((recoverable * 10_000) / claimed) : 10_000,
+    minExitBps: Number(minExitBps),
+    legs,
+  };
+}
+
 export async function fetchVaultSnapshot(
   network: NetworkMode,
   vaultOverride?: VaultId
@@ -319,7 +399,7 @@ export async function fetchVaultSnapshot(
     );
   }
 
-  const [netInfo, rawState, rawAdapters] = await Promise.all([
+  const [netInfo, rawState, rawAdapters, hasClawbackFlag] = await Promise.all([
     fetchLiveNetworkInfo(network),
     simulateRead<Record<string, unknown>>(
       "testnet",
@@ -331,6 +411,7 @@ export async function fetchVaultSnapshot(
       targetVault.routerId,
       "get_adapters"
     ),
+    fetchClawbackEnabled(targetVault.id),
   ]);
 
   const venues: VenueRiskInput[] = await Promise.all(
@@ -354,9 +435,10 @@ export async function fetchVaultSnapshot(
         maxAllocationBps: Number(cfg.max_allocation_bps || 0),
         maxAbsoluteCap: Number(cfg.max_absolute_cap || 0),
         realAssets: Number(m.real_assets || 0),
+        principal: Number(m.principal || 0),
         riskTier: Number(cfg.risk_tier || 2),
         exitProfile: getExitProfile(tag),
-        hasClawbackFlag: false,
+        hasClawbackFlag,
       };
     })
   );
@@ -562,7 +644,17 @@ async function submitContractCall(
 
   let prepared: ReturnType<TransactionBuilder["build"]>;
   try {
-    prepared = await server.prepareTransaction(tx);
+    const sim = await server.simulateTransaction(tx);
+    if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+    // A rolled-back exit rehearsal leaves entries that simulation does not count as writes but the network does.
+    const res = sim.transactionData.build().resources;
+    sim.transactionData.setResources(
+      Math.ceil(res.instructions * 1.05),
+      res.diskReadBytes,
+      res.writeBytes + 2_048
+    );
+    sim.minResourceFee = String(BigInt(sim.minResourceFee) * 2n);
+    prepared = SorobanRpc.assembleTransaction(tx, sim).build();
   } catch (err) {
     throw formatContractError(err);
   }
@@ -1755,9 +1847,11 @@ export async function executeCheckPriceAnchor(userAddress: string): Promise<stri
   return submitContractCall(userAddress, getActiveVault().routerId, "check_price_anchor", []);
 }
 
-export async function executeRouteIdle(userAddress: string, maxHops = 6): Promise<string> {
-  return submitContractCall(userAddress, getActiveVault().routerId, "route_idle", [
-    nativeToScVal(maxHops, { type: "u32" }),
+/** One venue per transaction: the router rehearses its exit first, and sends nothing if the test fails. */
+export async function executeRouteTo(userAddress: string, adapterId: string): Promise<string> {
+  return submitContractCall(userAddress, getActiveVault().routerId, "route_to", [
+    new Address(adapterId).toScVal(),
+    nativeToScVal(10n ** 18n, { type: "i128" }),
   ]);
 }
 
@@ -2416,111 +2510,94 @@ async function simulateRawProbe(
   return { ok: true, latencyMs, rawOutcome: String(decoded) };
 }
 
+/**
+ * Simulation records the required signatures without checking them, so the owner and curator probes below
+ * run as if the real key had signed. A block there means the contract stops the key holder too.
+ */
 export async function runLiveOnChainAttackLab(
   network: NetworkMode = "testnet"
 ): Promise<LiveAttackProbeResult[]> {
   const xlmRouter = VAULTS.xlm.routerId;
-  const usdcRouter = VAULTS.usdc.routerId;
-  const eurRouter = VAULTS.eur.routerId;
-  const defindexAdapter =
-    VANE_CONTRACTS.adapters.defindex ||
-    "CAH2MOSP2KJJIXKZGZTZKHX6S3COONWAAVNFDMJA2PNVOP6I5WZPUW7N";
-
-  const nowSec = Math.floor(Date.now() / 1000) + 3600;
-  const forgedSig = new Uint8Array(3309);
-
-  const probes = await Promise.all([
-    (async (): Promise<LiveAttackProbeResult> => {
-      const r = await simulateRawProbe(network, xlmRouter, "pq_emergency_pause", [
-        nativeToScVal(true, { type: "bool" }),
-        nativeToScVal(0n, { type: "u64" }),
-        nativeToScVal(BigInt(nowSec), { type: "u64" }),
-        nativeToScVal(forgedSig, { type: "bytes" }),
-      ]);
-      const passed =
-        !r.ok &&
-        (r.rawOutcome.includes("#28") ||
-          r.rawOutcome.includes("#29") ||
-          r.rawOutcome.includes("Error(Crypto"));
-      return {
-        id: "cap87-pq",
-        title: "CAP-87 Forged ML-DSA-65 PQ Pause",
-        target: "vXLM Router",
-        contractId: xlmRouter,
-        expectedGuard: "Reject forged 3,309B FIPS-204 signature",
-        passed,
-        latencyMs: r.latencyMs,
-        rawOutcome: r.rawOutcome,
-      };
-    })(),
-    (async (): Promise<LiveAttackProbeResult> => {
-      const r = await simulateRawProbe(network, eurRouter, "accept_upgrade", []);
-      const passed =
-        !r.ok && (r.rawOutcome.includes("#33") || r.rawOutcome.includes("Error(Auth"));
-      return {
-        id: "timelock-upgrade-bypass",
-        title: "Bypass 24h WASM Upgrade Timelock",
-        target: "vEUR Router",
-        contractId: eurRouter,
-        expectedGuard: "Revert NoPendingUpgrade (#33)",
-        passed,
-        latencyMs: r.latencyMs,
-        rawOutcome: r.rawOutcome,
-      };
-    })(),
-    (async (): Promise<LiveAttackProbeResult> => {
-      const r = await simulateRawProbe(network, xlmRouter, "force_deallocate", [
-        new Address(DUMMY_SOURCE).toScVal(),
-        new Address(defindexAdapter).toScVal(),
-        nativeToScVal(10_000_000n, { type: "i128" }),
-      ]);
-      const passed = !r.ok && r.rawOutcome.includes("#32");
-      return {
-        id: "force-deallocate-grief",
-        title: "Permissionless Force-Deallocate on Healthy Pool",
-        target: "vXLM Router",
-        contractId: xlmRouter,
-        expectedGuard: "Revert DeallocateNotPermitted (#32)",
-        passed,
-        latencyMs: r.latencyMs,
-        rawOutcome: r.rawOutcome,
-      };
-    })(),
-    (async (): Promise<LiveAttackProbeResult> => {
-      const r = await simulateRawProbe(network, usdcRouter, "accept_fee_increase", []);
-      const passed = !r.ok && r.rawOutcome.includes("#26");
-      return {
-        id: "timelock-fee-bypass",
-        title: "Bypass 24h Fee Increase Timelock",
-        target: "vUSDC Router",
-        contractId: usdcRouter,
-        expectedGuard: "Revert NoPendingFee (#26)",
-        passed,
-        latencyMs: r.latencyMs,
-        rawOutcome: r.rawOutcome,
-      };
-    })(),
-    (async (): Promise<LiveAttackProbeResult> => {
-      const r = await simulateRawProbe(network, usdcRouter, "set_max_rate_bps", [
-        nativeToScVal(25_000, { type: "u32" }),
-      ]);
-      const passed =
-        !r.ok &&
-        (r.rawOutcome.includes("#5") ||
-          r.rawOutcome.includes("#2") ||
-          r.rawOutcome.includes("Error(Auth"));
-      return {
-        id: "max-rate-ceiling",
-        title: "Max Rate > 200% APR Ceiling",
-        target: "vUSDC Router",
-        contractId: usdcRouter,
-        expectedGuard: "Reject unauthorized / out-of-bounds rate",
-        passed,
-        latencyMs: r.latencyMs,
-        rawOutcome: r.rawOutcome,
-      };
-    })(),
+  const [nonce, adapters] = await Promise.all([
+    simulateRead<bigint>(network, xlmRouter, "guardian_pq_nonce"),
+    simulateRead<Array<Record<string, unknown>>>(network, xlmRouter, "get_adapters"),
   ]);
+  const target = adapters[0];
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  const u32 = (n: number) => nativeToScVal(n, { type: "u32" });
 
-  return probes;
+  const probes: Array<{
+    id: string;
+    title: string;
+    method: string;
+    args: xdr.ScVal[];
+    expectedGuard: string;
+    expect: string;
+  }> = [
+    {
+      id: "cap87-pq",
+      title: "Pause the vault with a forged post-quantum signature",
+      method: "pq_emergency_pause",
+      // The live nonce, so the call reaches signature verification.
+      args: [
+        nativeToScVal(true, { type: "bool" }),
+        nativeToScVal(BigInt(nonce), { type: "u64" }),
+        nativeToScVal(deadline, { type: "u64" }),
+        nativeToScVal(new Uint8Array(3309), { type: "bytes" }),
+      ],
+      expectedGuard: "ML-DSA-65 verification fails",
+      expect: "Error(Crypto",
+    },
+    {
+      id: "owner-fee",
+      title: "Owner key doubles the fee without notice",
+      method: "set_performance_fee_bps",
+      args: [u32(2_000)],
+      expectedGuard: "TimelockRequired (#19)",
+      expect: "Error(Contract, #19)",
+    },
+    {
+      id: "curator-cap",
+      title: "Curator key sends everything to one venue",
+      method: "set_adapter_caps",
+      args: [
+        new Address(String(target.adapter)).toScVal(),
+        u32(10_000),
+        nativeToScVal(BigInt(String(target.max_absolute_cap)) * 10n, { type: "i128" }),
+        u32(0),
+      ],
+      expectedGuard: "TimelockRequired (#19)",
+      expect: "Error(Contract, #19)",
+    },
+    {
+      id: "curator-exit-floor",
+      title: "Curator key switches off the exit test",
+      method: "set_min_exit_bps",
+      args: [u32(0)],
+      expectedGuard: "TimelockRequired (#19)",
+      expect: "Error(Contract, #19)",
+    },
+    {
+      id: "max-rate-ceiling",
+      title: "Curator key lifts the yield speed limit past 200%",
+      method: "set_max_rate_bps",
+      args: [u32(25_000)],
+      expectedGuard: "InvalidConfig (#5)",
+      expect: "Error(Contract, #5)",
+    },
+  ];
+
+  return Promise.all(
+    probes.map(async ({ method, args, expect, ...probe }) => {
+      const r = await simulateRawProbe(network, xlmRouter, method, args);
+      return {
+        ...probe,
+        target: "vXLM Router",
+        contractId: xlmRouter,
+        passed: !r.ok && r.rawOutcome.includes(expect),
+        latencyMs: r.latencyMs,
+        rawOutcome: r.rawOutcome,
+      };
+    })
+  );
 }

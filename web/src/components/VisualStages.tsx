@@ -78,7 +78,7 @@ export function HeroRoutingWorkbench({
               </span>
             </div>
             <div>
-              <span className="text-[var(--muted)]">Net APY </span>
+              <span className="text-[var(--muted)]">Est. APY </span>
               <span className="font-semibold text-[var(--accent)]">
                 {formatApy(blendedApyBps)}
               </span>
@@ -282,7 +282,7 @@ export function UtilizationCeilingMonitor({ venues = [] }: { venues?: VenueRiskI
 }
 
 export function FeeDragAreaChart({
-  blendedApyBps = 650,
+  blendedApyBps = 0,
   performanceFeeBps = 1000,
 }: {
   blendedApyBps?: number;

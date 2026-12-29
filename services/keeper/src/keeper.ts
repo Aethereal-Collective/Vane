@@ -13,6 +13,7 @@ import {
 import { dispatchAlert, type AlertConfig } from "./alerts";
 import {
   planWaterFillRebalances,
+  riskAdjustedScore,
   type RebalanceMove,
   type VaultStateSnapshot,
   type VenueSnapshot,
@@ -44,7 +45,7 @@ export interface KeeperCycleResult {
   paused: boolean;
   anchorHealthy: boolean;
   harvestedTx?: string;
-  routeIdleTx?: string;
+  routeTxs: string[];
   rebalanceTxs: string[];
   plannedMoves: RebalanceMove[];
   alertsSent: number;
@@ -104,7 +105,17 @@ async function submitSignedCall(
     .addOperation(contract.call(method, ...args))
     .setTimeout(60)
     .build();
-  const prepared = await server.prepareTransaction(tx);
+  const sim = await server.simulateTransaction(tx);
+  if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+  // A rolled-back exit rehearsal leaves entries that simulation does not count as writes but the network does.
+  const res = sim.transactionData.build().resources;
+  sim.transactionData.setResources(
+    Math.ceil(res.instructions * 1.05),
+    res.diskReadBytes,
+    res.writeBytes + 2_048
+  );
+  sim.minResourceFee = String(BigInt(sim.minResourceFee) * 2n);
+  const prepared = SorobanRpc.assembleTransaction(tx, sim).build();
   prepared.sign(signer);
   const sent = await server.sendTransaction(prepared);
   if (sent.status === "ERROR") {
@@ -221,10 +232,10 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     const instanceKey = xdr.LedgerKey.contractData(
       new xdr.LedgerKeyContractData({
         contract: xdr.ScAddress.scAddressTypeContract(
-          StrKey.decodeContract(routerId) as unknown as xdr.Hash
+          StrKey.decodeContract(routerId) as unknown as xdr.ContractId
         ),
         key: xdr.ScVal.scvLedgerKeyContractInstance(),
-        durability: xdr.ContractDataDurability.persistent(),
+        durability: xdr.ContractDataDurability.persistent,
       })
     );
     const entriesRes = await server.getLedgerEntries(instanceKey);
@@ -281,7 +292,7 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
 
   const rebalanceTxs: string[] = [];
   let harvestedTx: string | undefined;
-  let routeIdleTx: string | undefined;
+  const routeTxs: string[] = [];
 
   if (!dryRun && env.ALLOCATOR_SECRET && !vault.paused && pegHealthy) {
     const signer = Keypair.fromSecret(env.ALLOCATOR_SECRET);
@@ -293,9 +304,18 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
 
     const targetBuffer = (vault.totalAssets * BigInt(vault.idleBufferBps)) / 10_000n;
     if (vault.idleAssets > targetBuffer + minMoveUsd * SCALE_STROOPS) {
-      routeIdleTx = await submitSignedCall(server, passphrase, signer, routerId, "route_idle", [
-        nativeToScVal(6, { type: "u32" }),
-      ]);
+      // One venue per transaction: the router rehearses the exit and sends nothing if the test fails.
+      const ranked = venues
+        .filter((v) => v.status === "Active")
+        .sort((a, b) => riskAdjustedScore(b.apyBps, b.riskTier) - riskAdjustedScore(a.apyBps, a.riskTier));
+      for (const v of ranked) {
+        routeTxs.push(
+          await submitSignedCall(server, passphrase, signer, routerId, "route_to", [
+            new Address(v.adapter).toScVal(),
+            nativeToScVal(vault.idleAssets, { type: "i128" }),
+          ])
+        );
+      }
     }
 
     for (const move of plannedMoves) {
@@ -327,7 +347,7 @@ export async function runKeeperCycle(env: KeeperEnv): Promise<KeeperCycleResult>
     paused: vault.paused,
     anchorHealthy,
     harvestedTx,
-    routeIdleTx,
+    routeTxs,
     rebalanceTxs,
     plannedMoves,
     alertsSent,

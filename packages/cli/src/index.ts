@@ -18,7 +18,7 @@ async function main() {
   const parsed = parseCliArgs(process.argv.slice(2));
   if (parsed.command === "help") {
     console.log(
-      "Vane Operator CLI\nCommands: status, adapters, roles, position <ADDR>, harvest, check-anchor, reset-anchor, route-idle [HOPS], rebalance <FROM> <TO> <AMT>, pause <true|false>, force-impair <ADAPTER>, impair-unwind <ADAPTER>, accept-cap <ADAPTER>, revoke-cap <ADAPTER>, sweep-excess <TO>, sweep-other <TOKEN> <TO>\nFlags: --dry-run (default), --send"
+      "Vane Operator CLI\nCommands: status, adapters, roles, position <ADDR>, harvest, check-anchor, reset-anchor, route-to <ADAPTER> <MAX>, exit-leg <ADAPTER>, rebalance <FROM> <TO> <AMT>, pause <true|false>, force-impair <ADAPTER>, impair-unwind <ADAPTER>, accept-cap <ADAPTER>, revoke-cap <ADAPTER>, sweep-excess <TO>, sweep-other <TOKEN> <TO>\nFlags: --dry-run (default), --send"
     );
     return;
   }

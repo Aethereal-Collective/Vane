@@ -17,7 +17,7 @@ Vane's security architecture combines defense-in-depth vault accounting guards w
 - **Asymmetric Timelocks:** `0s` instant cap cuts and fee reductions; `24h` (`86,400s`) timelocked cap hikes, fee increases, timelock reductions, and WASM upgrades (`submit_upgrade` / `accept_upgrade`) with Guardian revocation.
 
 ### 3. Protocol 30 ("Bell") Post-Quantum Guardian (`CAP-87`)
-- Active across all 3 live vaults (`vUSDC`, `vXLM`, `vEUR`) with a `1,952`-byte NIST FIPS-204 `ML-DSA-65` public key.
+- Active on the main vault (`vXLM`) with a `1,952`-byte NIST FIPS-204 `ML-DSA-65` public key.
 - `pq_emergency_pause` and `pq_force_mark_impaired` bind `network_id`, contract address, `nonce` (`InvalidPqNonce`), and `deadline` (`SignatureExpired`) and verify signatures directly via `env.crypto().ml_dsa_65_verify`.
 
 ### 4. Share-Price Inflation, Reentrancy & Safe Offboarding
@@ -26,16 +26,17 @@ Vane's security architecture combines defense-in-depth vault accounting guards w
 - **Safe Strategy Offboarding:** Explicit adapter lifecycle states (`Active`, `WindDown`, `Impaired`, `Removed`) plus `90%` utilization hard cap (`MAX_UTIL_HARD_CAP_BPS = 9_000`) and permissionless `force_deallocate` when an adapter is `WindDown` or over-utilized.
 - **High-Water Mark (HWM) Fees:** Performance fees accrue strictly above `high_water_mark`.
 
+- **Exit Rehearsal (`min_exit_bps`):** No venue is funded unless a rolled-back deposit and full withdrawal returns at least 99% in the same transaction. Results carry a one-time salt, so a venue cannot forge a pass. The floor can only rise while the timelock is active.
+- **Degraded Withdrawals (`withdraw_degraded`):** A venue that stops answering cannot block withdrawals from the rest of the vault.
+- **Fees Never Reach Old Gains:** The high-water mark advances while the fee is zero, and gains are settled at the old rate before a new rate applies.
+
 ### 5. Soroban-Specific Protections
 - **Authorization & CEI:** Every privileged call verifies `caller.require_auth()` and follows Checks-Effects-Interactions before external SEP-41 or adapter CPI calls.
 - **Self-Extending TTL & Checked Math:** Mutating calls extend instance/persistent storage TTL; all arithmetic uses checked `i128` math.
 
 ### 6. Automated Verification & Mutation Testing
-- Full results are documented in [docs/UAT.md](docs/UAT.md):
-  - `105+` Rust contract unit, invariant, and adversarial tests (`cargo test`).
-  - `10/10` automated mutation tests KILLED (`scripts/mutation_test.mjs`).
-  - `29/29` live Stellar Testnet RPC UAT checks (`npm run uat:live`).
-  - `36/36` Web Vitest, `35/35` Live UI E2E, `30/30` Live Edge-Case & Security E2E, `3/3` `@vane/mcp`, `4/4` `@vane/sdk`, and `2/2` `@vane/cli` tests.
+- Commands and current results are kept in one place: [docs/UAT.md](docs/UAT.md).
+- Not audited by an external firm. Known limits are listed in the [README](README.md#limits).
 
 ## Reporting a Vulnerability
 Please open a private security advisory on the repository or contact the maintainers directly before public disclosure. Never commit secret keys (`S...`) or `.env` files.

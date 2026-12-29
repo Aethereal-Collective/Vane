@@ -234,7 +234,7 @@ export function VaultBreakdownPanel({
               </ResponsiveContainer>
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 leading-none">
                 <div className="font-mono text-[10px] tracking-wider text-[var(--muted)]">
-                  Net APY
+                  Est. APY
                 </div>
                 <div className="font-mono text-base font-semibold text-[var(--fg)]">
                   <NumberTicker

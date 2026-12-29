@@ -24,13 +24,13 @@ const HORIZON_URL = process.env.HORIZON_URL || "https://horizon-testnet.stellar.
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 
-const FALLBACK_ROUTER_ID = "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ";
+const FALLBACK_ROUTER_ID = "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN";
 const FALLBACK_ADAPTERS = {
-  blend: "CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3",
-  defindex: "CAH2MOSP2KJJIXKZGZTZKHX6S3COONWAAVNFDMJA2PNVOP6I5WZPUW7N",
-  soroswap: "CA6S3RQNP32B32YV6TKYMGP6ICUMWO37O5QUV7BKCDYA3HJFODV3NCBV",
-  soroswap_b: "CBBTNGYZARFPQHERVW6LT7DD3EGCCTHGBMMDJL5HD2KHMWOSS4MWX2X2",
-  aquarius: "CBIVBKNFJ3CGK55LPIPUXQLKC7BN2WISOXAB5Q5G5UAKRMSAYZRQMFF4",
+  blend: "CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP",
+  defindex: "CCHVQROUOZ3SIFECSY5KTDT7BY4QRZ2PZF4FD5K2CZQ7HXJ3IPYLYFDV",
+  soroswap: "CAFHL3V553V6IF4LBKLJ5RPLBMQGNZZ4DVCGLQW6PUWRQSCLHWEUMZUD",
+  soroswap_b: "CCMCVZPBHTIWTXN6NCKXPV647PO2DOHJBFHQ7HLYD42GWV6TMOZW3GFB",
+  aquarius: "CBBCSN7UHS6NA3T2H52F5HN26DA3IIP6KVL2UF4EFKPX3SG52S2AEJE6",
 };
 
 function loadWebEnv() {
@@ -81,7 +81,7 @@ async function simRead(contractId, method, args = [], source = DUMMY_SOURCE) {
   return scValToNative(xdr.ScVal.fromXDR(retval, "base64"));
 }
 
-async function simExpectReject(contractId, method, args = [], source = DUMMY_SOURCE) {
+async function simExpectReject(contractId, method, args, source, expected) {
   const contract = new Contract(contractId);
   const tx = new TransactionBuilder(new Account(source, "0"), {
     fee: "100",
@@ -94,6 +94,9 @@ async function simExpectReject(contractId, method, args = [], source = DUMMY_SOU
   const res = await rpcCall("simulateTransaction", { transaction: tx.toXDR() });
   if (!res?.error) {
     throw new Error(`Expected ${method} to reject, but simulation succeeded`);
+  }
+  if (!res.error.includes(expected)) {
+    throw new Error(`${method} rejected for the wrong reason: ${res.error.split("\n")[0]}`);
   }
   return res.error;
 }
@@ -191,7 +194,7 @@ async function main() {
     const ts = BigInt(await simRead(routerId, "total_shares"));
     const sp = BigInt(await simRead(routerId, "share_price"));
     if (ta <= 0n || ts <= 0n || sp <= 0n) throw new Error("unexpected zero router metrics");
-    return `total_assets=${Number(ta) / 1e7} USDC, total_shares=${ts}, share_price=${Number(sp) / 1e7}`;
+    return `total_assets=${Number(ta) / 1e7} XLM, total_shares=${ts}, share_price=${Number(sp) / 1e7}`;
   });
 
   await check("Router 24h governance timelock (86400s)", async () => {
@@ -214,7 +217,7 @@ async function main() {
     const wAddr = encodeMuxedContractAddress(routerId, 1042);
     if (!wAddr.startsWith("W") || wAddr.length !== 69) throw new Error(`invalid W-address: ${wAddr}`);
     if (vol <= 0n) throw new Error(`expected positive muxed volume for 1042, got ${vol}`);
-    return `${wAddr.slice(0, 14)}...${wAddr.slice(-6)} volume=${Number(vol) / 1e7} USDC`;
+    return `${wAddr.slice(0, 14)}...${wAddr.slice(-6)} volume=${Number(vol) / 1e7} XLM`;
   });
 
   await check("Router registered adapters & Blend WindDown guard", async () => {
@@ -232,7 +235,7 @@ async function main() {
   for (const [tag, cid] of Object.entries(adapterIds)) {
     await check(`Live CPI adapter metrics (${tag})`, async () => {
       const m = await simRead(cid, "metrics");
-      return `tag=${m.protocol_tag}, apy=${m.apy_bps}bps, util=${m.utilization_bps}bps, real=${Number(m.real_assets) / 1e7} USDC`;
+      return `tag=${m.protocol_tag}, apy=${m.apy_bps}bps, util=${m.utilization_bps}bps, real=${Number(m.real_assets) / 1e7} XLM`;
     });
   }
 
@@ -295,7 +298,8 @@ async function main() {
         nativeToScVal(100_000_000n, { type: "i128" }),
         nativeToScVal(1n, { type: "i128" }),
       ],
-      roles?.allocator || DUMMY_SOURCE
+      roles?.allocator || DUMMY_SOURCE,
+      "Error(Contract, #"
     );
     return `rejected as expected: ${err.slice(0, 60)}`;
   });
@@ -305,7 +309,8 @@ async function main() {
       routerId,
       "set_timelock",
       [nativeToScVal(9_999_999, { type: "u64" })],
-      roles?.owner || DUMMY_SOURCE
+      roles?.owner || DUMMY_SOURCE,
+      "Error(Contract, #5)"
     );
     return `rejected as expected: ${err.slice(0, 60)}`;
   });
@@ -318,11 +323,12 @@ async function main() {
       "pq_emergency_pause",
       [
         nativeToScVal(true, { type: "bool" }),
-        nativeToScVal(99999, { type: "u64" }),
+        nativeToScVal(BigInt(await simRead(routerId, "guardian_pq_nonce")), { type: "u64" }),
         nativeToScVal(deadline, { type: "u64" }),
         nativeToScVal(forgedSig, { type: "bytes" }),
       ],
-      DUMMY_SOURCE
+      DUMMY_SOURCE,
+      "Error(Crypto"
     );
     return `rejected as expected: ${err.slice(0, 60)}`;
   });
@@ -336,7 +342,8 @@ async function main() {
         new Address(adapterIds.blend).toScVal(),
         nativeToScVal(500_000_000_000n, { type: "i128" }),
       ],
-      roles?.allocator || DUMMY_SOURCE
+      roles?.allocator || DUMMY_SOURCE,
+      "Error(Contract, #"
     );
     return `rejected as expected: ${err.slice(0, 60)}`;
   });

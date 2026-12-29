@@ -23,10 +23,33 @@ import {
   formatVaultAmount,
   getPoolTvlUsd,
   getVenueYieldSplit,
+  hasLiveRate,
+  isLpVenue,
+  measuredResultPct,
   type VenueRiskInput,
 } from "../lib/risk";
 import type { LiveVaultState } from "../lib/stellar";
 import { ProtocolLogo, getVenueLogoPath } from "./ProtocolLogo";
+
+function RateSource({ venue }: { venue: VenueRiskInput }) {
+  const result = measuredResultPct(venue);
+  return (
+    <>
+      <div className="text-[10px] text-[var(--muted)]">
+        {hasLiveRate(venue) ? "Live pool rate" : "Curator estimate"}
+      </div>
+      {result !== null && (
+        <div
+          className={`text-[10px] ${result < -0.05 ? "font-semibold text-[var(--danger)]" : "text-[var(--muted)]"}`}
+          title="Position value now compared with what the vault put in"
+        >
+          Actual {result >= 0 ? "+" : ""}
+          {result.toFixed(2)}%
+        </div>
+      )}
+    </>
+  );
+}
 
 interface VenueRiskTableProps {
   activeVault?: VaultRegistryEntry;
@@ -115,7 +138,7 @@ export function VenueRiskTable({
                 <div>
                   <div className="text-[10px] text-[var(--muted)]">APY / Adj</div>
                   <div className="font-semibold text-[var(--positive)]">{formatApy(venue.apyBps)}</div>
-                  <div className="text-[10px] text-[var(--muted)]">{formatApy(risk.riskAdjustedApyBps)}</div>
+                  <RateSource venue={venue} />
                 </div>
                 <div>
                   <div className="text-[10px] text-[var(--muted)]">Alloc / Cap</div>
@@ -132,7 +155,7 @@ export function VenueRiskTable({
                 <div>
                   <div className="text-[10px] text-[var(--muted)]">Util / Score</div>
                   <div className={risk.utilizationHealthy ? "text-[var(--fg)]" : "font-semibold text-[var(--danger)]"}>
-                    {utilPct.toFixed(1)}%
+                    {hasLiveRate(venue) ? `${utilPct.toFixed(1)}%` : "n/a"}
                   </div>
                   <div className="text-[10px] text-[var(--muted)]">{risk.score}/100</div>
                 </div>
@@ -267,6 +290,7 @@ export function VenueRiskTable({
                         Adj {formatApy(risk.riskAdjustedApyBps)}
                         {venue.utilizationBps > 9500 ? " / Kink >95%" : ""}
                       </div>
+                      <RateSource venue={venue} />
                     </TableCell>
 
                     <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums">
@@ -298,7 +322,12 @@ export function VenueRiskTable({
                       </div>
                     </TableCell>
 
-                    {!compact && (
+                    {!compact && !hasLiveRate(venue) && (
+                      <TableCell className="px-3 py-2.5 font-mono text-xs text-[var(--muted)]">
+                        {isLpVenue(venue) ? "n/a, two-asset pool" : "n/a"}
+                      </TableCell>
+                    )}
+                    {!compact && hasLiveRate(venue) && (
                       <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums">
                         <div
                           className={
@@ -330,7 +359,7 @@ export function VenueRiskTable({
 
                     {!compact && (
                       <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums text-[var(--fg)] whitespace-nowrap">
-                        {(venue.backstopBps / 100).toFixed(1)}%
+                        {hasLiveRate(venue) ? `${(venue.backstopBps / 100).toFixed(1)}%` : "n/a"}
                       </TableCell>
                     )}
 

@@ -178,8 +178,8 @@ async function runPhaseA() {
     },
     {
       name: "UI Parity: Verify Blend v2.1 contract -> open_legal verify",
-      prompt: "cek kontrak CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3",
-      check: (r) => r.status === 200 && JSON.stringify(r.dataCards).includes("CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3"),
+      prompt: "cek kontrak CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP",
+      check: (r) => r.status === 200 && JSON.stringify(r.dataCards).includes("CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP"),
     },
     {
       name: "Protocol 30 & Blend v2.1 safety check -> zero em-dash & zero [object Object]",
@@ -341,7 +341,7 @@ async function runPhaseB() {
     record("UI Parity: Agent 'sembunyikan saldo' masks balances", isHidden, `masked=${isHidden}`);
 
     // 6. Verify Blend v2.1 Contract auto-fill
-    await sendAgentMsg(page, "cek kontrak CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3", "Open Contract Verify");
+    await sendAgentMsg(page, "cek kontrak CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP", "Open Contract Verify");
     await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Open Contract Verify")').click();
     await page.waitForFunction(
       () => window.location.pathname.includes("/verify") && document.body.innerText.includes("Verified Official Vane Resource"),

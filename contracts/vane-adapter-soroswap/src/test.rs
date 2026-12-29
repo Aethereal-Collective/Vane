@@ -352,3 +352,57 @@ fn test_soroswap_adapter_ceil_fee_k_invariant_odd_stroops() {
         "Soroswap ceiling-fee K invariant violated: lhs={lhs}, rhs={rhs}, out={out}"
     );
 }
+
+/// Stands in for the router: adapters accept calls only from their router contract.
+#[contract]
+pub struct CallerRouter;
+#[contractimpl]
+impl CallerRouter {
+    pub fn rehearse(env: Env, adapter: Address, amount: i128, salt: u32) -> u32 {
+        match VaneSoroswapAdapterClient::new(&env, &adapter).try_rehearse_exit(&amount, &salt) {
+            Err(Err(soroban_sdk::InvokeError::Contract(c))) => c,
+            _ => 0,
+        }
+    }
+}
+
+#[test]
+fn test_rehearse_exit_reports_round_trip_cost_and_rolls_back() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let admin = Address::generate(&env);
+    let router = env.register(CallerRouter, ());
+    let t0 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let t1 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let pair_id = env.register(MockSoroswapPair, ());
+    StellarAssetClient::new(&env, &t0).mint(&pair_id, &10_000_0000000);
+    StellarAssetClient::new(&env, &t1).mint(&pair_id, &10_000_0000000);
+    MockSoroswapPairClient::new(&env, &pair_id).init(
+        &t0, &t1, &10_000_0000000, &10_000_0000000, &10_000_0000000,
+    );
+    let id = env.register(
+        VaneSoroswapAdapter,
+        (
+            admin,
+            router.clone(),
+            t1.clone(),
+            pair_id,
+            String::from_str(&env, "LP"),
+            Symbol::new(&env, "soroswap"),
+            1u32,
+            810u32,
+            5200u32,
+            1350u32,
+        ),
+    );
+    let adapter = VaneSoroswapAdapterClient::new(&env, &id);
+    StellarAssetClient::new(&env, &t1).mint(&router, &500_0000000);
+
+    let code = CallerRouterClient::new(&env, &router).rehearse(&id, &500_0000000, &77);
+    assert_eq!(code >> REHEARSAL_BPS_BITS, 77);
+    let bps = code & 0x3FFF;
+    // Two 0.3% swaps on half the position plus price impact.
+    assert!((9_900..10_000).contains(&bps), "{}", bps);
+    assert_eq!(TokenClient::new(&env, &t1).balance(&router), 500_0000000);
+    assert_eq!(adapter.real_assets(), 0);
+}

@@ -76,6 +76,55 @@ const MUTANTS = [
     replace: "if false && nonce != current_nonce {\n            return Err(RouterError::InvalidPqNonce);\n        }",
     filter: "test_uat_hack_cap87_expired_deadline_and_wrong_nonce_pq_pause_rejected",
   },
+  {
+    id: "M11_EXIT_FLOOR",
+    desc: "Fund a venue whose rehearsed exit is below the floor",
+    target: "if recovered_bps >= required_bps {",
+    replace: "if true || recovered_bps >= required_bps {",
+    filter: "venue_that_cannot_pay_back_gets_no_money",
+  },
+  {
+    id: "M12_EXIT_FLOOR_OFF_BY_ONE",
+    desc: "Accept a result one bps under the floor",
+    target: "if recovered_bps >= required_bps {",
+    replace: "if recovered_bps + 1 >= required_bps {",
+    filter: "passing_venue_is_funded_and_refusal",
+  },
+  {
+    id: "M13_REHEARSAL_SALT",
+    desc: "Trust any contract error as a rehearsal result",
+    target: "&& e.get_code() >> REHEARSAL_BPS_BITS == salt =>",
+    replace: "&& (true || e.get_code() >> REHEARSAL_BPS_BITS == salt) =>",
+    filter: "a_venue_cannot_forge_a_passing_rehearsal",
+  },
+  {
+    id: "M14_REBALANCE_EXIT",
+    desc: "Skip the exit test on rebalance",
+    target: "if !Self::exit_is_proven(&env, &to_adapter, deploy_amt)? {",
+    replace: "if false && !Self::exit_is_proven(&env, &to_adapter, deploy_amt)? {",
+    filter: "rebalance_into_unproven_venue_is_rejected",
+  },
+  {
+    id: "M15_EXIT_FLOOR_RATCHET",
+    desc: "Let the curator lower the floor under a timelock",
+    target: "if min_exit_bps < Self::min_exit_bps(env.clone())",
+    replace: "if false && min_exit_bps < Self::min_exit_bps(env.clone())",
+    filter: "floor_only_tightens_once_timelocked",
+  },
+  {
+    id: "M16_DEGRADED_BYPASS",
+    desc: "Allow the degraded exit while every venue answers",
+    target: "        if !degraded {\n            return Err(RouterError::VaultNotDegraded);",
+    replace: "        if false && !degraded {\n            return Err(RouterError::VaultNotDegraded);",
+    filter: "broken_venue_does_not_trap_depositors",
+  },
+  {
+    id: "M17_ZERO_FEE_HWM",
+    desc: "Leave the high-water mark behind at a zero fee",
+    target: "total_shares > 0 && fee_bps == 0 {",
+    replace: "total_shares > 0 && fee_bps == 0 && false {",
+    filter: "a_new_fee_never_reaches_old_gains",
+  },
 ];
 
 const original = readFileSync(LIB_PATH, "utf8");
@@ -109,7 +158,13 @@ try {
       }
       survived += 1;
       console.error(`[SURVIVED] ${m.id} (${Date.now() - t0}ms): ${m.desc}`);
-    } catch {
+    } catch (err) {
+      // Only a failing test kills a mutant. A compile error proves nothing.
+      if (!String(err.stdout).includes("test result: FAILED")) {
+        console.error(`[ERROR] ${m.id} did not reach the test: ${String(err.stderr).slice(-400)}`);
+        process.exitCode = 1;
+        break;
+      }
       killed += 1;
       console.log(`[KILLED]   ${m.id} (${Date.now() - t0}ms): ${m.desc}`);
     } finally {

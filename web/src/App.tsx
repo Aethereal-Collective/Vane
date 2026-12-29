@@ -28,6 +28,7 @@ import {
 } from "./components/ComplianceModals";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { DocsPortal, type DocChapterId } from "./components/DocsPortal";
+import { ExitReportPanel } from "./components/ExitReportPanel";
 import { FaqSection } from "./components/FaqSection";
 import { LegalPortal, type LegalDocId } from "./components/LegalPortal";
 import { OpsConsole } from "./components/OpsConsole";
@@ -251,7 +252,7 @@ export default function App() {
   });
 
   const [simAmount, setSimAmount] = useState<string>("10000");
-  const [securityView, setSecurityView] = useState<"firewall" | "hwm">("firewall");
+  const [securityView, setSecurityView] = useState<"exit" | "firewall" | "hwm">("exit");
 
   const [tab, setTab] = useState<ActionTab>("deposit");
   const [withdrawUnit, setWithdrawUnit] = useState<"assets" | "shares">("assets");
@@ -1828,10 +1829,10 @@ export default function App() {
                     <div className="space-y-6 lg:col-span-5">
                       <div>
                         <h1 className="text-4xl font-semibold leading-[1.04] tracking-[-0.04em] text-[var(--fg)] sm:text-[46px]">
-                          Put your idle assets to work on Stellar.
+                          Earn yield only where you can get back out.
                         </h1>
                         <p className="mt-3 text-sm leading-relaxed text-[var(--fg-body)] sm:text-base">
-                          Deposit into isolated single-asset vaults (vUSDC, vXLM, vEUR). Strict safety limits and zero deposit or withdraw fees.
+                          Vane funds a yield venue only after rehearsing the full withdrawal on-chain. A venue that fails the test gets nothing.
                         </p>
                       </div>
 
@@ -1889,11 +1890,11 @@ export default function App() {
                       {/* 3 Clean Inline Metrics */}
                       <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] font-mono tabular-nums">
                         <div className="min-w-0 px-2.5 py-3 sm:p-4">
-                          <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">Net APY</div>
+                          <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">Est. APY</div>
                           <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--accent)]">
                             <Skeleton loading={loading && !vault}>
                               {loading && !vault ? (
-                                <span>6.53%</span>
+                                <span>...</span>
                               ) : (
                                 <NumberTicker
                                   value={weightedApyBps / 100}
@@ -1910,7 +1911,7 @@ export default function App() {
                           <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--fg)]">
                             <Skeleton loading={loading && !vault}>
                               {loading && !vault ? (
-                                <span>$2,500.00</span>
+                                <span>...</span>
                               ) : vault && currency === "USD" ? (
                                 <NumberTicker
                                   value={vault.totalAssets / 10_000_000}
@@ -2014,8 +2015,8 @@ export default function App() {
                   <div className="mx-auto max-w-[1200px] px-4 sm:px-6">
                     <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12">
                       <div className="lg:col-span-8">
-                        <h2 className="text-3xl font-medium leading-[1.06] text-[#EFEBE5] sm:text-[40px]">
-                          Built to protect your principal
+                        <h2 className="text-balance text-3xl font-medium leading-[1.06] text-[#EFEBE5] sm:text-[40px]">
+                          We test the way out before your money goes in
                         </h2>
                       </div>
 
@@ -2023,10 +2024,11 @@ export default function App() {
                         <Tabs
                           value={securityView}
                           onValueChange={(v) =>
-                            setSecurityView(v as "firewall" | "hwm")
+                            setSecurityView(v as "exit" | "firewall" | "hwm")
                           }
                         >
                           <TabsList>
+                            <TabsTrigger value="exit">Exit test</TabsTrigger>
                             <TabsTrigger value="firewall">Safety controls</TabsTrigger>
                             <TabsTrigger value="hwm">Fee curve</TabsTrigger>
                           </TabsList>
@@ -2045,6 +2047,8 @@ export default function App() {
                       >
                         {securityView === "firewall" ? (
                           <InteractiveSecurityPipeline />
+                        ) : securityView === "exit" ? (
+                          <ExitReportPanel vaultId={activeVault.id} venues={venues} />
                         ) : (
                           <AnimatedHwmChart
                             vault={vault}
@@ -2130,6 +2134,10 @@ export default function App() {
                   walletAddr={walletAddr}
                   onConnect={() => void handleConnect()}
                 />
+
+                <div className="on-dark rounded-[20px] border border-[var(--band-line)] bg-[#141311] p-5 text-[var(--fg)] sm:p-6">
+                  <ExitReportPanel vaultId={activeVault.id} venues={venues} />
+                </div>
 
                 <VenueRiskTable
                   activeVault={activeVault}

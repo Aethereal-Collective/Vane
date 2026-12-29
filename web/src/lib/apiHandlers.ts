@@ -13,7 +13,7 @@ import { getCache } from "@vercel/functions";
 import { buildLiveRiskProfile, type ProtocolRiskProfile } from "./riskGraph.js";
 
 const DEFAULT_ROUTER_ID =
-  "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ";
+  "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN";
 
 const VAULT_ROUTERS: Record<
   "usdc" | "xlm" | "eur",
@@ -21,21 +21,21 @@ const VAULT_ROUTERS: Record<
 > = {
   usdc: {
     id: "usdc",
-    routerId: "CA5DFCQON7C7CW2FOWZPM7W2O2QI3WJINJCJTNEPZFH4GO5OECWZAWD5",
+    routerId: "CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK",
     vaultName: "Vane USDC Vault",
     assetSymbol: "USDC",
     shareSymbol: "vUSDC",
   },
   xlm: {
     id: "xlm",
-    routerId: "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ",
+    routerId: "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN",
     vaultName: "Vane XLM Vault",
     assetSymbol: "XLM",
     shareSymbol: "vXLM",
   },
   eur: {
     id: "eur",
-    routerId: "CDMKDXO3XEFIR3FPZ6F6JAP3DSQ7OEGF3QE4B5VFTA7K5766GF62HUS4",
+    routerId: "CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U",
     vaultName: "Vane EUR Vault",
     assetSymbol: "EUR",
     shareSymbol: "vEUR",
@@ -315,6 +315,8 @@ export interface LiveExposurePayload {
     allocationPct: number;
     capPct: number;
     realAssets?: number;
+    principal?: number;
+    apySource?: "live-reserve" | "curator-estimate";
     realAssetsUsd: number;
     poolTvlUsd: number | null;
     mainnetReferenceTvlUsd?: number | null;
@@ -427,6 +429,8 @@ export async function fetchLiveOnChainExposure(
           allocationPct,
           capPct: Number(cfg.max_allocation_bps || 0) / 100,
           realAssets,
+          principal: Number((Number(m.principal || 0) / STROOPS).toFixed(4)),
+          apySource: tag === "blend" ? "live-reserve" as const : "curator-estimate" as const,
           realAssetsUsd,
           poolTvlUsd,
           mainnetReferenceTvlUsd,

@@ -20,19 +20,19 @@ const DEPLOYER = "GDKGQ63QUJY5YJMCXJLQQN4HOMQ2XSL5NVYZZXL4YJSPWBEVHEGFXBCL";
 
 const VAULTS = {
   usdc: {
-    router: "CA5DFCQON7C7CW2FOWZPM7W2O2QI3WJINJCJTNEPZFH4GO5OECWZAWD5",
+    router: "CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK",
     asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-    adapter: "CAAC2GN6GIMCM6QMT23TVSKLYG4X2NFOO7JCRN325GH3SMDQBKURWDPH",
+    adapter: "CBLHBAWITF2PLUATFMGKN6MD74ERRSNGOFTHGLDARRGHTFI7HN7MGQ3R",
   },
   xlm: {
-    router: "CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ",
+    router: "CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN",
     asset: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-    blendAdapter: "CCLSDFEKENCAQCWSPKZXL7K4E4XN3RB65S6HR5KK66BJKOTFTIOMFWY3",
+    blendAdapter: "CAHXXV7OA4HAVY5FZ4DYGRNILCHBWYZKRXM3SAJSMC4GKGSMSO4CAKNP",
   },
   eur: {
-    router: "CDMKDXO3XEFIR3FPZ6F6JAP3DSQ7OEGF3QE4B5VFTA7K5766GF62HUS4",
+    router: "CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U",
     asset: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
-    adapter: "CDTULLBFS2STI2MG3KVOMIER7M2IXPUAGFHB4WLKPWTSGFFDQ4EPRJIL",
+    adapter: "CCRM634IPWKKIGC7ZAP6KHQ3PIIFRLLEPAGXLGBEC2W5UJM2CR6N4NY4",
   },
 };
 
@@ -269,7 +269,7 @@ await check("Unwanted", "rebalance(A, A) self-rebalance rejected", async () => {
     new Address(VAULTS.usdc.adapter).toScVal(),
     nativeToScVal(10_000_000n, { type: "i128" }),
   ]);
-  assert(!r.ok, "self-rebalance succeeded");
+  assert(!r.ok && r.error.includes("#14"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 
@@ -277,7 +277,7 @@ await check("Unwanted", "set_max_rate_bps(25_000 > 200% APR) rejected", async ()
   const r = await sim(VAULTS.usdc.router, "set_max_rate_bps", [
     nativeToScVal(25_000, { type: "u32" }),
   ]);
-  assert(!r.ok, "out-of-bounds max_rate succeeded");
+  assert(!r.ok && r.error.includes("#5"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 
@@ -286,7 +286,7 @@ await check("Unwanted", "set_vault_metadata('', '') empty rejected", async () =>
     nativeToScVal("", { type: "string" }),
     nativeToScVal("", { type: "string" }),
   ]);
-  assert(!r.ok, "empty metadata succeeded");
+  assert(!r.ok && r.error.includes("#5"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 
@@ -294,25 +294,28 @@ await check("Unwanted", "set_vault_metadata('', '') empty rejected", async () =>
 await check("Hack", "CAP-87 forged 3,309B ML-DSA-65 pq_emergency_pause rejected", async () => {
   const sig = new Uint8Array(3309);
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  // The live nonce, so the call reaches signature verification.
+  const nonce = await sim(VAULTS.xlm.router, "guardian_pq_nonce");
   const r = await sim(VAULTS.xlm.router, "pq_emergency_pause", [
     nativeToScVal(true, { type: "bool" }),
-    nativeToScVal(0n, { type: "u64" }),
+    nativeToScVal(BigInt(nonce.value), { type: "u64" }),
     nativeToScVal(deadline, { type: "u64" }),
     nativeToScVal(sig, { type: "bytes" }),
   ]);
-  assert(!r.ok, "forged PQ pause succeeded");
+  assert(!r.ok && r.error.includes("Error(Crypto"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 
 await check("Hack", "CAP-87 expired deadline pq_emergency_pause rejected (#29)", async () => {
   const sig = new Uint8Array(3309);
+  const nonce = await sim(VAULTS.xlm.router, "guardian_pq_nonce");
   const r = await sim(VAULTS.xlm.router, "pq_emergency_pause", [
     nativeToScVal(true, { type: "bool" }),
-    nativeToScVal(0n, { type: "u64" }),
+    nativeToScVal(BigInt(nonce.value), { type: "u64" }),
     nativeToScVal(1n, { type: "u64" }),
     nativeToScVal(sig, { type: "bytes" }),
   ]);
-  assert(!r.ok, "expired PQ pause succeeded");
+  assert(!r.ok && r.error.includes("#29"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 
@@ -325,7 +328,7 @@ await check("Hack", "CAP-87 replay wrong nonce pq_emergency_pause rejected (#28)
     nativeToScVal(deadline, { type: "u64" }),
     nativeToScVal(sig, { type: "bytes" }),
   ]);
-  assert(!r.ok, "wrong nonce PQ pause succeeded");
+  assert(!r.ok && r.error.includes("#28"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 
@@ -336,7 +339,7 @@ await check("Hack", "Unauthorized emergency_pause(true) on vUSDC rejected", asyn
     [nativeToScVal(true, { type: "bool" })],
     true
   );
-  assert(!r.ok, "unauthorized pause succeeded");
+  assert(!r.ok && r.error.includes("Error(Auth"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 
@@ -350,7 +353,7 @@ await check("Hack", "Unauthorized withdraw from deployer shares rejected", async
     ],
     true
   );
-  assert(!r.ok, "unauthorized withdraw succeeded");
+  assert(!r.ok && r.error.includes("Error(Auth"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 
@@ -358,7 +361,7 @@ await check("Hack", "Unauthorized withdraw from deployer shares rejected", async
 await check("Exploit", "Permissionless force_deallocate on healthy vXLM DeFindex pool blocked (#32)", async () => {
   const r = await sim(VAULTS.xlm.router, "force_deallocate", [
     new Address(DUMMY_SOURCE).toScVal(),
-    new Address("CAH2MOSP2KJJIXKZGZTZKHX6S3COONWAAVNFDMJA2PNVOP6I5WZPUW7N").toScVal(),
+    new Address("CCHVQROUOZ3SIFECSY5KTDT7BY4QRZ2PZF4FD5K2CZQ7HXJ3IPYLYFDV").toScVal(),
     nativeToScVal(10_000_000n, { type: "i128" }),
   ]);
   assert(!r.ok && r.error.includes("#32"), `unexpected: ${r.error || r.ok}`);
@@ -379,7 +382,7 @@ await check("Exploit", "Timelock bypass accept_timelock_reduction rejected (#25)
 
 await check("Exploit", "Unauthorized accept_upgrade without pending upgrade rejected", async () => {
   const r = await sim(VAULTS.eur.router, "accept_upgrade");
-  assert(!r.ok, "accept_upgrade succeeded");
+  assert(!r.ok && r.error.includes("#33"), `unexpected: ${r.error || r.ok}`);
   return r.error;
 });
 
@@ -403,6 +406,43 @@ await check("Normal", "VaneZapper v2 quote_best_route evaluates Direct vs Multi-
   const v = r.value;
   assert(Number(v.best_amount_out) >= Number(v.direct_amount_out) && Number(v.best_amount_out) > 0, "expected best_amount_out >= direct_amount_out");
   return `best_kind=${String(v.best_kind)}, best=${String(v.best_amount_out)}, direct=${String(v.direct_amount_out)}, multi_hop=${String(v.multi_hop_amount_out)}`;
+});
+
+await check("Exit", "Every funded venue clears the 99% exit floor in a live rehearsal", async () => {
+  const lines = [];
+  for (const [id, v] of Object.entries(VAULTS)) {
+    const [floor, ad] = await Promise.all([sim(v.router, "min_exit_bps"), sim(v.router, "get_adapters")]);
+    assert(Number(floor.value) === 9900, `${id} exit floor is ${floor.value}`);
+    const legs = await Promise.all(
+      ad.value.map((a) => sim(v.router, "exit_leg", [new Address(a.adapter).toScVal()]))
+    );
+    let funded = 0;
+    for (const leg of legs) {
+      assert(leg.ok, `${id} exit_leg failed: ${leg.error}`);
+      if (BigInt(leg.value.claimed) === 0n) continue;
+      funded += 1;
+      assert(leg.value.recoverable_bps >= 9900, `${id} ${leg.value.adapter} returns ${leg.value.recoverable_bps} bps`);
+    }
+    assert(funded > 0, `${id} has no funded venue`);
+    lines.push(`${id}=${funded}/${legs.length} funded`);
+  }
+  return lines.join(", ");
+});
+
+await check("Exit", "Curator key cannot lower the exit floor (#19)", async () => {
+  const r = await sim(VAULTS.xlm.router, "set_min_exit_bps", [nativeToScVal(0, { type: "u32" })]);
+  assert(!r.ok && r.error.includes("#19"), `unexpected: ${r.error || r.ok}`);
+  return r.error;
+});
+
+await check("Exit", "withdraw_degraded refused while every venue answers (#43)", async () => {
+  const r = await sim(VAULTS.xlm.router, "withdraw_degraded", [
+    new Address(DEPLOYER).toScVal(),
+    nativeToScVal(10_000_000n, { type: "i128" }),
+    nativeToScVal(1n, { type: "i128" }),
+  ]);
+  assert(!r.ok && r.error.includes("#43"), `unexpected: ${r.error || r.ok}`);
+  return r.error;
 });
 
 const passed = results.filter((r) => r.pass).length;

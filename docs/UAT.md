@@ -4,28 +4,36 @@ Full battle-tested User Acceptance Testing across all 6 test categories (**Norma
 
 ## 1. Execution Summary
 
+Results from 29 December 2026.
+
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
-| **Smart Contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (`97`), `vane-zapper` (`11`), `vane-adapter-blend` (`4`), `vane-adapter-soroswap` (`4`), `vane-adapter-defindex` (`3`), `vane-adapter-aquarius` (`2`) | **121/121 PASSED** |
-| **Live Stellar Testnet RPC** | `cd web && npm run uat:live` | 29 live `simulateTransaction` checks against deployed `vUSDC`, `vXLM`, `vEUR`, and `VaneZapper` v2 | **29/29 PASSED** |
-| **Frontend Vitest Suite** | `cd web && npm test` | `uat_battle.test.ts` (`10`), `risk.test.ts` (`8`), `api.integration.test.ts` (`6`), `mcp.test.ts` (`5`), `smartRouter.test.ts` (`4`), `currency.test.ts` (`4`), `coreModules.test.ts` (`9`), `agentAssist.test.ts` (`12`) | **58/58 PASSED** |
-| **MCP Connector (`@vane/mcp`)** | `cd packages/mcp && npm test` | Streamable HTTP connector & 14-tool MCP schema parity | **3/3 PASSED** |
-| **Production Build** | `cd web && npm run build` | `tsc -b && vite build` | **0 errors** |
-| **Mutation Testing** | `cd web && node ../scripts/mutation_test.mjs` | 10 security-critical mutants across `lib.rs` | **10/10 KILLED (0 SURVIVED)** |
+| **Smart contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (109), `vane-zapper` (11), `vane-adapter-soroswap` (5), `vane-adapter-blend` (4), `vane-adapter-defindex` (3), `vane-adapter-aquarius` (2) | **134/134** |
+| **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 17 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **17/17 caught** |
+| **Live testnet checks** | `cd web && npm run uat:live` | Real RPC calls with exact error codes, plus an exit rehearsal of every venue | **32/32** |
+| **Zero-key verifier** | `node scripts/verify_testnet_readonly.mjs` | State, roles, storage lifetime, transaction proofs | **33/33** |
+| **Browser** | `node scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | Real Chrome with real testnet transactions | **128/128** (35 + 30 + 33 + 30) |
+| **Web units** | `cd web && npm test` | Risk, routing, API, MCP, currency, agent | **59/59** |
+| **Packages and services** | `npm test` in each folder | SDK (4), CLI (3), MCP (3), keeper (4), indexer (2) | **16/16** |
+| **Production build** | `cd web && npm run build` | `tsc -b && vite build` | **0 errors** |
 
 ---
 
-## 2. Live Stellar Testnet Vaults & Seed Proofs (`1 Asset : 1 Vault`)
+## 2. Live Stellar Testnet Vaults (`1 Asset : 1 Vault`)
 
-| Vault | Router Contract | Asset SAC | Live Seed TX |
-| :--- | :--- | :--- | :--- |
-| **Vane USDC Vault (`vUSDC`)** | `CA5DFCQON7C7CW2FOWZPM7W2O2QI3WJINJCJTNEPZFH4GO5OECWZAWD5` | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` | [25 USDC TX](https://stellar.expert/explorer/testnet/tx/4ef34abb3272fd201d221b7605a13aa007e0a0251a078a42bda8bfd99a584a3a) |
-| **Vane XLM Vault (`vXLM`)** | `CCLHPNNCH4PPMSI2IHZWRSTBT6PVUVIJA7QDWWUVZV3GBOD5KOQLNVSQ` | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | [100 XLM CAP-84 TX](https://stellar.expert/explorer/testnet/tx/1ed5ff30cfd358469b1f9258918f5fc3b4074737bc7b4913815db7a7bfdfdc6c) |
-| **Vane EUR Vault (`vEUR`)** | `CDMKDXO3XEFIR3FPZ6F6JAP3DSQ7OEGF3QE4B5VFTA7K5766GF62HUS4` | `CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ` | [2.50 EURC TX](https://stellar.expert/explorer/testnet/tx/651c4cd68755f9adeaf52eeb1e616bbb9386eece8737412a4b9154ece288d81d) |
+| Vault | Router | First deposit |
+| :--- | :--- | :--- |
+| **vXLM (main product)** | `CBDB2CZAGHCPFH36QEM3E65XSWXRQ7QZWYXM3UG7EOHNXSSGX4FAIFRN` | [1,600 XLM](https://stellar.expert/explorer/testnet/tx/b9ae55b335daa6831219564e2088c0a62e9104c4cb904a7fb0debceee57900e1) |
+| **vUSDC (experimental)** | `CAH227FQWVDI7EN3EHKSWIUZOCLMBL5TSSKO56HVL7FUXFHWGDSGLYBK` | [20 USDC](https://stellar.expert/explorer/testnet/tx/e7cb27a7d6cbdf760ef7362a821d5e681ed6fed2f84b9a94a61b48ceca7d7d61) |
+| **vEUR (experimental)** | `CDOC25GNRO5ONUVQSWCFXMJKDTTITTOZBKYEA2DWYYBTVR7QSTSBHW6U` | [0.40 EURC](https://stellar.expert/explorer/testnet/tx/772522c319ea1fa01ca32b6fc56444d1d68c1f03dda6e3466089dc7e2439afee) |
 
 ---
 
-## 3. Six-Category Battle Matrix
+## 3. Test Matrix
+
+### Exit Rehearsal
+- **Contracts (`test_exit.rs`, 9 tests):** a venue that cannot pay back gets nothing and the same venue is funded with the guard off; the exact floor passes and one basis point less is refused; a rehearsal changes no balance; a venue cannot forge a pass; rebalancing into a failing venue reverts; the floor only rises under a timelock; one broken venue does not trap depositors; a new fee never reaches old gains.
+- **Live testnet (`3/3`):** every funded venue returns at least 99%, the curator key cannot lower the floor (`#19`), and `withdraw_degraded` is refused while all venues answer (`#43`).
 
 ### A. Normal Cases
 - **Contracts (`test_uat_normal_isolated_multi_vault_metadata_and_lifecycle`):** 3 isolated vaults (`vUSDC`, `vXLM`, `vEUR`) with independent SACs, metadata, deposit, yield accrual, HWM fee split, and full withdrawal.
@@ -59,9 +67,9 @@ Full battle-tested User Acceptance Testing across all 6 test categories (**Norma
 
 ---
 
-## 4. Mutation Testing (10/10 Killed)
+## 4. Mutation Testing (17/17 Killed)
 
-Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 10 targeted security/accounting mutations into `contracts/vane-router/src/lib.rs` and verifying each is caught by `cargo test`. Notably, `M04_MAX_RATE_VELOCITY` caught and led to fixing a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
+Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 17 targeted security/accounting mutations into `contracts/vane-router/src/lib.rs` and verifying each is caught by `cargo test`. Notably, `M04_MAX_RATE_VELOCITY` caught and led to fixing a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
 
 | Mutant ID | Injected Fault | Target Guard | Result |
 | :--- | :--- | :--- | :--- |
@@ -75,3 +83,10 @@ Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 10 targe
 | `M08_PAUSED_DEPOSIT_GUARD` | Allow deposits while vault is emergency paused | Emergency pause deposit block | **KILLED** |
 | `M09_PQ_DEADLINE` | Disable CAP-87 `SignatureExpired` deadline check | Post-quantum signature expiry | **KILLED** |
 | `M10_PQ_NONCE` | Disable CAP-87 `InvalidPqNonce` replay protection | Post-quantum nonce replay guard | **KILLED** |
+| `M11_EXIT_FLOOR` | Fund a venue below the exit floor | Exit rehearsal | **KILLED** |
+| `M12_EXIT_FLOOR_OFF_BY_ONE` | Accept one basis point under the floor | Exit rehearsal | **KILLED** |
+| `M13_REHEARSAL_SALT` | Trust any contract error as a result | Forged rehearsal protection | **KILLED** |
+| `M14_REBALANCE_EXIT` | Skip the exit test on rebalance | Exit rehearsal | **KILLED** |
+| `M15_EXIT_FLOOR_RATCHET` | Lower the floor under a timelock | Governance limits | **KILLED** |
+| `M16_DEGRADED_BYPASS` | Allow degraded exits while all venues answer | Fee bypass protection | **KILLED** |
+| `M17_ZERO_FEE_HWM` | Leave the high-water mark behind at a zero fee | Fees on old gains | **KILLED** |

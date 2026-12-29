@@ -82,6 +82,6 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Run zero-key Testnet read-only & adversarial RPC verifier
         run: node scripts/verify_testnet_readonly.mjs
-      - name: Run 28-check multi-vault Live Testnet UAT
+      - name: Run live testnet checks and exit rehearsals
         working-directory: web
         run: npm run uat:live
