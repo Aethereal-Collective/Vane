@@ -266,7 +266,9 @@ async function sendAgentMsg(page, text, waitSelectorOrText) {
     },
     { expected: waitSelectorOrText },
     { timeout: 25000 }
-  );
+  ).catch(async () => {
+    throw new Error(`"${text}" never showed "${waitSelectorOrText}". Panel: ${(await drawer.innerText()).slice(-700)}`);
+  });
 }
 
 async function runPhaseB() {

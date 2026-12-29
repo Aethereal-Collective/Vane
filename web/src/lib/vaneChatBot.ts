@@ -238,6 +238,8 @@ function createVaneBot() {
         toolResults: toolPayloads,
       }).slice(0, 7500);
 
+      // One limit for all models together. After it the answer from live data is shown, so nobody waits longer.
+      const deadline = AbortSignal.timeout(15_000);
       let streamedChars = 0;
       for (const model of candidateModels) {
         if (streamedChars > 0) break;
@@ -264,7 +266,7 @@ function createVaneBot() {
                 },
               ],
             }),
-            signal: AbortSignal.timeout(15000),
+            signal: deadline,
           });
 
           if (res.ok && res.body) {
