@@ -392,7 +392,7 @@ const vane = new VaneClient({
 
   const curlExposure = `curl -s https://vane.aethereal.top/api/v1/vault/exposure | jq .`;
   const tsX402Example = `const challenge = await fetch("https://vane.aethereal.top/api/v1/agent/risk-graph");
-// HTTP 402 Payment Required -> submit a >= 0.001 USDC/XLM Stellar payment to payTo, then retry:
+// HTTP 402 Payment Required -> submit a payment of 0.001 USDC or 0.01 XLM to payTo, then retry:
 const paid = await fetch("https://vane.aethereal.top/api/v1/agent/risk-graph", {
   headers: { "X-PAYMENT": "<CONFIRMED_64_HEX_STELLAR_TX_HASH>" }
 });
@@ -518,7 +518,7 @@ const riskGraph = await paid.json();`;
                 </CardHeader>
                 <CardContent className="space-y-5 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
                   <p>
-                    Vane is a curated multi-vault yield router deployed on Stellar Soroban (Protocol 30) with isolated single-asset vaults (`vUSDC`, `vXLM`, `vEUR`). Instead of splitting capital manually across lending markets, AMMs, RWA treasuries, and perpetual vaults, depositors hold one vault share token whose exchange rate appreciates as underlying adapters accrue yield.
+                    Vane is a curated multi-vault yield router deployed on Stellar Soroban (Protocol 30) with isolated single-asset vaults (`vUSDC`, `vXLM`, `vEUR`). Instead of splitting capital manually across lending markets, vaults and AMMs, depositors hold one vault share token whose value follows the venues behind it.
                   </p>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
@@ -526,11 +526,11 @@ const riskGraph = await paid.json();`;
                       { step: "01. Deposit", detail: "User deposits USDC, XLM, or EURC into its isolated VaneRouter and receives virtual-offset vault shares." },
                       {
                         step: "02. Buffer",
-                        detail: `${vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "Target share"} remains liquid in the Idle Buffer for instant 1-ledger redemptions.`,
+                        detail: `${vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "A set share"} is the cash target. Withdrawals are paid from it first.`,
                       },
                       {
                         step: "03. Route",
-                        detail: `${vault ? `${(100 - vault.idleBufferBps / 100).toFixed(0)}%` : "Remaining capital"} pours through the Supply Queue via Marginal Risk-Adjusted APY.`,
+                        detail: `${vault ? `${(100 - vault.idleBufferBps / 100).toFixed(0)}%` : "The rest"} goes to venues through the Supply Queue, within each cap.`,
                       },
                       { step: "04. Guard", detail: "Rolling Price Anchor (+/-5%) and isolated adapters protect principal." },
                     ].map((node) => (
@@ -653,7 +653,7 @@ const riskGraph = await paid.json();`;
                           <TableCell className="font-mono text-xs tabular-nums">
                             {(() => {
                               const tvl = getPoolTvlUsd(v.protocolTag);
-                              return tvl !== null ? formatCompactUsd(tvl) : "Unindexed";
+                              return tvl !== null ? formatCompactUsd(tvl) : "n/a";
                             })()}
                           </TableCell>
                           <TableCell className="font-mono text-xs tabular-nums">
@@ -680,7 +680,7 @@ const riskGraph = await paid.json();`;
                 </CardHeader>
                 <CardContent className="space-y-4 p-5 text-sm text-[var(--fg-body)]">
                   <p>
-                    Every yield venue inherits risk from every component in its stack. Vane grades five layers independently from A+ to C and assigns an annualized severe-loss probability (in basis points):
+                    Every yield venue inherits risk from every component in its stack. Vane grades five layers independently from A+ to C. The grades are Vane's own view, not an outside rating or a forecast. Utilization and backstop count only where they are read live, which today means Blend:
                   </p>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
                     {[
@@ -709,7 +709,6 @@ const riskGraph = await paid.json();`;
                       <TableRow className="hover:bg-transparent">
                         <TableHead className="px-4">Protocol</TableHead>
                         <TableHead>Overall</TableHead>
-                        <TableHead>Loss Prob.</TableHead>
                         <TableHead>Asset / Protocol / Collateral / Oracle / Exit</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -738,9 +737,6 @@ const riskGraph = await paid.json();`;
                           </TableCell>
                           <TableCell>
                             <Badge variant={gradeVariant(p.grade)}>{p.grade}</Badge>
-                          </TableCell>
-                          <TableCell className="font-mono text-xs tabular-nums">
-                            {(p.lossProbBps / 100).toFixed(2)}%
                           </TableCell>
                           <TableCell className="font-mono text-xs text-[var(--muted)] whitespace-nowrap">
                             {p.stack
@@ -866,23 +862,23 @@ const riskGraph = await paid.json();`;
 
               <Card>
                 <CardHeader className="border-b border-[var(--border)] pb-4">
-                  <CardTitle className="text-base">Sync vs Async Redemption Lifecycle</CardTitle>
+                  <CardTitle className="text-base">How Withdrawals Are Paid</CardTitle>
                 </CardHeader>
                 <CardContent className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
                     <div className="font-mono text-xs font-semibold text-[var(--positive)]">
-                      Instant Sync Exit (&lt;= {vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "Idle"} Buffer)
+                      Direct withdrawal
                     </div>
                     <p className="mt-2 text-xs leading-relaxed text-[var(--fg-body)]">
-                      Calling withdraw(user, shares) checks available liquid USDC in the {vault ? `${(vault.idleBufferBps / 100).toFixed(0)}% ` : ""}Idle Buffer. If sufficient, shares burn and USDC transfers atomically in the same Stellar ledger.
+                      withdraw(user, shares) pays from cash, then pulls the rest from venues in Withdraw Queue order. Everything happens in one transaction, or nothing does.
                     </p>
                   </div>
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
                     <div className="font-mono text-xs font-semibold text-[var(--accent)]">
-                      Async Queue (&gt; {vault ? `${(vault.idleBufferBps / 100).toFixed(0)}%` : "Idle"} Buffer)
+                      Queue, when venues are short of cash
                     </div>
                     <p className="mt-2 text-xs leading-relaxed text-[var(--fg-body)]">
-                      Larger exits lock shares via request_redeem(user, shares). The router unwinds adapters in Withdraw Queue order and settles USDC cleanly via fulfill_redeem(user).
+                      request_redeem(user, shares) holds your place, and the Allocator pays it with fulfill_redeem(user). You can cancel at any time. withdraw_degraded(user, shares, min) skips a broken venue and pays your share of the rest.
                     </p>
                   </div>
                 </CardContent>

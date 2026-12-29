@@ -18,6 +18,7 @@ function makeExposurePayload() {
       totalAssetsUsd: 3500,
       idleAssetsUsd: 350,
       idleBufferPct: 10,
+      targetBufferPct: 10,
       sharePrice: 1,
       highWaterMark: 1,
       blendedApyBps: 683,

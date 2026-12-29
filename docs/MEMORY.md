@@ -72,3 +72,4 @@
 - `/api/v1/vault/history` samples `harvested` events at 24 even points, because one `getEvents` call scans only part of the week the RPC keeps.
 - vEUR's share price fell to about 0.90 on 29 December. Its EURC pools are thin, and our own browser tests trade through them. `/api/v1/alerts/check` now reports a share price 1% or more below its peak.
 - A venue with `max_util_bps` above 9,000 is refused by `add_adapter` with `#5`.
+- **UX and business audit (2026-12-29):** the public testnet RPC answers "preflight queue full" under load, so every read goes through `withRpcRetry`. Run the keeper after heavy testing, or the cash buffer and caps drift. On phones the menu button was pushed off screen: check the header at 360 px after any change. SCF, PRD and deck now describe the real product.

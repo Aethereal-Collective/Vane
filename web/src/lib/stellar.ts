@@ -24,6 +24,7 @@ import {
   type VaultId,
   type VaultRegistryEntry,
 } from "./config";
+import { withRpcRetry } from "./rpcRetry.js";
 import {
   computeVaultNetApyBps,
   setLivePoolTvlMap,
@@ -78,11 +79,20 @@ function getServer(network: NetworkMode) {
   return new SorobanRpc.Server(NETWORK_CONFIG[network].rpcUrl);
 }
 
-async function simulateRead<T>(
+function simulateRead<T>(
   network: NetworkMode,
   contractId: string,
   method: string,
   args: xdr.ScVal[] = []
+): Promise<T> {
+  return withRpcRetry(() => simulateOnce<T>(network, contractId, method, args));
+}
+
+async function simulateOnce<T>(
+  network: NetworkMode,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[]
 ): Promise<T> {
   const rpcUrl = NETWORK_CONFIG[network].rpcUrl;
   const contract = new Contract(contractId);
@@ -155,7 +165,7 @@ function getExitProfile(tag: string): "Instant" | "Queued" | "Fixed-Term" {
 
 export async function fetchLiveNetworkInfo(network: NetworkMode) {
   const server = getServer(network);
-  const latest = await server.getLatestLedger();
+  const latest = await withRpcRetry(() => server.getLatestLedger());
   return {
     latestLedger: latest.sequence,
     protocolVersion: Number(latest.protocolVersion),
@@ -219,7 +229,7 @@ export async function fetchFastExposureSnapshot(): Promise<{
       idleAssets?: number;
       totalAssetsUsd?: number;
       idleAssetsUsd?: number;
-      idleBufferPct?: number;
+      targetBufferPct?: number;
       sharePrice?: number;
       highWaterMark?: number;
       exposures?: Array<{
@@ -298,7 +308,7 @@ export async function fetchFastExposureSnapshot(): Promise<{
         sharePrice,
         highWaterMark,
         performanceFeeBps: 1000,
-        idleBufferBps: Math.round(Number(body.idleBufferPct ?? 10) * 100),
+        idleBufferBps: Math.round(Number(body.targetBufferPct ?? 10) * 100),
         adapterCount: venues.length,
         totalFeesMinted: 0,
         lastRebalanceTs: 0,
@@ -507,7 +517,8 @@ export async function fetchAllVaultSummaries(
       const weightedApy = computeVaultNetApyBps(
         snap.venues,
         snap.vault.totalAssets,
-        snap.vault.idleBufferBps
+        snap.vault.idleBufferBps,
+        snap.vault.performanceFeeBps
       );
       return {
         id: v.id,
@@ -644,7 +655,7 @@ async function submitContractCall(
 ): Promise<string> {
   const server = getServer("testnet");
   await ensureWalletAccess(userAddress);
-  const account = await server.getAccount(userAddress);
+  const account = await withRpcRetry(() => server.getAccount(userAddress));
   const contract = new Contract(contractId);
 
   const tx = new TransactionBuilder(account, {
@@ -657,7 +668,7 @@ async function submitContractCall(
 
   let prepared: ReturnType<TransactionBuilder["build"]>;
   try {
-    const simulated = await server.simulateTransaction(tx);
+    const simulated = await withRpcRetry(() => server.simulateTransaction(tx));
     const router = VAULT_LIST.find((v) => v.routerId === contractId) ?? (method.startsWith("zap_") ? getActiveVault() : null);
     const sim =
       router && /^(deposit|withdraw|zap_)/.test(method)
@@ -2524,30 +2535,39 @@ async function simulateRawProbe(
     .setTimeout(30)
     .build();
 
-  const res = await fetch(rpcUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "simulateTransaction",
-      params: { transaction: tx.toXDR() },
-    }),
-  });
-  const latencyMs = Math.round(performance.now() - t0);
-  if (!res.ok) {
-    return { ok: false, latencyMs, rawOutcome: `HTTP ${res.status}` };
-  }
-  const json = (await res.json()) as {
-    error?: { message?: string };
-    result?: {
-      error?: string;
-      results?: Array<{ xdr?: string }>;
+  const ask = async () => {
+    const res = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "simulateTransaction",
+        params: { transaction: tx.toXDR() },
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const answer = (await res.json()) as {
+      error?: { message?: string };
+      result?: {
+        error?: string;
+        results?: Array<{ xdr?: string }>;
+      };
     };
+    if (answer.error) throw new Error(answer.error.message || "RPC error");
+    return answer;
   };
-  if (json.error) {
-    return { ok: false, latencyMs, rawOutcome: json.error.message || "RPC error" };
+  let json: Awaited<ReturnType<typeof ask>>;
+  try {
+    json = await withRpcRetry(ask);
+  } catch (err) {
+    return {
+      ok: false,
+      latencyMs: Math.round(performance.now() - t0),
+      rawOutcome: err instanceof Error ? err.message : String(err),
+    };
   }
+  const latencyMs = Math.round(performance.now() - t0);
   if (json.result?.error) {
     return { ok: false, latencyMs, rawOutcome: json.result.error };
   }

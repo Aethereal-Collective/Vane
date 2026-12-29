@@ -69,10 +69,12 @@ export function WalletMenu({
         variant="outline"
         size="sm"
         onClick={onConnect}
+        aria-label="Connect Wallet"
         className="font-mono"
       >
         <Wallet className="h-3.5 w-3.5 text-[var(--accent)]" />
-        Connect Wallet
+        <span className="hidden sm:inline">Connect Wallet</span>
+        <span className="sm:hidden">Connect</span>
       </Button>
     );
   }

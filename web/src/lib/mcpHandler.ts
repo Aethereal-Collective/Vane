@@ -1,3 +1,4 @@
+import { withRpcRetry } from "./rpcRetry.js";
 import { withVaultHeadroom } from "./headroom.js";
 import {
   Account,
@@ -488,11 +489,20 @@ export const MCP_TOOLS = [
   },
 ];
 
-async function simSorobanRead<T>(
+function simSorobanRead<T>(
   rpcUrl: string,
   contractId: string,
   method: string,
   args: xdr.ScVal[] = []
+): Promise<T> {
+  return withRpcRetry(() => simSorobanOnce<T>(rpcUrl, contractId, method, args));
+}
+
+async function simSorobanOnce<T>(
+  rpcUrl: string,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[]
 ): Promise<T> {
   const contract = new Contract(contractId);
   const tx = new TransactionBuilder(new Account(DUMMY_SOURCE, "0"), {
@@ -1106,7 +1116,7 @@ export async function handleMcpRpcRequest(
         .build();
       const prepared = SorobanRpc.assembleTransaction(
         built,
-        await withVaultHeadroom(server, Networks.TESTNET, userAddress, activeRouterId, await server.simulateTransaction(built))
+        await withVaultHeadroom(server, Networks.TESTNET, userAddress, activeRouterId, await withRpcRetry(() => server.simulateTransaction(built)))
       ).build();
       payload = {
         networkPassphrase: Networks.TESTNET,
@@ -1170,7 +1180,7 @@ export async function handleMcpRpcRequest(
         .build();
       const prepared = SorobanRpc.assembleTransaction(
         built,
-        await withVaultHeadroom(server, Networks.TESTNET, userAddress, activeRouterId, await server.simulateTransaction(built))
+        await withVaultHeadroom(server, Networks.TESTNET, userAddress, activeRouterId, await withRpcRetry(() => server.simulateTransaction(built)))
       ).build();
       payload = {
         networkPassphrase: Networks.TESTNET,
@@ -1317,7 +1327,7 @@ export async function handleMcpRpcRequest(
         .build();
       const prepared = SorobanRpc.assembleTransaction(
         built,
-        await withVaultHeadroom(server, Networks.TESTNET, userAddress, toResolved.routerId, await server.simulateTransaction(built))
+        await withVaultHeadroom(server, Networks.TESTNET, userAddress, toResolved.routerId, await withRpcRetry(() => server.simulateTransaction(built)))
       ).build();
 
       payload = {

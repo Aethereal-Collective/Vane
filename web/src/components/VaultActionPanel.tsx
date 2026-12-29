@@ -1364,7 +1364,7 @@ export function VaultActionPanel({
           </div>
         )}
 
-        {walletAddr && network === "testnet" && tab === "deposit" && onFundTestnet && userAssetBal < 50_0000000 && (
+        {walletAddr && network === "testnet" && tab === "deposit" && onFundTestnet && userAssetBal < 50_0000000 && (isZapMode ? payAssetBalance : userAssetBal) > 0 && (
           <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"

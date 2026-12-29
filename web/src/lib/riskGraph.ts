@@ -12,7 +12,6 @@ export interface ProtocolRiskProfile {
   name: string;
   executionMode: "live-cpi";
   grade: LetterGrade;
-  lossProbBps: number;
   dependsOn: string[];
   stack: DependencyNode[];
   closedLoop: {
@@ -134,9 +133,9 @@ function computeDynamicGrade(
   utilBps?: number,
   backstopBps?: number,
   status?: string
-): { grade: LetterGrade; lossProbBps: number } {
+): LetterGrade {
   if (status === "Impaired" || status === "Removed") {
-    return { grade: "C", lossProbBps: 250 };
+    return "C";
   }
   let score = tier === 1 ? 90 : tier === 2 ? 75 : 55;
   if (typeof utilBps === "number") {
@@ -147,13 +146,13 @@ function computeDynamicGrade(
     if (backstopBps >= 1800) score += 5;
     else if (backstopBps < 500) score -= 10;
   }
-  if (score >= 92) return { grade: "A+", lossProbBps: 14 };
-  if (score >= 85) return { grade: "A", lossProbBps: 19 };
-  if (score >= 78) return { grade: "A-", lossProbBps: 26 };
-  if (score >= 70) return { grade: "B+", lossProbBps: 42 };
-  if (score >= 60) return { grade: "B", lossProbBps: 65 };
-  if (score >= 48) return { grade: "C+", lossProbBps: 105 };
-  return { grade: "C", lossProbBps: 150 };
+  if (score >= 92) return "A+";
+  if (score >= 85) return "A";
+  if (score >= 78) return "A-";
+  if (score >= 70) return "B+";
+  if (score >= 60) return "B";
+  if (score >= 48) return "C+";
+  return "C";
 }
 
 function formatLiveUsdCompact(tvl: number | null | undefined): string {
@@ -169,27 +168,27 @@ export function buildLiveRiskProfile(venue: LiveVenueTelemetry): ProtocolRiskPro
   const key = venue.protocolTag.toLowerCase();
   const topo = VENUE_TOPOLOGY[key] ?? VENUE_TOPOLOGY.blend;
   const tier = venue.riskTier ?? topo.baseTier;
-  const { grade, lossProbBps } = computeDynamicGrade(
-    tier,
-    venue.utilizationBps,
-    venue.backstopBps,
-    venue.status
-  );
+  // Only Blend reports these live. Other adapters store a curator estimate, which must not move a grade.
+  const live = topo.protocolTag === "blend";
+  const utilizationBps = live ? venue.utilizationBps : undefined;
+  const backstopBps = live ? venue.backstopBps : undefined;
+  const grade = computeDynamicGrade(tier, utilizationBps, backstopBps, venue.status);
   const backstopDetail =
-    typeof venue.backstopBps === "number"
-      ? `${(venue.backstopBps / 100).toFixed(2)}% live backstop coverage`
-      : "Live on-chain backstop";
+    typeof backstopBps === "number"
+      ? `${(backstopBps / 100).toFixed(2)}% live backstop coverage`
+      : live
+        ? "Live on-chain backstop"
+        : "No backstop";
   const exitDetail =
-    typeof venue.utilizationBps === "number"
-      ? `${(venue.utilizationBps / 100).toFixed(1)}% live util (${formatLiveUsdCompact(venue.poolTvlUsd)})`
-      : formatLiveUsdCompact(venue.poolTvlUsd);
+    typeof utilizationBps === "number"
+      ? `${(utilizationBps / 100).toFixed(1)}% live util (${formatLiveUsdCompact(venue.poolTvlUsd)})`
+      : "Tested before each funding";
 
   return {
     protocolTag: topo.protocolTag,
     name: venue.name || topo.name,
     executionMode: topo.executionMode,
     grade,
-    lossProbBps,
     dependsOn: topo.dependsOn,
     stack: [
       { layer: "Asset", entity: topo.assetEntity, grade: "A+", detail: topo.assetDetail },

@@ -95,7 +95,7 @@ export function VenueRiskTable({
                 ? "warning"
                 : "danger";
           const hasKink = venue.utilizationBps > 9500;
-          const isDriftOverCap = capPct > 0 && sharePct > capPct + 0.05;
+          const isDriftOverCap = capPct > 0 && sharePct > capPct + 0.5;
           const yieldSplit = getVenueYieldSplit(venue);
 
           return (
@@ -115,9 +115,9 @@ export function VenueRiskTable({
                       {isDriftOverCap && (
                         <Badge
                           variant="warning"
-                          title="Allocation drifted above cap from yield accrual; rebalance eligible"
+                          title="Above its limit because withdrawals made the vault smaller. It gets no new money."
                         >
-                          Drift &gt; cap
+                          Over cap
                         </Badge>
                       )}
                     </div>
@@ -225,7 +225,7 @@ export function VenueRiskTable({
               const utilPct = venue.utilizationBps / 100;
               const maxUtilPct = venue.maxUtilBps / 100;
               const isSelected = selectedId === venue.id;
-              const isDriftOverCap = capPct > 0 && sharePct > capPct + 0.05;
+              const isDriftOverCap = capPct > 0 && sharePct > capPct + 0.5;
               const yieldSplit = getVenueYieldSplit(venue);
 
               const badgeVariant =
@@ -271,9 +271,9 @@ export function VenueRiskTable({
                         {isDriftOverCap && (
                           <Badge
                             variant="warning"
-                            title="Allocation drifted above cap from yield accrual; rebalance eligible"
+                            title="Above its limit because withdrawals made the vault smaller. It gets no new money."
                           >
-                            Drift &gt; cap
+                            Over cap
                           </Badge>
                         )}
                         <span className="font-mono text-xs text-[var(--muted)] tabular-nums">

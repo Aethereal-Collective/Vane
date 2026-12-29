@@ -81,11 +81,14 @@ export function getPoolTvlUsd(protocolTag: string): number | null {
   return typeof val === "number" && Number.isFinite(val) && val > 0 ? val : null;
 }
 
+/** Rate at today's venue yields, after the performance fee. */
 export function computeVaultNetApyBps(
   venues: Pick<VenueRiskInput, "status" | "apyBps" | "realAssets" | "maxAllocationBps">[],
   totalAssets: number,
-  idleBufferBps = 1_000
+  idleBufferBps = 1_000,
+  performanceFeeBps = 1_000
 ): number {
+  const kept = (10_000 - performanceFeeBps) / 10_000;
   if (totalAssets > 0) {
     let sum = 0;
     for (const v of venues) {
@@ -93,7 +96,7 @@ export function computeVaultNetApyBps(
         sum += v.apyBps * v.realAssets;
       }
     }
-    return Math.round(sum / totalAssets);
+    return Math.round((sum / totalAssets) * kept);
   }
 
   const active = venues.filter((v) => v.status === "Active" && v.maxAllocationBps > 0);
@@ -109,7 +112,7 @@ export function computeVaultNetApyBps(
 
   const deployableBps = Math.max(0, 10_000 - idleBufferBps);
   const effectiveDeployBps = Math.min(capSum, deployableBps);
-  return Math.round((weightedSum / capSum) * (effectiveDeployBps / 10_000));
+  return Math.round((weightedSum / capSum) * (effectiveDeployBps / 10_000) * kept);
 }
 
 export function computeDynamicCapBps(
@@ -170,8 +173,9 @@ export function evaluateVenueRisk(v: VenueRiskInput): RiskEvaluation {
     score -= 6;
   }
 
-  // 2. Backstop coverage
-  if (v.backstopBps < 1000) {
+  // 2. Backstop coverage. Only a live reading counts; a typed-in estimate scores the same as none.
+  const backstopLive = hasLiveRate(v);
+  if (!backstopLive || v.backstopBps < 1000) {
     score -= 20;
   } else if (v.backstopBps < 1800) {
     score -= 8;
@@ -189,7 +193,11 @@ export function evaluateVenueRisk(v: VenueRiskInput): RiskEvaluation {
     score -= 10;
   }
 
-  // 5. Status penalty
+  // 5. A two-asset pool can return less than was put in even when nothing breaks
+  const twoAsset = isLpVenue(v);
+  if (twoAsset) score -= 20;
+
+  // 6. Status penalty
   if (v.status === "Impaired") {
     score = 0;
   } else if (v.status === "WindDown") {
@@ -217,8 +225,13 @@ export function evaluateVenueRisk(v: VenueRiskInput): RiskEvaluation {
       },
       {
         label: "Backstop",
-        value: `${backstopPct.toFixed(1)}% coverage`,
-        ok: v.backstopBps >= 1500,
+        value: backstopLive ? `${backstopPct.toFixed(1)}% coverage` : "None",
+        ok: backstopLive && v.backstopBps >= 1500,
+      },
+      {
+        label: "Asset Exposure",
+        value: twoAsset ? "Two assets" : "Deposit asset only",
+        ok: !twoAsset,
       },
       {
         label: "Liquidity Exit",

@@ -19,10 +19,10 @@
 ## Slide 4: Water-Filling Allocation Engine
 - Formula: `Marginal_APY(v) = (Base_APY(v) * Tier_Weight(v)) * Pool_TVL(v) / (Pool_TVL(v) + Flow(v))`
 - Prevents pool dilution before capital moves on-chain.
-- Withdrawals from the `35%` cash buffer + async withdrawal queue in curator-defined liquidity order.
+- Withdrawals use cash first (target `35%`), then pull from venues in the same transaction. A queue exists for when venues are short of cash.
 
 ## Slide 5: 100% Real-CPI Stellar Protocol 30 Integration
-- **5 Live Soroban CPI Adapters on `vXLM` + 4 on `vUSDC`/`vEUR` (Zero Sandbox Mocks):**
+- **5 Live Soroban CPI Adapters on `vXLM` + 2 each on `vUSDC` and `vEUR` (Zero Sandbox Mocks):**
   1. Blend v2.1 Pool (`CB3447A4...OA52Q`) -> dynamically tapered to `0%` cap above `90%` live utilization.
   2. DeFindex XLM Vault (`CCLV4H...FSF6`).
   3. Soroswap XLM/USDC Pair (`CCBX3N...7RQS`).
@@ -42,14 +42,15 @@
 ## Slide 8: Business Model
 - **0%** Deposit Fee, **0%** Withdrawal Fee, **0%** Management Fee.
 - **10% Performance Fee** charged strictly on net new yield above the historical High-Water Mark (70% Curator / 30% Protocol Treasury).
-- **x402 Agent API Fees** + **CAP-84 Partner Revenue Share** for wallet/neobank integrations.
+- At a 5% yearly yield, 1,000,000 USD of deposits pays 5,000 USD a year in fees and 10,000,000 USD pays 50,000 USD. The first year depends on grants.
+- Growth comes from wallets that bring deposits through `deposit_with_partner`. No partner is signed yet.
 
 ## Slide 9: Competitive Edge
 - Against using DeFindex directly: its public docs do not describe an exit check before funding, a per-source cap in the contract, or a delay on manager actions. Vane adds all three, and uses DeFindex as a venue.
 - Replay of the February exploit with vXLM's Blend limits: a direct USDC lender loses 13.4% if the debt is never repaid, the vault at most 2.7%. Vane would not have prevented the exploit.
-- 137 contract tests, 20 of 20 injected faults caught, 33 live testnet checks. Not audited.
+- 163 contract tests, 20 of 20 injected faults caught, 33 live testnet checks. Not audited.
 
 ## Slide 10: Roadmap (Post-Hackathon / SCF)
 - **Milestone 1 (SCF):** Third-party smart contract audit, Mainnet Circle USDC/EURC SAC deployment, Blend v2.1 Mainnet (`CBAKAZUE...WAO`) & DeFindex Mainnet Factory (`CDKFHFJI...NFKI`), multisig role setup.
-- **Milestone 2:** Additional RWA & T-Bill Soroban adapters, live Keeper & D1 Indexer production cluster.
+- **Milestone 2:** vXLM on mainnet with a deposit limit, hosted keeper and indexer.
 - **Milestone 3:** Partner SDK integrations across Stellar wallets and AI treasury agents.

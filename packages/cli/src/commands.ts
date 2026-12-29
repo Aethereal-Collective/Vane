@@ -9,6 +9,7 @@ import {
   xdr,
   rpc as SorobanRpc,
 } from "@stellar/stellar-sdk";
+import { withRpcRetry } from "./rpcRetry";
 
 export interface CliConfig {
   rpcUrl: string;
@@ -205,7 +206,9 @@ export const minSharesOut = (previewed: bigint) => {
 const WRITE_BYTES_HEADROOM = 2_048;
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
-async function simulateRawRpc(rpcUrl: string, txXdr: string): Promise<unknown> {
+const simulateRawRpc = (rpcUrl: string, txXdr: string) => withRpcRetry(() => simulateOnce(rpcUrl, txXdr));
+
+async function simulateOnce(rpcUrl: string, txXdr: string): Promise<unknown> {
   const res = await fetch(rpcUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -216,6 +219,7 @@ async function simulateRawRpc(rpcUrl: string, txXdr: string): Promise<unknown> {
       params: { transaction: txXdr },
     }),
   });
+  if (!res.ok) throw new Error(`Soroban RPC HTTP ${res.status}`);
   const json = (await res.json()) as {
     error?: { message?: string };
     result?: { error?: string; results?: Array<{ xdr?: string }> };
@@ -262,12 +266,12 @@ export async function executeCli(parsed: ParsedCommand, cfg: CliConfig): Promise
     const shares = BigInt(String(await simulateRawRpc(cfg.rpcUrl, probe.toXDR())));
     call.args[2] = nativeToScVal(minSharesOut(shares), { type: "i128" });
   }
-  const account = await server.getAccount(signer.publicKey());
+  const account = await withRpcRetry(() => server.getAccount(signer.publicKey()));
   const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: cfg.passphrase })
     .addOperation(contract.call(call.method, ...call.args))
     .setTimeout(60)
     .build();
-  const sim = await server.simulateTransaction(tx);
+  const sim = await withRpcRetry(() => server.simulateTransaction(tx));
   if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
   // A rolled-back exit rehearsal leaves entries that simulation does not count as writes but the network does.
   const res = sim.transactionData.build().resources;

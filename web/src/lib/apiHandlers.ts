@@ -1,3 +1,4 @@
+import { withRpcRetry } from "./rpcRetry.js";
 import {
   Account,
   Address,
@@ -157,7 +158,6 @@ async function simulateSorobanRead<T>(
 
   // Direct JSON-RPC call + results[0].xdr decode avoids @stellar/stellar-sdk
   // crashing on Protocol 30 diagnostic events (ScValType 22).
-  // Retry up to 3 times on transient 429 / 5xx / network errors.
   const body = JSON.stringify({
     jsonrpc: "2.0",
     id: 1,
@@ -165,65 +165,27 @@ async function simulateSorobanRead<T>(
     params: { transaction: tx.toXDR() },
   });
 
-  let lastErr: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10_000);
-    try {
-      const res = await fetch(rpcUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body,
-        signal: controller.signal,
-      });
-      if (res.status === 429 || res.status >= 500) {
-        lastErr = new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
-          continue;
-        }
-        throw lastErr;
-      }
-      if (!res.ok) {
-        throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
-      }
-      const json = (await res.json()) as {
-        error?: { message?: string };
-        result?: {
-          error?: string;
-          results?: Array<{ xdr?: string }>;
-        };
+  return withRpcRetry(async () => {
+    const res = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
+    const json = (await res.json()) as {
+      error?: { message?: string };
+      result?: {
+        error?: string;
+        results?: Array<{ xdr?: string }>;
       };
-      if (json.error) {
-        throw new Error(json.error.message || `Soroban RPC error for ${method}`);
-      }
-      if (json.result?.error) {
-        throw new Error(json.result.error);
-      }
-      const retvalXdr = json.result?.results?.[0]?.xdr;
-      if (!retvalXdr) {
-        throw new Error(`No simulation result for ${method}`);
-      }
-      return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
-    } catch (err) {
-      lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      const isTransient =
-        msg.includes("abort") ||
-        msg.includes("fetch") ||
-        msg.includes("network") ||
-        msg.includes("Soroban RPC HTTP 429") ||
-        msg.includes("Soroban RPC HTTP 5");
-      if (isTransient && attempt < 2) {
-        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
-        continue;
-      }
-      throw err;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  throw lastErr instanceof Error ? lastErr : new Error(`Soroban RPC failed for ${method}`);
+    };
+    if (json.error) throw new Error(json.error.message || `Soroban RPC error for ${method}`);
+    if (json.result?.error) throw new Error(json.result.error);
+    const retvalXdr = json.result?.results?.[0]?.xdr;
+    if (!retvalXdr) throw new Error(`No simulation result for ${method}`);
+    return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
+  });
 }
 
 let tvlCache: { at: number; data: Record<string, number> } | null = null;
@@ -278,7 +240,10 @@ export interface LiveExposurePayload {
   totalAssetsUsd: number | null;
   idleAssetsUsd: number | null;
   usdPerUnit?: number | null;
+  /** Cash in the vault now. */
   idleBufferPct: number;
+  /** Cash the vault aims to hold. */
+  targetBufferPct: number;
   sharePrice: number;
   highWaterMark: number;
   blendedApyBps: number;
@@ -320,7 +285,7 @@ export async function fetchLiveOnChainExposure(
   try {
     const server = new SorobanRpc.Server(rpcUrl);
     const [latest, rawState, rawAdapters, tvlMap] = await Promise.all([
-      server.getLatestLedger(),
+      withRpcRetry(() => server.getLatestLedger()),
       simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
       simulateSorobanRead<Array<Record<string, unknown>>>(rpcUrl, routerId, "get_adapters"),
       fetchLiveDefiLlamaTvls(),
@@ -423,7 +388,8 @@ export async function fetchLiveOnChainExposure(
         maxAllocationBps: Math.round(e.capPct * 100),
       })),
       totalAssets,
-      Number(rawState.idle_buffer_bps ?? 1000)
+      Number(rawState.idle_buffer_bps ?? 1000),
+      Number(rawState.performance_fee_bps ?? 1000)
     );
 
     return {
@@ -446,7 +412,8 @@ export async function fetchLiveOnChainExposure(
         idleBufferPct:
           totalAssetsRaw > 0
             ? Number(((idleAssetsRaw / totalAssetsRaw) * 100).toFixed(2))
-            : Number(rawState.idle_buffer_bps || 1000) / 100,
+            : Number(rawState.idle_buffer_bps ?? 1000) / 100,
+        targetBufferPct: Number(rawState.idle_buffer_bps ?? 1000) / 100,
         sharePrice: Number(sharePrice.toFixed(6)),
         highWaterMark: Number(highWaterMark.toFixed(6)),
         blendedApyBps,
@@ -797,7 +764,7 @@ export async function fetchLiveVaultHistory(
         .catch(() => null) as Promise<{
         result?: { oldestLedger?: number; latestLedger?: number };
       } | null>,
-      server.getLatestLedger(),
+      withRpcRetry(() => server.getLatestLedger()),
       simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
     ]);
 
@@ -1160,7 +1127,7 @@ export async function fetchLiveSafetyAlerts(
       return fallback;
     };
     const [latest, rawState, rawAdapters, rawRoles] = await Promise.all([
-      server.getLatestLedger(),
+      withRpcRetry(() => server.getLatestLedger()),
       simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_vault_state"),
       simulateSorobanRead<Array<Record<string, unknown>>>(rpcUrl, routerId, "get_adapters"),
       simulateSorobanRead<Record<string, unknown>>(rpcUrl, routerId, "get_roles").catch(

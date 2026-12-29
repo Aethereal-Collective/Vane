@@ -8,6 +8,7 @@ import {
   xdr,
   rpc as SorobanRpc,
 } from "@stellar/stellar-sdk";
+import { withRpcRetry } from "./rpcRetry";
 import type { AdapterConfig, UserPosition, VaneNetwork, VaneSdkConfig, VaultState } from "./types";
 
 const DEFAULTS: Record<VaneNetwork, { rpcUrl: string; passphrase: string }> = {
@@ -83,40 +84,27 @@ export class VaneClient {
     });
 
     // Direct JSON-RPC call + results[0].xdr avoids Protocol 30 ScValType 22 crash.
-    for (let attempt = 0; attempt < 2; attempt++) {
+    return withRpcRetry(async () => {
       const res = await fetch(this.rpcUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body,
       });
-      if ((res.status === 429 || res.status >= 500) && attempt === 0) {
-        await new Promise((r) => setTimeout(r, 300));
-        continue;
-      }
-      if (!res.ok) {
-        throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
-      }
+      if (!res.ok) throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
       const json = (await res.json()) as {
         error?: { message?: string };
         result?: { error?: string; results?: Array<{ xdr?: string }> };
       };
-      if (json.error) {
-        throw new Error(json.error.message || `Soroban RPC error for ${method}`);
-      }
-      if (json.result?.error) {
-        throw new Error(json.result.error);
-      }
+      if (json.error) throw new Error(json.error.message || `Soroban RPC error for ${method}`);
+      if (json.result?.error) throw new Error(json.result.error);
       const retvalXdr = json.result?.results?.[0]?.xdr;
-      if (!retvalXdr) {
-        throw new Error(`No simulation result for ${method}`);
-      }
+      if (!retvalXdr) throw new Error(`No simulation result for ${method}`);
       return scValToNative(xdr.ScVal.fromXDR(retvalXdr, "base64")) as T;
-    }
-    throw new Error(`Soroban RPC failed for ${method}`);
+    });
   }
 
   private async buildUnsignedCall(user: string, method: string, args: xdr.ScVal[]): Promise<string> {
-    const account = await this.server.getAccount(user);
+    const account = await withRpcRetry(() => this.server.getAccount(user));
     const contract = new Contract(this.routerId);
     const tx = new TransactionBuilder(account, {
       fee: "100000",
@@ -125,7 +113,7 @@ export class VaneClient {
       .addOperation(contract.call(method, ...args))
       .setTimeout(60)
       .build();
-    const sim = await this.server.simulateTransaction(tx);
+    const sim = await withRpcRetry(() => this.server.simulateTransaction(tx));
     if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
     // A deposit rehearses the venue's exit and rolls it back. The network counts those entries as writes,
     // simulation does not.

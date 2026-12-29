@@ -10,8 +10,10 @@ import {
   xdr,
   rpc as SorobanRpc,
 } from "@stellar/stellar-sdk";
+import { withRpcRetry } from "./rpcRetry";
 import { dispatchAlert, type AlertConfig, type AlertPayload } from "./alerts";
 import {
+  planBufferRefill,
   planWaterFillRebalances,
   riskAdjustedScore,
   type RebalanceMove,
@@ -47,6 +49,8 @@ export interface KeeperCycleResult {
   harvestedTx?: string;
   routeTxs: string[];
   rebalanceTxs: string[];
+  refillTxs: string[];
+  plannedRefills: ReturnType<typeof planBufferRefill>;
   plannedMoves: RebalanceMove[];
   alertsSent: number;
   errors: string[];
@@ -55,12 +59,22 @@ export interface KeeperCycleResult {
 const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const SCALE_STROOPS = 10_000_000n;
 
-async function simulateRead<T>(
+function simulateRead<T>(
   server: SorobanRpc.Server,
   passphrase: string,
   contractId: string,
   method: string,
   args: xdr.ScVal[] = []
+): Promise<T> {
+  return withRpcRetry(() => simulateOnce<T>(server, passphrase, contractId, method, args));
+}
+
+async function simulateOnce<T>(
+  server: SorobanRpc.Server,
+  passphrase: string,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[]
 ): Promise<T> {
   const contract = new Contract(contractId);
   const dummy = new Account(DUMMY_SOURCE, "0");
@@ -79,6 +93,7 @@ async function simulateRead<T>(
       params: { transaction: tx.toXDR() },
     }),
   });
+  if (!res.ok) throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
   const json = (await res.json()) as {
     error?: { message?: string };
     result?: { error?: string; results?: Array<{ xdr?: string }> };
@@ -100,13 +115,13 @@ async function submitSignedCall(
   method: string,
   args: xdr.ScVal[] = []
 ): Promise<{ hash: string; value: unknown }> {
-  const account = await server.getAccount(signer.publicKey());
+  const account = await withRpcRetry(() => server.getAccount(signer.publicKey()));
   const contract = new Contract(contractId);
   const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: passphrase })
     .addOperation(contract.call(method, ...args))
     .setTimeout(60)
     .build();
-  const sim = await server.simulateTransaction(tx);
+  const sim = await withRpcRetry(() => server.simulateTransaction(tx));
   if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
   // A rolled-back exit rehearsal leaves entries that simulation does not count as writes but the network does.
   const res = sim.transactionData.build().resources;
@@ -335,7 +350,10 @@ async function runCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
     maxMovesPerCycle: 4,
   });
 
+  const plannedRefills = planBufferRefill(vault, venues, minMoveUsd * SCALE_STROOPS);
+
   const rebalanceTxs: string[] = [];
+  const refillTxs: string[] = [];
   let harvestedTx: string | undefined;
   const routeTxs: string[] = [];
   const errors: string[] = [];
@@ -365,6 +383,26 @@ async function runCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
       const harvests: string[] = [];
       await attempt("harvest", harvests, "harvest_and_accrue");
       harvestedTx = harvests[0];
+    }
+
+    // Cash for withdrawals comes first. A venue whose rehearsed exit pays badly right now is left alone.
+    if (mayMove && plannedRefills.length > 0) {
+      const minExitBps = Number(await simulateRead(server, passphrase, routerId, "min_exit_bps").catch(() => 0)) || 9_900;
+      for (const refill of plannedRefills) {
+        const venue = new Address(refill.adapter).toScVal();
+        const leg = await simulateRead<{ recoverable_bps?: number }>(server, passphrase, routerId, "exit_leg", [
+          venue,
+        ]).catch(() => null);
+        if (Number(leg?.recoverable_bps ?? 0) < minExitBps) {
+          errors.push(`refill from ${refill.name}: the exit test pays below ${minExitBps / 100}%`);
+          continue;
+        }
+        await attempt(`refill from ${refill.name}`, refillTxs, "force_deallocate", [
+          new Address(signer.publicKey()).toScVal(),
+          venue,
+          nativeToScVal(refill.amountStroops, { type: "i128" }),
+        ]);
+      }
     }
 
     // Moves come before new cash, or the cash fills the room that an over-limit venue has to drain into.
@@ -423,6 +461,8 @@ async function runCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
     harvestedTx,
     routeTxs,
     rebalanceTxs,
+    refillTxs,
+    plannedRefills,
     plannedMoves,
     alertsSent,
     errors,

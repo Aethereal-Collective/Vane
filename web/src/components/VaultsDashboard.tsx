@@ -309,7 +309,7 @@ export function VaultsDashboard({
 
         <div className="flex flex-wrap items-center gap-8 font-mono tabular-nums">
           <div>
-            <div className="text-[11px] text-[var(--muted)]">Est. APY</div>
+            <div className="text-[11px] text-[var(--muted)]">Est. Net APY</div>
             <div className="mt-0.5 text-xl font-semibold text-[var(--accent)]">
               <Skeleton loading={Boolean(loading && !vault)}>
                 {loading && !vault ? (
@@ -397,7 +397,7 @@ export function VaultsDashboard({
       {/* Clean 2-Column Workspace */}
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left 7 Cols: 5 Sub-Tabs */}
-        <div className="space-y-4 lg:col-span-7">
+        <div className="order-2 min-w-0 space-y-4 lg:order-1 lg:col-span-7">
           <Tabs value={leftTab} onValueChange={(v) => setLeftTab(v as VaultTabId)}>
             <TabsList className="max-w-full flex-nowrap justify-start overflow-x-auto scrollbar-hide">
               <TabsTrigger value="overview" className="shrink-0">Overview</TabsTrigger>
@@ -454,13 +454,16 @@ export function VaultsDashboard({
                         </div>
                       </div>
                       <div className="p-4">
-                        <div className="text-[11px] text-[var(--muted)]">{activeVault.shareSymbol} Rate</div>
-                        <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
+                        <div className="text-[11px] text-[var(--muted)]">Return Since Launch</div>
+                        <div
+                          className={`mt-1 text-lg font-semibold ${
+                            sharePrice < 1 ? "text-[var(--danger)]" : "text-[var(--fg)]"
+                          }`}
+                        >
                           <Skeleton loading={Boolean(loading && !vault)}>
+                            {/* Every vault opened at a share price of exactly 1. */}
                             <span>
-                              {activeVault.unitPrefix
-                                ? `${activeVault.unitPrefix}${sharePrice.toFixed(4)}`
-                                : `${sharePrice.toFixed(4)} ${activeVault.assetSymbol}`}
+                              {vault ? `${sharePrice > 1 ? "+" : ""}${((sharePrice - 1) * 100).toFixed(2)}%` : "--"}
                             </span>
                           </Skeleton>
                         </div>
@@ -489,7 +492,7 @@ export function VaultsDashboard({
                       {
                         step: "03",
                         title: "Exit anytime",
-                        desc: `Withdraw from the ${vault ? `${(vault.idleBufferBps / 100).toFixed(0)}% ` : ""}ready cash buffer or see your exact unwind order upfront.`,
+                        desc: "Withdrawals use the vault's cash first, then pull from the venues in the same transaction.",
                       },
                     ].map((item) => (
                       <div
@@ -529,9 +532,9 @@ export function VaultsDashboard({
                       { label: "Share Token", value: `${activeVault.shareSymbol} (SEP-41, 7 decimals)` },
                       {
                         label: "Idle Buffer",
-                        value: `${vault ? (vault.idleBufferBps / 100).toFixed(0) : "--"}% (${
-                          vault ? fmtUsd(vault.idleAssets) : "$0.00"
-                        })`,
+                        value: vault
+                          ? `${(vault.totalAssets > 0 ? (vault.idleAssets / vault.totalAssets) * 100 : 0).toFixed(0)}% now, ${(vault.idleBufferBps / 100).toFixed(0)}% target`
+                          : "--",
                       },
                       {
                         label: "Performance Fee",
@@ -541,7 +544,7 @@ export function VaultsDashboard({
                       { label: "Profit Unlocking", value: "6h linear stream" },
                       { label: "Price Anchor", value: "+/-5% auto-pause circuit breaker" },
                       { label: "Partner Gateway", value: "deposit_with_partner + min_shares_out" },
-                      { label: "Rebalance Slippage Guard", value: "0.50% max NAV loss" },
+                      { label: "Rebalance Slippage Guard", value: "1.00% max NAV loss" },
                     ].map((row) => (
                       <div
                         key={row.label}
@@ -689,7 +692,7 @@ export function VaultsDashboard({
                               </div>
                             </div>
                             <div>
-                              <div className="text-[10px] text-[var(--muted)]">Est. APY</div>
+                              <div className="text-[10px] text-[var(--muted)]">Est. Net APY</div>
                               <div className="font-semibold text-[var(--accent)]">
                                 {known ? formatApy(apyVal) : "--"}
                               </div>
@@ -765,7 +768,7 @@ export function VaultsDashboard({
         </div>
 
         {/* Right 5 Cols: Sticky Action Panel */}
-        <div className="lg:col-span-5">
+        <div className="order-1 min-w-0 lg:order-2 lg:col-span-5">
           <div className="lg:sticky lg:top-20">
             <VaultActionPanel
               network={network}

@@ -8,6 +8,7 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
+import { withRpcRetry } from "./rpcRetry.js";
 
 /**
  * A deposit rehearses the venue's exit and rolls it back. The network counts the entries that rehearsal
@@ -51,7 +52,7 @@ async function coverEveryVenue(
       .addOperation(router.call(method, ...args))
       .setTimeout(30)
       .build();
-    const res = await server.simulateTransaction(tx);
+    const res = await withRpcRetry(() => server.simulateTransaction(tx));
     if (!rpc.Api.isSimulationSuccess(res)) throw new Error(`${method} could not be simulated`);
     return res;
   };

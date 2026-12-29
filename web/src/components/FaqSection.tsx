@@ -22,9 +22,7 @@ export function FaqSection({
   onOpenDocs,
 }: FaqSectionProps) {
   const faqItems = useMemo<FaqItem[]>(() => {
-    const bufferLabel = vault
-      ? `${(vault.idleBufferBps / 100).toFixed(0)}% `
-      : "";
+    const target = vault ? ` It aims to hold ${(vault.idleBufferBps / 100).toFixed(0)}% in cash.` : "";
     const feeLabel = vault
       ? `A ${(vault.performanceFeeBps / 100).toFixed(0)}% performance fee`
       : "A performance fee";
@@ -43,7 +41,7 @@ export function FaqSection({
         id: "vusdc",
         question: "What do I receive when I deposit USDC, XLM, or EURC?",
         answer:
-          "You receive matching SEP-41 vault shares (vUSDC, vXLM, or vEUR) in your wallet. Each share represents your portion of that isolated vault and grows in underlying value as its pools earn interest.",
+          "You receive matching SEP-41 vault shares (vUSDC, vXLM, or vEUR) in your wallet. Each share represents your portion of that isolated vault and gains or loses value with the pools behind it.",
       },
       {
         id: "yield-routing",
@@ -54,7 +52,7 @@ export function FaqSection({
       {
         id: "withdrawals",
         question: "How do withdrawals work?",
-        answer: `Withdrawals within the ${bufferLabel}ready cash buffer and instant pools finish in seconds. Larger exits show the exact unwind order upfront.`,
+        answer: `The vault pays you from its cash first, then pulls from the venues in the same transaction.${target} If the venues cannot pay everything at once, you can queue the rest or leave with your share of what is free.`,
       },
       {
         id: "protection",
@@ -64,7 +62,7 @@ export function FaqSection({
       {
         id: "fees",
         question: "What are the fees?",
-        answer: `You pay 0% to deposit and 0% to withdraw. ${feeLabel} applies only when your balance reaches a new profit high.`,
+        answer: `You pay 0% to deposit and 0% to withdraw. ${feeLabel} applies only when the vault's share price passes its previous high, and the Est. Net APY already leaves it out.`,
       },
     ];
   }, [vault, venues]);

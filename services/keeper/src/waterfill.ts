@@ -59,6 +59,31 @@ export function effectiveCapStroops(v: VenueSnapshot, totalAssets: bigint): bigi
   return (hardCap * taperBps) / 10_000n;
 }
 
+/**
+ * Money above a venue's limit goes back to cash while the vault holds less cash than its target.
+ * Withdrawals spend cash first, so without this step the promised buffer never comes back.
+ */
+export function planBufferRefill(
+  vault: VaultStateSnapshot,
+  venues: VenueSnapshot[],
+  minMoveStroops: bigint
+): { adapter: string; name: string; amountStroops: bigint }[] {
+  if (vault.paused) return [];
+  let shortfall = (vault.totalAssets * BigInt(vault.idleBufferBps)) / 10_000n - vault.idleAssets;
+  const refills: { adapter: string; name: string; amountStroops: bigint }[] = [];
+  const over = venues
+    .filter((v) => v.status === "Active" || v.status === "WindDown")
+    .map((v) => ({ v, excess: v.realAssets - effectiveCapStroops(v, vault.totalAssets) }))
+    .sort((a, b) => (a.excess < b.excess ? 1 : -1));
+  for (const { v, excess } of over) {
+    const amountStroops = excess < shortfall ? excess : shortfall;
+    if (amountStroops < minMoveStroops) continue;
+    refills.push({ adapter: v.adapter, name: v.name, amountStroops });
+    shortfall -= amountStroops;
+  }
+  return refills;
+}
+
 export function planWaterFillRebalances(
   vault: VaultStateSnapshot,
   venues: VenueSnapshot[],

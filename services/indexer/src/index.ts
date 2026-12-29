@@ -69,7 +69,8 @@ async function simulateRead<T>(
 
 export function computeWeightedApyBps(
   venues: Array<{ status: string; apyBps: number; realAssets: number }>,
-  totalAssetsRaw: number
+  totalAssetsRaw: number,
+  performanceFeeBps = 1_000
 ): number {
   if (totalAssetsRaw <= 0) return 0;
   let weighted = 0;
@@ -78,7 +79,7 @@ export function computeWeightedApyBps(
       weighted += v.apyBps * v.realAssets;
     }
   }
-  return Math.round(weighted / totalAssetsRaw);
+  return Math.round((weighted / totalAssetsRaw) * ((10_000 - performanceFeeBps) / 10_000));
 }
 
 export function isValidPaymentProof(header: string | null): boolean {
@@ -140,7 +141,7 @@ export async function runIndexerSnapshot(env: IndexerEnv, store: SnapshotStore):
   );
 
   const totalAssetsRaw = Number(raw.total_assets ?? 0);
-  const blendedApyBps = computeWeightedApyBps(venueMetrics, totalAssetsRaw);
+  const blendedApyBps = computeWeightedApyBps(venueMetrics, totalAssetsRaw, Number(raw.performance_fee_bps ?? 1_000));
 
   // A venue that did not answer would be saved as a yield drop, so that hour is left out.
   const complete = venueMetrics.every((v) => v.read || v.status === "Impaired" || v.status === "Removed");

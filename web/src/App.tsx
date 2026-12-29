@@ -585,7 +585,8 @@ export default function App() {
     return computeVaultNetApyBps(
       venues,
       vault?.totalAssets ?? 0,
-      vault?.idleBufferBps ?? 1_000
+      vault?.idleBufferBps ?? 1_000,
+      vault?.performanceFeeBps ?? 1_000
     );
   }, [vault, venues]);
 
@@ -1681,10 +1682,10 @@ export default function App() {
                   type="button"
                   onClick={() => setAgentOpen(true)}
                   aria-label="Open Vane Agent"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)]"
+                  className="hidden h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)] sm:inline-flex"
                 >
                   <Bot className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  <span className="hidden sm:inline">Agent</span>
+                  <span>Agent</span>
                 </button>
 
                 <Button
@@ -1693,7 +1694,7 @@ export default function App() {
                   size="icon"
                   aria-label="Toggle color theme"
                   onClick={toggleThemeWithTransition}
-                  className="rounded-lg"
+                  className="hidden rounded-lg sm:inline-flex"
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.span
@@ -1800,13 +1801,16 @@ export default function App() {
                       ))}
                     </div>
 
-                    {view !== "vaults" && (
-                      <div className="flex items-center justify-end pt-1">
+                    <div className="flex items-center justify-between pt-1">
+                      <Button type="button" variant="outline" size="sm" onClick={toggleThemeWithTransition}>
+                        {theme === "light" ? "Dark theme" : "Light theme"}
+                      </Button>
+                      {view !== "vaults" && (
                         <Button type="button" size="sm" onClick={() => enterVaults()}>
                           Launch App
                         </Button>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </motion.div>
               )}
@@ -1845,7 +1849,7 @@ export default function App() {
                   <div className="font-mono text-xs font-semibold text-[var(--accent)]">404</div>
                   <h1 className="text-2xl font-semibold text-[var(--fg)]">Page not found</h1>
                   <p className="text-sm text-[var(--fg-body)]">
-                    The requested Vane route does not exist. Return to Overview or open the USDC Vault.
+                    This page does not exist. Go back to the overview or open the vaults.
                   </p>
                   <div className="flex flex-wrap justify-center gap-2.5 pt-2">
                     <Button type="button" variant="outline" onClick={() => navigateTo({ view: "overview" })}>
@@ -1926,7 +1930,7 @@ export default function App() {
                       {/* 3 Clean Inline Metrics */}
                       <div className="grid grid-cols-3 divide-x divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] font-mono tabular-nums">
                         <div className="min-w-0 px-2.5 py-3 sm:p-4">
-                          <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">Est. APY</div>
+                          <div className="truncate text-[10px] sm:text-[11px] text-[var(--muted)]">Est. Net APY</div>
                           <div className="mt-1 whitespace-nowrap text-sm sm:text-lg font-semibold text-[var(--accent)]">
                             <Skeleton loading={loading && !vault}>
                               {loading && !vault ? (
@@ -2330,10 +2334,10 @@ export default function App() {
               type="button"
               onClick={() => setAgentOpen(true)}
               aria-label="Open Vane Agent floating button"
-              className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--fg)] shadow-lg transition-colors hover:border-[var(--accent)]"
+              className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3 text-xs font-semibold text-[var(--fg)] shadow-lg sm:px-3.5 sm:py-2.5 transition-colors hover:border-[var(--accent)]"
             >
               <Bot className="h-4 w-4 text-[var(--accent)]" />
-              <span>Vane Agent</span>
+              <span className="hidden sm:inline">Vane Agent</span>
             </button>
           )}
 

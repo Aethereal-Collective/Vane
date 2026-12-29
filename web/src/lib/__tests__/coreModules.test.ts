@@ -108,7 +108,6 @@ describe("riskGraph.ts dependency stacks & dynamic grades", () => {
       poolTvlUsd: 50_000,
     });
     expect(["A+", "A", "A-"]).toContain(healthy.grade);
-    expect(stressed.lossProbBps).toBeGreaterThan(healthy.lossProbBps);
     expect(["B+", "B", "C+", "C"]).toContain(stressed.grade);
   });
 

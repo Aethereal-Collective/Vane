@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { motion } from "motion/react";
-import { formatUsd, type VenueRiskInput } from "../lib/risk";
+import { type VenueRiskInput } from "../lib/risk";
 import type { LiveVaultState, VaultActivityEvent } from "../lib/stellar";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -58,7 +58,7 @@ export function VaultRebalancingPanel({
     },
     {
       label: "Idle Liquidity Target",
-      value: vault ? `${idlePct}% (${formatUsd(vault.idleAssets)})` : `${idlePct}% USDC`,
+      value: `${idlePct}%`,
     },
     { label: "Max Rebalance Slippage", value: "1.00% (100 bps)" },
     { label: "Asymmetric Timelock", value: "24h hikes / 0s cuts" },

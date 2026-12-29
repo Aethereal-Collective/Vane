@@ -308,3 +308,15 @@ fn giving_up_fee_increases_also_covers_the_direct_call() {
     assert!(v.r.try_set_performance_fee_bps(&2_000).is_err());
     v.r.set_performance_fee_bps(&500);
 }
+
+#[test]
+fn standard_vault_views_match_the_vault() {
+    let v = setup();
+    assert_eq!(v.r.total_supply(), 0);
+    v.dep(1_000 * T);
+    assert_eq!(v.r.query_asset(), v.r.get_vault_state().asset);
+    assert_eq!(v.r.total_supply(), v.r.total_shares());
+    assert_eq!(v.r.convert_to_shares(&(7 * T)), v.r.preview_deposit(&(7 * T)));
+    assert_eq!(v.r.convert_to_assets(&(7 * T)), v.r.preview_redeem(&(7 * T)));
+    assert_eq!((v.r.convert_to_shares(&0), v.r.convert_to_assets(&0)), (0, 0));
+}

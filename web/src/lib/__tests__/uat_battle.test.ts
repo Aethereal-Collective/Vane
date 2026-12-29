@@ -67,11 +67,11 @@ describe("Vane Battle UAT Suite (Normal, Edge, Special, Unwanted, Hack, Exploit)
 
   it("Normal: computeVaultNetApyBps handles both TVL > 0 and zero-TVL source projection", () => {
     const liveApy = computeVaultNetApyBps(BASE_VENUES, 1_000_0000000, 1_000);
-    expect(liveApy).toBe(584);
+    expect(liveApy).toBe(526);
 
     const zeroTvl = BASE_VENUES.map((v) => ({ ...v, realAssets: 0 }));
     const projected = computeVaultNetApyBps(zeroTvl, 0, 1_000);
-    expect(projected).toBe(584);
+    expect(projected).toBe(526);
   });
 
   it("Edge: extreme, NaN, Infinity, negative, and zero inputs never break water-filling", () => {

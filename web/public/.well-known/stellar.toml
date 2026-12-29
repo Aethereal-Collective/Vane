@@ -1,0 +1,34 @@
+VERSION = "2.7.0"
+NETWORK_PASSPHRASE = "Test SDF Network ; September 2015"
+
+[DOCUMENTATION]
+ORG_NAME = "Vane"
+ORG_URL = "https://vane.aethereal.top"
+ORG_LOGO = "https://vane.aethereal.top/favicon.svg"
+ORG_DESCRIPTION = "Curated yield vaults on Stellar that fund a venue only after rehearsing the full withdrawal."
+ORG_TWITTER = "aethereal_co"
+ORG_GITHUB = "Aethereal-Collective"
+
+[[CURRENCIES]]
+code = "vXLM"
+contract = "CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB"
+status = "test"
+display_decimals = 4
+name = "Vane XLM Vault"
+desc = "Share of the Vane XLM vault. Its value in XLM follows the venues the vault holds and can fall."
+
+[[CURRENCIES]]
+code = "vUSDC"
+contract = "CAH4AATIQZSYNI7ATXS6NCEOEHAPQSW6IIJNS6FZCQXG3E5OQQ3GDZUU"
+status = "test"
+display_decimals = 4
+name = "Vane USDC Vault"
+desc = "Share of the experimental Vane USDC vault. It holds two-asset pools, so its value in USDC can fall."
+
+[[CURRENCIES]]
+code = "vEUR"
+contract = "CBL3YRUWNB3QBPCCHP54NXXH73X37NNYSLWV6OUZFP2IYEBV7PO4FA7J"
+status = "test"
+display_decimals = 4
+name = "Vane EUR Vault"
+desc = "Share of the experimental Vane EURC vault. It holds two-asset pools, so its value in EURC can fall."

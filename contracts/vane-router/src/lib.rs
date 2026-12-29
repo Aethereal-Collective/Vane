@@ -1506,7 +1506,7 @@ impl VaneRouter {
         Ok(num / den)
     }
 
-    fn convert_to_shares(
+    fn shares_for(
         assets: i128,
         total_assets: i128,
         total_shares: i128,
@@ -1524,7 +1524,7 @@ impl VaneRouter {
         Ok(num / den)
     }
 
-    fn convert_to_assets(
+    fn assets_for(
         shares: i128,
         total_assets: i128,
         total_shares: i128,
@@ -2248,7 +2248,7 @@ impl VaneRouter {
                 / BPS_DENOM;
 
             if fee_assets > 0 && total_assets > fee_assets {
-                let fee_shares = Self::convert_to_shares(
+                let fee_shares = Self::shares_for(
                     fee_assets,
                     total_assets - fee_assets,
                     total_shares,
@@ -3033,7 +3033,7 @@ impl VaneRouter {
             }
 
             let shares =
-                Self::convert_to_shares(received, total_assets_before, total_shares_before)?;
+                Self::shares_for(received, total_assets_before, total_shares_before)?;
             if shares <= 0 {
                 return Err(RouterError::InvalidAmount);
             }
@@ -3210,7 +3210,7 @@ impl VaneRouter {
                 } else {
                     raw_total_assets - locked_now
                 };
-                (Self::convert_to_assets(shares, total_assets, total_shares)?, 0, 0)
+                (Self::assets_for(shares, total_assets, total_shares)?, 0, 0)
             };
             let total_payout = assets_out
                 .checked_add(curator_fee)
@@ -3900,7 +3900,7 @@ impl VaneRouter {
             }
 
             let shares =
-                Self::convert_to_shares(amount, total_assets_before, total_shares_before)?;
+                Self::shares_for(amount, total_assets_before, total_shares_before)?;
             if shares <= 0 {
                 return Err(RouterError::InvalidAmount);
             }
@@ -4077,7 +4077,7 @@ impl VaneRouter {
         let current_value_assets = if total_user_shares > 0 {
             let ta = Self::effective_total_assets(&env)?;
             let ts = Self::total_shares(env.clone());
-            Self::convert_to_assets(total_user_shares, ta, ts)?
+            Self::assets_for(total_user_shares, ta, ts)?
         } else {
             0
         };
@@ -4279,7 +4279,7 @@ impl VaneRouter {
                 } else {
                     raw_total_assets - locked_now
                 };
-                (Self::convert_to_assets(pending_shares, total_assets, total_shares)?, 0, 0)
+                (Self::assets_for(pending_shares, total_assets, total_shares)?, 0, 0)
             };
             let total_payout = assets_out
                 .checked_add(curator_fee)
@@ -4828,6 +4828,32 @@ impl VaneRouter {
         Ok(())
     }
 
+    // --- SEP-56 read-only views ---
+
+    pub fn query_asset(env: Env) -> Result<Address, RouterError> {
+        Self::asset(&env)
+    }
+
+    pub fn total_supply(env: Env) -> i128 {
+        Self::total_shares(env)
+    }
+
+    /// Rounds down. Zero converts to zero.
+    pub fn convert_to_shares(env: Env, assets: i128) -> Result<i128, RouterError> {
+        if assets == 0 {
+            return Ok(0);
+        }
+        Self::preview_deposit(env, assets)
+    }
+
+    /// Rounds down. Zero converts to zero.
+    pub fn convert_to_assets(env: Env, shares: i128) -> Result<i128, RouterError> {
+        if shares == 0 {
+            return Ok(0);
+        }
+        Self::preview_redeem(env, shares)
+    }
+
     pub fn preview_deposit(env: Env, assets: i128) -> Result<i128, RouterError> {
         Self::require_not_reentrant(&env)?;
         if assets <= 0 {
@@ -4835,7 +4861,7 @@ impl VaneRouter {
         }
         let ta = Self::effective_total_assets(&env)?;
         let ts = Self::total_shares(env);
-        Self::convert_to_shares(assets, ta, ts)
+        Self::shares_for(assets, ta, ts)
     }
 
     pub fn preview_redeem(env: Env, shares: i128) -> Result<i128, RouterError> {
@@ -4845,7 +4871,7 @@ impl VaneRouter {
         }
         let ta = Self::effective_total_assets(&env)?;
         let ts = Self::total_shares(env);
-        Self::convert_to_assets(shares, ta, ts)
+        Self::assets_for(shares, ta, ts)
     }
 
     pub fn preview_mint(env: Env, shares: i128) -> Result<i128, RouterError> {
@@ -5270,7 +5296,7 @@ impl VaneRouter {
         }
         let ta = Self::effective_total_assets(&env)?;
         let ts = Self::total_shares(env.clone());
-        let user_assets = Self::convert_to_assets(shares, ta, ts)?;
+        let user_assets = Self::assets_for(shares, ta, ts)?;
         let liquid = Self::compute_total_assets(&env)?;
         Ok(if user_assets < liquid {
             user_assets
@@ -5294,7 +5320,7 @@ impl VaneRouter {
         }
         let eff_ta = Self::effective_total_assets(&env)?;
         let ts = Self::total_shares(env);
-        Self::convert_to_shares(lim - ta, eff_ta, ts)
+        Self::shares_for(lim - ta, eff_ta, ts)
     }
 
     pub fn max_redeem(env: Env, user: Address) -> Result<i128, RouterError> {
@@ -5306,7 +5332,7 @@ impl VaneRouter {
         let eff_ta = Self::effective_total_assets(&env)?;
         let ts = Self::total_shares(env.clone());
         let liquid = Self::compute_total_assets(&env)?;
-        let liquid_shares = Self::convert_to_shares(liquid, eff_ta, ts)?;
+        let liquid_shares = Self::shares_for(liquid, eff_ta, ts)?;
         Ok(if shares < liquid_shares {
             shares
         } else {

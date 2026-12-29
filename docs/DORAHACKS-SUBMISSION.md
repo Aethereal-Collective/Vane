@@ -46,7 +46,7 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 - **Revenue:** 10% of gains above the high-water mark. No deposit, withdrawal or management fee.
 
 ### Code quality (20)
-- 162 contract tests. 20 of 20 injected faults are caught, and a fault that does not compile does not count.
+- 163 contract tests. 20 of 20 injected faults are caught, and a fault that does not compile does not count.
 - 33 live testnet checks with exact error codes, including an exit rehearsal of every venue, and a 33-check verifier that needs no keys.
 - 15 browser checks with the real Varial wallet extension, plus 149 with a scripted test signer. All use real testnet transactions.
 - `scripts/replay_yieldblox.mjs` rebuilds the February exploit from mainnet ledger data, so our numbers can be checked.

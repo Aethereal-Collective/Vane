@@ -50,3 +50,13 @@
 ## ADR-012: Rebalance Before Routing Cash
 - **Decision:** The keeper moves money out of venues that are over their limit first and routes new cash second. When the price anchor check fails it sends `check_price_anchor`, which pauses the vault, and does nothing else. Without an oracle answer it moves nothing.
 - **Rationale:** On a testnet vault the old order filled every free cap with cash and left the over-limit venue with nowhere to drain.
+
+## ADR-013: The Keeper Refills Cash First
+- **Decision:** While the vault holds less cash than its target, the keeper calls `force_deallocate` on venues above their limit, largest excess first, before any other move. It skips a venue whose exit test pays below `min_exit_bps`.
+- **Rationale:** Withdrawals spend cash first, and nothing put it back. On 29 December 2026 the live vXLM vault held 8.4% cash against a 35% target, with 47% in a venue capped at 35%. One cycle brought it to 35% cash and both large venues back to their caps, at a cost of 0.0005% of the share price.
+- **Consequences:** A venue under its limit is never drained for cash, so the buffer can stay below target when nothing is over its cap.
+
+## ADR-014: Standard Views, Own Entry Points
+- **Decision:** The router follows SEP-41 for its shares and adds the read-only SEP-56 names `query_asset`, `total_supply`, `convert_to_shares` and `convert_to_assets`. `deposit`, `mint` and `withdraw` keep their own signatures, `max_*` do not take the SEP-56 receiver on the deposit side, and `redeem` is called `withdraw`.
+- **Rationale:** SEP-56 is not final. Its four-address entry points would break the app, SDK, zapper and partners for no user benefit today. The views let explorers and wallets price a share without Vane-specific code.
+- **Consequences:** Vane is not a full SEP-56 vault and must not be described as one. The views reach the live vaults with the next deployment.

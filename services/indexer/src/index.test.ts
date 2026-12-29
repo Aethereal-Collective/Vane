@@ -30,7 +30,7 @@ describe("Vane Indexer & DefiLlama TVL Feed", () => {
       ],
       1000
     );
-    expect(apy).toBe(780);
+    expect(apy).toBe(702);
   });
 
   it("serves /health, /v1/*, and production /api/v1/* x402 endpoints", async () => {

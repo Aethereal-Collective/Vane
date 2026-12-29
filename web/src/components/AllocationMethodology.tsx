@@ -360,7 +360,7 @@ export function AllocationMethodology({
                     </TableCell>
 
                     <TableCell className="px-3 py-2.5 font-mono text-xs text-[var(--fg)] tabular-nums whitespace-nowrap">
-                      {entry.poolTvlUsd !== null ? formatCompactUsd(entry.poolTvlUsd) : "Unindexed"}
+                      {entry.poolTvlUsd !== null ? formatCompactUsd(entry.poolTvlUsd) : "n/a"}
                     </TableCell>
 
                     <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap">
@@ -381,13 +381,13 @@ export function AllocationMethodology({
                         {" "}
                         / {capPct.toFixed(0)}%
                       </span>
-                      {capPct > 0 && livePct > capPct + 0.05 && (
+                      {capPct > 0 && livePct > capPct + 0.5 && (
                         <Badge
                           variant="warning"
                           className="ml-1.5 text-[10px]"
-                          title="Allocation drifted above cap from yield accrual; rebalance eligible"
+                          title="Above its limit because withdrawals made the vault smaller. It gets no new money."
                         >
-                          Drift &gt; cap
+                          Over cap
                         </Badge>
                       )}
                     </TableCell>

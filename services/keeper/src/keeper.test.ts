@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isReflectorUsdcHealthy, isTtlHealthy } from "./keeper";
 import {
   effectiveCapStroops,
+  planBufferRefill,
   planWaterFillRebalances,
   riskAdjustedScore,
   type VaultStateSnapshot,
@@ -89,6 +90,21 @@ describe("Vane Keeper Water-Filling Planner", () => {
       makeVenue("ROOM", { apyBps: 820, realAssets: 500n * SCALE }),
     ]);
     expect(moves[0]).toMatchObject({ fromAdapter: "WINDDOWN", amountStroops: 800n * SCALE });
+  });
+
+  it("refills the cash buffer from venues above their limit, and stops at the target", () => {
+    const vault = makeVault({ idleAssets: 800n * SCALE, idleBufferBps: 3500 });
+    const venues = [
+      makeVenue("UNDER", { realAssets: 1_000n * SCALE }),
+      makeVenue("OVER_SMALL", { realAssets: 4_000n * SCALE }),
+      makeVenue("OVER_BIG", { realAssets: 4_200n * SCALE }),
+    ];
+    expect(planBufferRefill(vault, venues, 25n * SCALE)).toEqual([
+      { adapter: "OVER_BIG", name: "OVER_BIG", amountStroops: 1_700n * SCALE },
+      { adapter: "OVER_SMALL", name: "OVER_SMALL", amountStroops: 1_000n * SCALE },
+    ]);
+    expect(planBufferRefill({ ...vault, idleAssets: 3_500n * SCALE }, venues, 25n * SCALE)).toEqual([]);
+    expect(planBufferRefill({ ...vault, paused: true }, venues, 25n * SCALE)).toEqual([]);
   });
 
   it("never moves capital when vault is paused or out of Impaired adapters", () => {

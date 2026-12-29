@@ -267,7 +267,7 @@ export function RiskGraphPanel({
                 <TextMorph>{profile.name}</TextMorph>
               </CardTitle>
               <div className="mt-0.5 font-mono text-xs text-[var(--muted)]">
-                Annualized severe-loss probability: {(profile.lossProbBps / 100).toFixed(2)}%
+                Graded by Vane, not by an outside agency
               </div>
             </div>
           </div>

@@ -1,42 +1,35 @@
-# Vane: Stellar Community Fund (SCF) Grant Proposal
+# Vane: Stellar Community Fund Proposal
 
-## 1. Project Summary
-**Vane** is an institutional-grade, non-custodial curated USDC yield router on Stellar Soroban (Protocol 30). Users deposit USDC once and receive `vUSDC`, a composable SEP-41 yield-bearing vault token whose share price appreciates automatically as Vane's Curator-governed risk engine allocates capital across audited Stellar yield venues using diminishing-marginal-APY water-filling optimization.
+## 1. Summary
+Vane is a curated yield vault on Stellar that funds a venue only after the contract has rehearsed the full withdrawal. The main vault takes XLM and spreads it across Blend, DeFindex, Soroswap and Aquarius within an on-chain cap for each one. It runs on testnet today.
 
-## 2. Problem & Solution on Stellar
-- **Fragmented Yield & Manual Rebalancing:** Stellar DeFi now spans lending pools (Blend, Templar, XOXNO), stablecoin AMMs (Curve, Soroswap, Aquarius), autocompounders (DeFindex), and RWA/orderbook vaults (Spectra, Zenex, AXIS). Retail and treasury depositors cannot continuously monitor utilization spikes, backstop coverage, or APY compression across 10 venues.
-- **Vane's Architecture:**
-  - **Single-Asset Curated Vault (`vane-router`):** Holds a configurable 10% instant liquidity buffer, enforces per-venue relative/absolute caps and max utilization bounds, and mints `vUSDC` (`decimals = 7`, SEP-41 compliant).
-  - **Institutional Security Primitives:**
-    - `TrackedIdleAssets` accounting + `VIRTUAL_OFFSET` to neutralize first-depositor donation/inflation attacks.
-    - Weighted `ProfitUnlockPeriod` (`6h` linear unlock) to neutralize harvest sandwiching.
-    - Asymmetric timelock (`24h` delay for cap hikes and un-impairment; `0s` instant cuts and `force_mark_impaired` Guardian isolation).
-    - Rolling `AnchorSharePrice` circuit breaker (`+/-5%` auto-pause) + `MaxRebalanceSlippageBps` (`0.50%`) + `HighWaterMark` 10% performance fee (70% Curator / 30% Protocol Treasury).
-  - **Partner Gateway & Composability:** `deposit_with_partner`, `withdraw_min`, `preview_deposit`, `preview_redeem`, on-chain `UserCostBasis` P&L tracking, and `@vane/sdk` for wallets and fintechs.
+## 2. Problem
+Yield pages show a rate, not whether you can leave. On 22 February 2026 the YieldBlox pool on Blend was exploited, and in one transaction its free USDC fell from 1,456,498 to 456,300. Anyone still in the pool had to wait for what was left.
 
-## 3. Live Testnet Proof & Engineering Readiness
-- **VaneRouter (Testnet):** `CCSONVVM4CP2762BDYWJIBLOJV2DM7SGCNWW6Z3UVNFQ6OWUDF4ZOG6B`
-- **Automated Test Suite:** 60 Rust unit, E2E, and adversarial exploit-regression tests (`57` in `vane-router` + `3` in `vane-adapter-blend`) + Vitest suites across `web`, `@vane/sdk`, `@vane/cli`, `@vane/keeper`, and `@vane/indexer`.
-- **Real Protocol Adapter #1:** `vane-adapter-blend` implemented against Blend V2 `submit`, `get_positions`, and `get_reserve` (`b_rate` 1e12 precision) with reward-token (`BLND`) sweep support.
+## 3. What exists today
+- A vault contract with an exit rehearsal, a cap per venue, a 24-hour wait on every limit increase, and four separate roles.
+- Adapters for four live protocols, with no mock venues.
+- A web app, SDK, CLI, MCP server, keeper and indexer.
+- 163 contract tests, 20 of 20 injected faults caught, 33 live testnet checks.
+- Live vXLM router: `CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB`
 
-## 4. Milestones & Deliverables (12 Weeks)
-1. **Milestone 1 (Weeks 1-4): Production Protocol Adapters & Live Testnet Beta**
-   - Deploy `vane-adapter-blend` against official Blend Testnet V2 pool, plus `vane-adapter-defindex` and `vane-adapter-aquarius`.
-   - Deploy `vane-keeper` (15-min cron) and `vane-indexer` (Cloudflare D1 hourly snapshots) for public 30D historical APY/share-price charts.
-2. **Milestone 2 (Weeks 5-8): External Third-Party Security Audit & Bug Bounty**
-   - Complete formal Soroban audit of `vane-router` and all production adapters with an established Soroban audit firm (OtterSec / Veridise / Certora).
-   - Remediate all audit findings, publish full audit report, and launch Immunefi-style bug bounty.
-3. **Milestone 3 (Weeks 9-12): Mainnet Launch with 3-of-5 Multisig & Partner Integrations**
-   - Deploy on Stellar Mainnet with Circle USDC (`CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75`) and hardware-wallet multisig separation (`Owner`, `Curator`, `Guardian`, `Allocator`).
-   - Onboard initial Stellar wallet partners via `@vane/sdk` (`partner_id` attribution) and reach `$2M+` curated TVL.
+It has not been audited. The latest contract fixes are in the repository and not yet in the live testnet vaults.
 
-## 5. Requested Grant Budget Allocation
-- **External Smart Contract Security Audit (`vane-router` + 3 production adapters):** 55%
-- **Protocol Engineering (Blend/DeFindex/Aquarius adapters, Keeper, Indexer):** 25%
-- **Mainnet Infrastructure, Monitoring & Public Bug Bounty Seed:** 20%
+## 4. Milestones (12 weeks)
+1. **Weeks 1 to 4, ready for audit.** Redeploy the current contracts, host the keeper and indexer with a separate allocator key, freeze the code.
+2. **Weeks 5 to 8, external audit.** One Soroban audit firm covers the router and all adapters. Findings are fixed and the report is published.
+3. **Weeks 9 to 12, capped mainnet launch.** vXLM only, with a deposit limit, multisig roles and one wallet partner through `deposit_with_partner`. The limit rises only after a month without an incident.
 
-## 6. Official Channels
+## 5. Budget
+- External audit: 55%
+- Engineering (keeper, indexer, audit fixes): 25%
+- Hosting, monitoring and bug bounty: 20%
+
+## 6. After the grant
+The fee is 10% of gains above the highest past share price. At a 5% yearly yield, 10,000,000 USD of deposits pays 50,000 USD a year. Below that size the project depends on grants and partners.
+
+## 7. Channels
+- App: https://vane.aethereal.top
 - Website: https://aethereal.top/
 - Discord: https://discord.gg/aethereal
 - X: https://x.com/aethereal_co
-- YouTube: https://www.youtube.com/@æthereal_co

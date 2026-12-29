@@ -64,6 +64,7 @@ export function WalletPnlPanel({
       : totalUserSharesRaw
     : 0;
 
+  const costKnown = !hasLivePosition || (costBasisUsd != null && costBasisUsd > 0);
   const netProfitRaw = currentValueRaw - principalRaw;
   const pnlPct = principalRaw > 0 ? (netProfitRaw / principalRaw) * 100 : 0;
   const apyDec = blendedApyBps / 10_000;
@@ -117,7 +118,7 @@ export function WalletPnlPanel({
                 : hasLivePosition
                   ? costBasisUsd != null && costBasisUsd > 0
                     ? `On-chain cost basis vs live ${activeVault.shareSymbol} redemption value (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
-                    : `Estimated principal at 1.0000 ${activeVault.assetSymbol} par vs live ${activeVault.shareSymbol} redemption value (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
+                    : `Your deposit amount could not be read, so profit is not shown (${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)}).`
                   : `No active ${activeVault.shareSymbol} position on ${walletAddr.slice(0, 6)}...${walletAddr.slice(-4)} yet. Deposit ${activeVault.assetSymbol} on the right to start earning.`}
             </div>
           </div>
@@ -158,7 +159,7 @@ export function WalletPnlPanel({
                   <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(principalRaw) : undefined}>
                     <div className="text-[11px] text-[var(--muted)]">Deposited Principal</div>
                     <div className="mt-1 text-lg font-semibold text-[var(--fg)]">
-                      {walletAddr && hideBalances ? "••••••" : fmtAsset(principalRaw)}
+                      {!costKnown ? "--" : walletAddr && hideBalances ? "••••••" : fmtAsset(principalRaw)}
                     </div>
                   </div>
                   <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(currentValueRaw) : undefined}>
@@ -174,13 +175,14 @@ export function WalletPnlPanel({
                         netProfitRaw >= 0 ? "text-[var(--positive)]" : "text-[var(--danger)]"
                       }`}
                     >
-                      {walletAddr && hideBalances
+                      {!costKnown
+                        ? "--"
+                        : walletAddr && hideBalances
                         ? "••••••"
                         : `${netProfitRaw >= 0 ? "+" : ""}${fmtAsset(netProfitRaw)}`}
                     </div>
                     <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-                      {pnlPct >= 0 ? "+" : ""}
-                      {pnlPct.toFixed(2)}%
+                      {costKnown ? `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%` : "--"}
                     </div>
                   </div>
                   <div className="p-4" title={walletAddr && hideBalances ? fmtAsset(projected30dRaw) : undefined}>

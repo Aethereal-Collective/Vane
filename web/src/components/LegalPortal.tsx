@@ -336,7 +336,7 @@ export function LegalPortal({
                   <p>
                     Vane routes USDC across multiple third-party Soroban yield adapters. Although the Vane
                     Router enforces closed-loop adapter accounting, reentrancy locks, rebalance slippage bounds
-                    (0.50% max NAV loss), and asymmetric cap timelocks, bugs in either the router or any
+                    (1.00% max NAV loss), and asymmetric cap timelocks, bugs in either the router or any
                     integrated third-party protocol could result in partial or total loss of allocated capital.
                   </p>
                 </section>

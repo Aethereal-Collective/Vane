@@ -76,7 +76,10 @@ Every yield venue adapter exposes:
 
 ## 3. Public API Rules
 - An unknown `vault` is refused (`400`, or a tool error over MCP). `usdc`, `xlm`, `eur`, `eurc` and the share names are accepted. Leaving it out means vXLM.
-- `blendedApyBps` is measured against all vault assets, so idle cash lowers it. It matches the app.
+- `blendedApyBps` is measured against all vault assets, so idle cash lowers it, and the performance fee is already taken off. It matches the app.
+- Risk scores and grades use utilization and backstop only where they are read live (Blend). Two-asset pools lose 20 points. There is no loss-probability field: the earlier one was a fixed table with no data behind it.
+- `idleBufferPct` is the cash held now. `targetBufferPct` is the share the vault aims for.
+- Reads are repeated up to 5 times when the RPC says it is full. A refusal by the contract is never repeated.
 - `totalAssetsUsd`, `idleAssetsUsd`, `realAssetsUsd` and `usdPerUnit` are `null` when the price oracle does not answer. USDC is counted at one dollar.
 - `poolTvlUsd` is `null` on testnet. `mainnetReferenceTvlUsd` holds the mainnet figure of the same protocol.
 - `/api/v1/vault/history` returns only prices the chain reported, plus the current one. The public RPC keeps about a week of events.
