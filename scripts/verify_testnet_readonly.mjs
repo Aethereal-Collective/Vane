@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { rpcFetch } from "./rpcFetch.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -53,7 +54,7 @@ function loadProofs() {
 }
 
 async function rpcCall(method, params) {
-  const res = await fetch(RPC_URL, {
+  const res = await rpcFetch(RPC_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),

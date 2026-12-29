@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { rpcFetch } from "./rpcFetch.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const {
@@ -50,7 +51,7 @@ async function sim(contractId, method, args = [], enforceAuth = false) {
     .setTimeout(30)
     .build();
 
-  const res = await fetch(RPC_URL, {
+  const res = await rpcFetch(RPC_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
