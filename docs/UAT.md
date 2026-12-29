@@ -9,7 +9,7 @@ Results from 29 December 2026.
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
 | **Smart contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (138), `vane-zapper` (11), `vane-adapter-soroswap` (5), `vane-adapter-blend` (5), `vane-adapter-defindex` (3), `vane-adapter-aquarius` (2) | **164/164** |
-| **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 20 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **20/20 caught** |
+| **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 20 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **23/23 caught** |
 | **Live testnet checks** | `cd web && npm run uat:live` | Real RPC calls with exact error codes, plus an exit rehearsal of every venue | **33/33** |
 | **Zero-key verifier** | `node scripts/verify_testnet_readonly.mjs` | State, roles, storage lifetime, transaction proofs | **33/33** |
 | **Browser, real wallet** | `VARIAL_DIR=<unzipped extension> node scripts/e2e_real_wallet.mjs` | The Varial 5.54.0 extension holds the key and every approval is a click in its own window: Main Net start, faucet, deposit, decline, reload, withdrawal, transfer, one-step and two-step swaps, locked wallet | **15/15** |
@@ -74,7 +74,7 @@ Results from 29 December 2026.
 
 ---
 
-## 4. Mutation Testing (20/20 Killed)
+## 4. Mutation Testing (23/23 Killed)
 
 Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 20 targeted security/accounting mutations into `contracts/vane-router/src/lib.rs` and verifying each is caught by `cargo test`. Notably, `M04_MAX_RATE_VELOCITY` caught and led to fixing a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
 

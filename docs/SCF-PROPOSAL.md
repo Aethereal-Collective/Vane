@@ -10,7 +10,7 @@ Yield pages show a rate, not whether you can leave. On 22 February 2026 the Yiel
 - A vault contract with an exit rehearsal, a cap per venue, a 24-hour wait on every limit increase, and four separate roles.
 - Adapters for four live protocols, with no mock venues.
 - A web app, SDK, CLI, MCP server, keeper and indexer.
-- 164 contract tests, 20 of 20 injected faults caught, 33 live testnet checks.
+- 164 contract tests, 23 of 23 injected faults caught, 33 live testnet checks.
 - Live vXLM router: `CDXF45B2NDV36EF236BYDEWA76SCY77MBFMG5AK7I3W77IS4FJPVAGZB`
 
 It has not been audited. The latest contract fixes are in the repository and not yet in the live testnet vaults.

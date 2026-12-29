@@ -37,8 +37,8 @@ const MUTANTS = [
   {
     id: "M05_FORCE_DEALLOCATE_GUARD",
     desc: "Disable DeallocateNotPermitted guard on healthy pools",
-    target: "if !allowed {\n                return Err(RouterError::DeallocateNotPermitted);\n            }",
-    replace: "if false && !allowed {\n                return Err(RouterError::DeallocateNotPermitted);\n            }",
+    target: "if !is_winddown_or_overutil && deficit <= 0 && !is_move {",
+    replace: "if false {",
     filter: "test_permissionless_force_deallocate_on_winddown_or_high_util",
   },
   {
@@ -145,6 +145,27 @@ const MUTANTS = [
     target: "if pick_one && !supply_queue.contains(&cfg.adapter) {",
     replace: "if false && pick_one && !supply_queue.contains(&cfg.adapter) {",
     filter: "deposits_only_reach_venues_in_the_supply_queue",
+  },
+  {
+    id: "M21_MOVE_ALLOCATOR_ONLY",
+    desc: "Let anyone pull healthy money past the cash target",
+    target: "amount > deficit && is_allocator;",
+    replace: "amount > deficit;",
+    filter: "the_allocator_can_rebalance_in_two_steps_with_a_cooldown_and_a_loss_limit",
+  },
+  {
+    id: "M22_MOVE_COOLDOWN",
+    desc: "Skip the cooldown when the allocator moves money to cash",
+    target: "if is_move {\n                Self::start_rebalance_cooldown(&env)?;",
+    replace: "if false {\n                Self::start_rebalance_cooldown(&env)?;",
+    filter: "the_allocator_can_rebalance_in_two_steps_with_a_cooldown_and_a_loss_limit",
+  },
+  {
+    id: "M23_MOVE_LOSS_LIMIT",
+    desc: "Let the allocator take any loss while moving money",
+    target: "(is_move || !is_allocator)",
+    replace: "(!is_allocator)",
+    filter: "the_allocator_can_rebalance_in_two_steps_with_a_cooldown_and_a_loss_limit",
   },
 ];
 
