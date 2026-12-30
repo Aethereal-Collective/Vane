@@ -109,7 +109,7 @@ export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
     shareName: "Vane Yield USDC",
     logoKey: "usdc",
     unitPrefix: "$",
-    riskNotice: "Experimental. Every venue here is a two-asset pool holding USDC with XLM or EURC. You can get back less USDC than you put in.",
+    riskNotice: "Experimental. The value of your deposit can go down.",
   },
   xlm: {
     id: "xlm",
@@ -142,7 +142,7 @@ export const VAULTS: Record<VaultId, VaultRegistryEntry> = {
     shareName: "Vane Yield EUR",
     logoKey: "eur",
     unitPrefix: "€",
-    riskNotice: "Experimental. Every venue here is a two-asset pool holding EURC with XLM or USDC. You can get back less EURC than you put in.",
+    riskNotice: "Experimental. The value of your deposit can go down.",
   },
 };
 
