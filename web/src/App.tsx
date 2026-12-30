@@ -1474,10 +1474,11 @@ export default function App() {
   function toggleThemeWithTransition() {
     const next = theme === "light" ? "dark" : "light";
     const doc = document as Document & {
-      startViewTransition?: (cb: () => void) => void;
+      startViewTransition?: (cb: () => void) => { ready: Promise<void> };
     };
     if (typeof doc.startViewTransition === "function") {
-      doc.startViewTransition(() => setTheme(next));
+      // A resize skips the animation and rejects this promise. The theme still changes.
+      doc.startViewTransition(() => setTheme(next)).ready.catch(() => {});
     } else {
       setTheme(next);
     }
