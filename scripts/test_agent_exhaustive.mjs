@@ -6,9 +6,9 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(
-  "C:/Users/rezar/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright"
+  process.env.PLAYWRIGHT_DIR || "../web/node_modules/playwright"
 );
-const sdk = require("d:/Project/aethereal/vane/web/node_modules/@stellar/stellar-sdk");
+const sdk = require("../web/node_modules/@stellar/stellar-sdk");
 
 const BASE_URL = process.env.VANE_BASE_URL || "https://vane.aethereal.top";
 const HORIZON_URL = "https://horizon-testnet.stellar.org";

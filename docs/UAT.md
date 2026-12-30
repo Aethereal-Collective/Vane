@@ -69,7 +69,7 @@ Results from 29 December 2026.
 
 ### F. Exploit Cases
 - **Contracts (`test_uat_exploit_multi_user_sandwich_plus_flash_cap_plus_donation_combo`):** Combined 3-stage exploit (500-unit unsolicited donation before victim deposit + 1,000-unit intra-TX flash-deposit cap bypass + 200-unit harvest sandwich with `ProfitUnlockPeriod` + `maxRate`) fails to inflate victim cost or extract sandwich profit.
-- **Live Testnet (`4/4`):** Permissionless `force_deallocate` on healthy `vUSDC` Soroswap pool blocked (`Error(Contract, #32)`); timelock bypasses `accept_fee_increase` (`#26`), `accept_timelock_reduction` (`#25`), and `accept_upgrade` (`#33`) all blocked on-chain.
+- **Live Testnet (`4/4`):** Permissionless `force_deallocate` on a healthy `vXLM` venue is refused (`Error(Contract, #32)`) or only refills the cash buffer; timelock bypasses `accept_fee_increase` (`#26`), `accept_timelock_reduction` (`#25`), and `accept_upgrade` (`#33`) all blocked on-chain.
 - **Frontend (`uat_battle.test.ts`):** Adversarial `5,000% APY` `Impaired` pool receives `$0.00` allocation.
 
 ---

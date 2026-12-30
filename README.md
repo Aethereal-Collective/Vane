@@ -21,7 +21,8 @@ Vane is for XLM holders who want yield without watching pool utilization every d
 1. **Deposit.** Your XLM goes into the vault and you receive vXLM shares. In the same transaction the vault picks the venue with the most room under its cap, from the curator's deposit queue. No operator is needed.
 2. **Rehearse.** Before sending anything, the router calls `rehearse_exit` on that venue, which deposits the amount, withdraws everything, measures the result, then always fails so that every step is rolled back.
 3. **Fund or refuse.** At 99% or more, the money goes in, up to that venue's cap. Below that, the vault emits `ExitRefused`, keeps the cash, and skips that venue for an hour so the next deposit can fund another one. Your deposit succeeds either way.
-4. **Leave.** Withdrawals are paid from cash first, then from venues. If one venue breaks completely, `withdraw_degraded` still lets you take your share of everything else.
+4. **Rebalance.** A keeper on our server checks every vault each 30 minutes and moves money when another approved venue is worth it. It cannot add a venue or go past a cap.
+5. **Leave.** Withdrawals are paid from cash first, then from venues. If one venue breaks completely, `withdraw_degraded` still lets you take your share of everything else.
 
 Each rehearsal carries a one-time random number, so a venue cannot return a made-up passing score.
 
@@ -84,6 +85,7 @@ Transactions you can check:
 | 1,600 XLM deposit. The same transaction tests the exit and sends 560 XLM to DeFindex | [ac14b96a](https://stellar.expert/explorer/testnet/tx/ac14b96a31e707e9126d4e7e1b639c9bedd42cc3e78856fa6063f5d2b52b2a18) |
 | 400 XLM deposit. The same transaction tests the exit and sends 320 XLM to Soroswap | [84cc51a7](https://stellar.expert/explorer/testnet/tx/84cc51a757c80752a148eae8da1e5cc8f73164ef819429e2a0d4c76fa746da35) |
 | Rebalance: the allocator moves 150 XLM from Aquarius to Blend in one transaction | [5883f7e7](https://stellar.expert/explorer/testnet/tx/5883f7e742e4b541594c17508542c0c0feb3b3c55ee6682354578621b9726f03) |
+| vUSDC rebalance by the keeper program: 11.39 USDC from the Blend pool paying 3.1% to the one paying 20.9% | [d5b5c705](https://stellar.expert/explorer/testnet/tx/d5b5c70569558ffab4ea1fa5d1d91b15714eb6bf3f0255492c510ab2f05b23e7) |
 | Venue refused: 99.70% came back, 99.80% required (separate test vault with a stricter floor) | [9326b343](https://stellar.expert/explorer/testnet/tx/9326b343b479d18c7782c9a2c4d1a627769ee0ed8245f26b54c356c041e9a530) |
 | Withdrawal of 5 XLM | [33fcf70a](https://stellar.expert/explorer/testnet/tx/33fcf70a39977aae6ebcd6cda6148e45161b62c483e455c0117624afa78b5e4c) |
 | Upgrade submitted, then revoked by the guardian | [4615e8d7](https://stellar.expert/explorer/testnet/tx/4615e8d78f84d883631d17ae22a75397d97f02f38082b40a22762d1b0689f850) |
@@ -101,6 +103,8 @@ Transactions you can check:
 | Browser, real Varial extension | `scripts/e2e_real_wallet.mjs` | 15/15 against the live app |
 | Browser, scripted test signer | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | 149/149 against the live app, 7/7 on a disposable vault |
 | Web units | `cd web && npm test` | 83/83 |
+
+The browser suites need Playwright once: `cd web && npm install --no-save playwright && npx playwright install chromium`. The Varial suite also needs `VARIAL_DIR` set to an unpacked copy of the extension.
 
 An injected fault counts as caught only when a test fails. A mutant that does not compile stops the run.
 

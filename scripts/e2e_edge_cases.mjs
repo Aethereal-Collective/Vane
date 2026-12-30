@@ -7,7 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
 const { chromium } = require(
-  "C:/Users/rezar/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright"
+  process.env.PLAYWRIGHT_DIR || "../web/node_modules/playwright"
 );
 const StellarSdk = require(
   path.resolve(__dirname, "../web/node_modules/@stellar/stellar-sdk")

@@ -21,6 +21,7 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 ### Working product (30)
 - vXLM runs on Stellar testnet with real calls into Blend, DeFindex, Soroswap and Aquarius. Deposit, routing, withdrawal and exit test all work from the app.
 - A judge can check it without a wallet: the homepage shows a live exit rehearsal for every venue, and the attack lab sends five calls to the live contract and shows the contract's own error.
+- A keeper on our server checks every vault each 30 minutes and rebalances between approved venues, within the caps set in the contract.
 - vUSDC also runs and lends on two Blend pools at their live rates. vEUR runs on two-asset pools, so the app labels it experimental.
 
 | What happened | Transaction |
@@ -28,6 +29,7 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 | 1,600 XLM deposit. The same transaction tests the exit and sends 560 XLM to DeFindex | [ac14b96a](https://stellar.expert/explorer/testnet/tx/ac14b96a31e707e9126d4e7e1b639c9bedd42cc3e78856fa6063f5d2b52b2a18) |
 | 400 XLM deposit. The same transaction tests the exit and sends 320 XLM to Soroswap | [84cc51a7](https://stellar.expert/explorer/testnet/tx/84cc51a757c80752a148eae8da1e5cc8f73164ef819429e2a0d4c76fa746da35) |
 | Rebalance: the allocator moves 150 XLM from Aquarius to Blend in one transaction | [5883f7e7](https://stellar.expert/explorer/testnet/tx/5883f7e742e4b541594c17508542c0c0feb3b3c55ee6682354578621b9726f03) |
+| vUSDC rebalance by the keeper program: 11.39 USDC from the Blend pool paying 3.1% to the one paying 20.9% | [d5b5c705](https://stellar.expert/explorer/testnet/tx/d5b5c70569558ffab4ea1fa5d1d91b15714eb6bf3f0255492c510ab2f05b23e7) |
 | Venue refused: 99.70% came back, 99.80% required (separate test vault with a stricter floor) | [9326b343](https://stellar.expert/explorer/testnet/tx/9326b343b479d18c7782c9a2c4d1a627769ee0ed8245f26b54c356c041e9a530) |
 | Withdrawal of 5 XLM | [33fcf70a](https://stellar.expert/explorer/testnet/tx/33fcf70a39977aae6ebcd6cda6148e45161b62c483e455c0117624afa78b5e4c) |
 | Upgrade submitted, then revoked by the guardian | [4615e8d7](https://stellar.expert/explorer/testnet/tx/4615e8d78f84d883631d17ae22a75397d97f02f38082b40a22762d1b0689f850) |

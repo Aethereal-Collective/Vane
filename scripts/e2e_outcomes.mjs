@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { chromium } = require("C:/Users/rezar/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright");
+const { chromium } = require(process.env.PLAYWRIGHT_DIR || "../web/node_modules/playwright");
 const Sdk = require(path.resolve(here, "../web/node_modules/@stellar/stellar-sdk"));
 
 const BASE = process.argv[2] || "https://vane.aethereal.top";

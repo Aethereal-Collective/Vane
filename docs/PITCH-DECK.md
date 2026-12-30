@@ -22,7 +22,7 @@
 - Withdrawals use cash first (target `35%`), then pull from venues in the same transaction. A queue exists for when venues are short of cash.
 
 ## Slide 5: 100% Real-CPI Stellar Protocol 30 Integration
-- **5 Live Soroban CPI Adapters on `vXLM` + 2 each on `vUSDC` and `vEUR` (Zero Sandbox Mocks):**
+- **5 Live Soroban CPI Adapters on `vXLM` + 2 Blend pools on `vUSDC` + 2 Soroswap pairs on `vEUR` (Zero Sandbox Mocks):**
   1. Blend v2.1 Pool (`CB3447A4...OA52Q`) -> dynamically tapered to `0%` cap above `90%` live utilization.
   2. DeFindex XLM Vault (`CCLV4H...FSF6`).
   3. Soroswap XLM/USDC Pair (`CCBX3N...7RQS`).
