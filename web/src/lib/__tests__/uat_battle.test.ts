@@ -84,7 +84,7 @@ describe("Vane Battle UAT Suite (Normal, Edge, Special, Unwanted, Hack, Exploit)
 
     const empty = computeWaterFillingAllocation([], 1_000, 1_000);
     expect(empty.entries).toHaveLength(0);
-    expect(empty.idleUsd).toBe(100);
+    expect(empty.idleUsd).toBe(1_000);
 
     // Exact 75% kink vs 90% ceiling boundary
     const atKink = computeDynamicCapBps({

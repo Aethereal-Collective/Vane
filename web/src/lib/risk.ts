@@ -23,6 +23,8 @@ export interface VenueRiskInput {
   riskTier: number; // 1, 2, 3
   exitProfile: "Instant" | "Queued" | "Fixed-Term";
   hasClawbackFlag: boolean;
+  /** Place in the contract's own withdrawal order, starting at 0. */
+  withdrawOrder?: number;
 }
 
 export interface RiskEvaluation {
@@ -263,11 +265,11 @@ export function isLpVenue(v: Pick<VenueRiskInput, "protocolTag">): boolean {
   return /^(soroswap|aquarius)/.test(v.protocolTag.toLowerCase());
 }
 
-/** Measured result since entry in percent, or null when nothing is deployed. */
+/** Measured result since entry in percent, or null when less than 0.1 token was put in: only dust is left. */
 export function measuredResultPct(
   v: Pick<VenueRiskInput, "realAssets" | "principal">
 ): number | null {
-  if (!v.principal || v.principal <= 0) return null;
+  if (!v.principal || v.principal < 1_000_000) return null;
   return ((v.realAssets - v.principal) / v.principal) * 100;
 }
 
@@ -296,16 +298,15 @@ export function computeWaterFillingAllocation(
   const safeTotal = Number.isFinite(totalDepositUsd)
     ? Math.max(0, totalDepositUsd)
     : 0;
-  const idlePct = idleBufferBps / 100;
-  const idleUsd = (safeTotal * idleBufferBps) / 10_000;
-  const deployableUsd = Math.max(0, safeTotal - idleUsd);
+  const deployableUsd = Math.max(0, safeTotal - (safeTotal * idleBufferBps) / 10_000);
 
   const state = venues.map((v) => {
     const poolTvlUsd = getPoolTvlUsd(v.protocolTag);
     const depthAnchor = poolTvlUsd ?? Math.max(100_000, v.maxAbsoluteCap / 10_000_000);
     const baseRiskAdjApyBps = Math.round(v.apyBps * getTierWeight(v.riskTier));
     const eligible = v.status === "Active" && v.utilizationBps <= v.maxUtilBps && v.maxAllocationBps > 0;
-    const capUsd = eligible ? (safeTotal * v.maxAllocationBps) / 10_000 : 0;
+    // Same rule as the contract: the lower of the tapered percentage and the absolute cap.
+    const capUsd = Math.min((safeTotal * computeDynamicCapBps(v)) / 10_000, v.maxAbsoluteCap / 10_000_000);
     return {
       venue: v,
       poolTvlUsd,
@@ -357,11 +358,14 @@ export function computeWaterFillingAllocation(
     )
     .map((s) => s.venue.id);
 
-  // Withdraw Queue rank: Instant exit first, then highest Pool TVL, then lowest APY (preserve high-yield positions)
+  // Withdraw rank: the contract's own order when known. Otherwise Instant exit first, then highest Pool TVL, then lowest APY (preserve high-yield positions)
   const exitPriority = (p: VenueRiskInput["exitProfile"]) =>
     p === "Instant" ? 0 : p === "Queued" ? 1 : 2;
   const withdrawOrder = [...state]
     .sort((a, b) => {
+      if (a.venue.withdrawOrder !== undefined && b.venue.withdrawOrder !== undefined) {
+        return a.venue.withdrawOrder - b.venue.withdrawOrder;
+      }
       const ep = exitPriority(a.venue.exitProfile) - exitPriority(b.venue.exitProfile);
       if (ep !== 0) return ep;
       if (b.depthAnchor !== a.depthAnchor) return b.depthAnchor - a.depthAnchor;
@@ -388,9 +392,11 @@ export function computeWaterFillingAllocation(
     };
   });
 
+  // What the caps leave over stays in cash.
+  const idleUsd = Math.max(0, safeTotal - state.reduce((sum, s) => sum + s.allocatedUsd, 0));
   return {
     idleUsd,
-    idlePct,
+    idlePct: safeTotal > 0 ? (idleUsd / safeTotal) * 100 : idleBufferBps / 100,
     entries,
   };
 }

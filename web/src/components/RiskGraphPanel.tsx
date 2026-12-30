@@ -738,10 +738,10 @@ export function RiskGraphPanel({
                   </div>
                 </div>
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
-                  <div className="text-[var(--muted)]">Multisig role separation</div>
+                  <div className="text-[var(--muted)]">Role separation</div>
                   <div className="mt-1 font-mono font-semibold text-[var(--fg)]">
                     {alertReport.mainnetReadiness.roleMultisigSeparated
-                      ? "Separated on-chain"
+                      ? "4 separate keys"
                       : `${alertReport.roleSeparation.distinctRoleCount} of 4 keys distinct`}
                   </div>
                 </div>

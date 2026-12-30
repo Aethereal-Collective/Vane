@@ -7,8 +7,8 @@ export type SecurityScenario = "normal" | "overcap" | "impaired" | "shock";
 
 const TIER_META: Record<1 | 2 | 3, { title: string; color: string; dur: string; delay: string }> = {
   1: { title: "Tier A · Core", color: "#E4F222", dur: "2.1s", delay: "-0.2s" },
-  2: { title: "Tier B · RWA & LP", color: "#2DD4BF", dur: "2.4s", delay: "-0.9s" },
-  3: { title: "Tier C · Satellite", color: "#F59E0B", dur: "2.6s", delay: "-1.5s" },
+  2: { title: "Tier B · Lending", color: "#2DD4BF", dur: "2.4s", delay: "-0.9s" },
+  3: { title: "Tier C · Two-asset", color: "#F59E0B", dur: "2.6s", delay: "-1.5s" },
 };
 
 function buildBranchCurvePath(

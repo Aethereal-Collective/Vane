@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeDynamicCapBps,
   computeWaterFillingAllocation,
+  measuredResultPct,
   evaluateVenueRisk,
   formatUsd,
   getVenueYieldSplit,
@@ -115,8 +116,23 @@ describe("Vane Water-Filling & Risk Engine", () => {
       const res = computeWaterFillingAllocation(SAMPLE_VENUES, depositUsd, 1000);
       const sumVenues = res.entries.reduce((acc, e) => acc + e.allocatedUsd, 0);
       expect(res.idleUsd + sumVenues).toBeCloseTo(depositUsd, 4);
-      expect(res.idlePct).toBeCloseTo(10, 2);
+      expect(res.idlePct).toBeGreaterThanOrEqual(9.99);
     }
+  });
+
+  it("keeps money in cash once a venue reaches its absolute cap", () => {
+    const venue = { ...SAMPLE_VENUES[0], utilizationBps: 0, maxAllocationBps: 4000, maxAbsoluteCap: 160_0000000 };
+    const res = computeWaterFillingAllocation([venue], 10_000, 1000);
+    expect(res.entries[0].allocatedUsd).toBeCloseTo(160, 4);
+    expect(res.idleUsd).toBeCloseTo(9_840, 4);
+  });
+
+  it("uses the withdrawal order of the contract and hides the result of a dust position", () => {
+    const venues = SAMPLE_VENUES.map((v, i) => ({ ...v, withdrawOrder: SAMPLE_VENUES.length - 1 - i }));
+    const ranks = computeWaterFillingAllocation(venues, 10_000, 1000).entries.map((e) => e.withdrawQueueRank);
+    expect(ranks).toEqual(venues.map((v) => v.withdrawOrder + 1));
+    expect(measuredResultPct({ realAssets: 0, principal: 554_000 })).toBeNull();
+    expect(measuredResultPct({ realAssets: 0, principal: 5_000_000 })).toBe(-100);
   });
 
   it("strictly enforces per-venue hard allocation caps and computes dynamic utilization-tapered caps", () => {

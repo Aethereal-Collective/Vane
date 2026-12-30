@@ -595,8 +595,6 @@ export default function App() {
     return Number.isFinite(n) && n > 0 ? n : 10000;
   }, [simAmount]);
 
-  const projectedAnnualUsd = (parsedSimAmount * weightedApyBps) / 10_000;
-  const projectedMonthlyUsd = projectedAnnualUsd / 12;
 
   async function handleConnect() {
     setErrorMsg("");
@@ -2027,8 +2025,6 @@ export default function App() {
                       simAmount={parsedSimAmount}
                       simAmountStr={simAmount}
                       onSimAmountChange={setSimAmount}
-                      projectedAnnualUsd={projectedAnnualUsd}
-                      projectedMonthlyUsd={projectedMonthlyUsd}
                     />
                   </div>
 

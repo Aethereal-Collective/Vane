@@ -89,7 +89,7 @@ export function VaultBreakdownPanel({
             ? Math.round(list.reduce((acc, v) => acc + v.apyBps * v.realAssets, 0) / assets)
             : 0;
         const label =
-          t === 1 ? "Tier A Core" : t === 2 ? "Tier B RWA & LP" : "Tier C Satellite";
+          t === 1 ? "Tier A Lending" : t === 2 ? "Tier B Lending" : "Tier C Two-asset";
         return { label, assets, apyBps };
       });
       if ((vault?.idleAssets ?? 0) > 0) {

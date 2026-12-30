@@ -417,7 +417,7 @@ export async function fetchVaultSnapshot(
     );
   }
 
-  const [netInfo, rawState, rawAdapters, hasClawbackFlag] = await Promise.all([
+  const [netInfo, rawState, rawAdapters, hasClawbackFlag, withdrawQueue] = await Promise.all([
     fetchLiveNetworkInfo(network),
     simulateRead<Record<string, unknown>>(
       "testnet",
@@ -430,10 +430,16 @@ export async function fetchVaultSnapshot(
       "get_adapters"
     ),
     fetchClawbackEnabled(targetVault.id),
+    simulateRead<string[]>("testnet", targetVault.routerId, "get_withdraw_queue").catch(() => null),
   ]);
+  // The contract withdraws in queue order, then from venues outside the queue in the order they were added.
+  const withdrawRank = (addr: string, index: number) => {
+    const q = withdrawQueue?.indexOf(addr) ?? -1;
+    return q >= 0 ? q : (withdrawQueue?.length ?? 0) + index;
+  };
 
   const venues: VenueRiskInput[] = await Promise.all(
-    rawAdapters.map(async (cfg) => {
+    rawAdapters.map(async (cfg, index) => {
       const adapterAddr = String(cfg.adapter);
       const m = await simulateRead<Record<string, unknown>>(
         "testnet",
@@ -443,6 +449,7 @@ export async function fetchVaultSnapshot(
       const tag = String(m.protocol_tag || "stellar");
       return {
         id: adapterAddr,
+        withdrawOrder: withdrawQueue ? withdrawRank(adapterAddr, index) : undefined,
         name: String(m.name || adapterAddr.slice(0, 10)),
         protocolTag: tag,
         status: parseAdapterStatus(cfg.status),

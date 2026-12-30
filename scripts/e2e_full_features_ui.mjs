@@ -212,9 +212,10 @@ async function main() {
     await page.locator('button:has-text("€10K")').first().click();
     await page.waitForTimeout(400);
     const simEurText = await page.evaluate(() => document.body.innerText);
-    const simEurOk =
-      (simEurText.includes("€6,500.00") && simEurText.includes("€3,500.00")) ||
-      (simEurText.includes("€8,500.00") && simEurText.includes("€1,500.00"));
+    // The tier amounts and the cash must add up to the whole deposit, whatever the caps are today.
+    const strip = simEurText.slice(simEurText.indexOf("Estimated Monthly"), simEurText.indexOf("Pool TVL"));
+    const parts = [...strip.matchAll(/%\s+€([\d,]+\.\d\d)/g)].map((m) => Number(m[1].replace(/,/g, "")));
+    const simEurOk = parts.length >= 2 && Math.abs(parts.reduce((a, b) => a + b, 0) - 10_000) < 0.05;
     record(
       "Homepage: vEUR Interactive Water-Fill Simulator (€10K) computes tier split",
       simEurOk,

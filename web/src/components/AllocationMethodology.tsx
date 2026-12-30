@@ -36,8 +36,6 @@ interface AllocationMethodologyProps {
   simAmount: number;
   simAmountStr?: string;
   onSimAmountChange?: (v: string) => void;
-  projectedAnnualUsd?: number;
-  projectedMonthlyUsd?: number;
 }
 
 export function AllocationMethodology({
@@ -47,8 +45,6 @@ export function AllocationMethodology({
   simAmount,
   simAmountStr,
   onSimAmountChange,
-  projectedAnnualUsd,
-  projectedMonthlyUsd,
 }: AllocationMethodologyProps) {
   const totalAssets = vault?.totalAssets || 1;
   const idleAssets = vault?.idleAssets || 0;
@@ -62,14 +58,16 @@ export function AllocationMethodology({
     const ordered = [...result.entries].sort(
       (a, b) => a.supplyQueueRank - b.supplyQueueRank
     );
-    return { ...result, ordered };
-  }, [venues, simAmount, vault?.idleBufferBps]);
+    const gross = ordered.reduce((sum, e) => sum + (e.allocatedUsd * e.venue.apyBps) / 10_000, 0);
+    const projectedAnnual = gross * (1 - (vault?.performanceFeeBps ?? 1000) / 10_000);
+    return { ...result, ordered, projectedAnnual };
+  }, [venues, simAmount, vault?.idleBufferBps, vault?.performanceFeeBps]);
 
   const tierBuckets = useMemo(() => {
     const defs = [
-      { tier: 1, label: "Tier A Core" },
-      { tier: 2, label: "Tier B RWA & LP" },
-      { tier: 3, label: "Tier C Satellite" },
+      { tier: 1, label: "Tier A Lending" },
+      { tier: 2, label: "Tier B Lending" },
+      { tier: 3, label: "Tier C Two-asset" },
     ] as const;
 
     const list: Array<{ label: string; pct: number; usd: number }> = [];
@@ -122,10 +120,10 @@ export function AllocationMethodology({
     <Card className="overflow-hidden">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
         <CardTitle className="text-lg">
-          Where your deposit goes
+          How the vault spreads its money
         </CardTitle>
         <Badge variant="outline" className="font-mono text-[11px]">
-          Automatic cap-aware split
+          Within each cap
         </Badge>
       </CardHeader>
 
@@ -208,7 +206,7 @@ export function AllocationMethodology({
                       <span>+$653.00</span>
                     ) : (
                       <NumberTicker
-                        value={projectedAnnualUsd ?? 0}
+                        value={waterFill.projectedAnnual}
                         decimals={2}
                         prefix={activeVault.unitPrefix ? `+${activeVault.unitPrefix}` : "+"}
                         suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
@@ -227,7 +225,7 @@ export function AllocationMethodology({
                       <span>+$54.42</span>
                     ) : (
                       <NumberTicker
-                        value={projectedMonthlyUsd ?? 0}
+                        value={waterFill.projectedAnnual / 12}
                         decimals={2}
                         prefix={activeVault.unitPrefix ? `+${activeVault.unitPrefix}` : "+"}
                         suffix={activeVault.unitPrefix ? "" : ` ${activeVault.assetSymbol}`}
@@ -253,7 +251,7 @@ export function AllocationMethodology({
                 <div key={i} className="px-4 py-3">
                   <Skeleton loading={true}>
                     <div>
-                      <div className="text-[11px] text-[var(--muted)]">Tier A Core Venues</div>
+                      <div className="text-[11px] text-[var(--muted)]">Tier A Lending</div>
                       <div className="mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
                         <span className="text-sm font-semibold">45.0%</span>
                         <span className="text-xs">$1,200.00</span>
@@ -284,7 +282,7 @@ export function AllocationMethodology({
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="px-3">Queue</TableHead>
+                <TableHead className="px-3">Rank</TableHead>
                 <TableHead className="px-3">Protocol</TableHead>
                 <TableHead className="px-3">Pool TVL</TableHead>
                 <TableHead className="px-3">Tier-Adj -&gt; Marginal</TableHead>

@@ -102,7 +102,7 @@ Transactions you can check:
 | Zero-key verifier | `node scripts/verify_testnet_readonly.mjs` | 33/33 |
 | Browser, real Varial extension | `scripts/e2e_real_wallet.mjs` | 15/15 against the live app |
 | Browser, scripted test signer | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | 149/149 against the live app, 7/7 on a disposable vault |
-| Web units | `cd web && npm test` | 83/83 |
+| Web units | `cd web && npm test` | 85/85 |
 
 The browser suites need Playwright once: `cd web && npm install --no-save playwright && npx playwright install chromium`. The Varial suite also needs `VARIAL_DIR` set to an unpacked copy of the extension.
 
