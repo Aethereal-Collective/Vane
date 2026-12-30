@@ -373,6 +373,7 @@ export function WalletPnlPanel({
                       stroke="#E4F222"
                       strokeWidth={2}
                       fill="url(#vaneShareFill)"
+                      isAnimationActive={false}
                     />
                   </AreaChart>
                 </ResponsiveContainer>

@@ -137,6 +137,28 @@ export function computeDynamicCapBps(
   return Math.floor((venue.maxAllocationBps * taperBps) / 10_000);
 }
 
+/**
+ * Cash above the vault's target that still fits under the pool limits. A deposit is measured against the vault's
+ * size before it, so a large one waits here until the keeper's next cycle.
+ */
+export function cashWaitingForPools(
+  venues: Pick<
+    VenueRiskInput,
+    "status" | "maxAllocationBps" | "maxAbsoluteCap" | "utilizationBps" | "maxUtilBps" | "realAssets"
+  >[],
+  vault: { totalAssets: number; idleAssets: number; idleBufferBps: number }
+): number {
+  const spare = vault.idleAssets - (vault.totalAssets * vault.idleBufferBps) / 10_000;
+  const room = venues.reduce((sum, v) => {
+    const cap = Math.min(
+      (vault.totalAssets * computeDynamicCapBps(v)) / 10_000,
+      v.maxAbsoluteCap
+    );
+    return sum + Math.max(0, cap - v.realAssets);
+  }, 0);
+  return Math.max(0, Math.min(spare, room));
+}
+
 export function getTierWeight(riskTier: number): number {
   if (riskTier === 1) return 1.0;
   if (riskTier === 2) return 0.85;

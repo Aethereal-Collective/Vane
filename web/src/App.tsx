@@ -445,6 +445,25 @@ export default function App() {
         if (reqId !== snapshotReqIdRef.current || activeVaultIdRef.current !== targetVaultId) return;
         setVault(snap.vault);
         setVenues(snap.venues);
+        // Keeps the vault tabs on the same numbers as the page below them.
+        setAllVaultSummaries((prev) =>
+          prev.map((s) =>
+            s.id === targetVaultId
+              ? {
+                  ...s,
+                  totalAssets: snap.vault.totalAssets,
+                  sharePrice: snap.vault.sharePrice,
+                  paused: snap.vault.paused,
+                  blendedApyBps: computeVaultNetApyBps(
+                    snap.venues,
+                    snap.vault.totalAssets,
+                    snap.vault.idleBufferBps,
+                    snap.vault.performanceFeeBps
+                  ),
+                }
+              : s
+          )
+        );
         setErrorMsg((prev) => (prev === STALE_MSG ? "" : prev));
         if (walletAddr) {
           const [bals, pos] = await Promise.all([

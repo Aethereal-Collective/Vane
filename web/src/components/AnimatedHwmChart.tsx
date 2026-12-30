@@ -170,8 +170,7 @@ export function AnimatedHwmChart({
                 stroke="#E4F222"
                 strokeWidth={2}
                 fill="url(#vanePriceGrad)"
-                isAnimationActive={true}
-                animationDuration={400}
+                isAnimationActive={false}
               />
             </AreaChart>
           </ResponsiveContainer>

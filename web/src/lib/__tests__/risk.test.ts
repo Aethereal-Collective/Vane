@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeDynamicCapBps,
+  cashWaitingForPools,
   computeWaterFillingAllocation,
   measuredResultPct,
   evaluateVenueRisk,
@@ -111,6 +112,16 @@ const SAMPLE_VENUES: VenueRiskInput[] = [
 ];
 
 describe("Vane Water-Filling & Risk Engine", () => {
+  it("counts only the cash that is above target and still fits the pools", () => {
+    const pool = {
+      status: "Active" as const, maxAllocationBps: 4000, maxAbsoluteCap: 1e12, utilizationBps: 0, maxUtilBps: 9000, realAssets: 100,
+    };
+    const vault = { totalAssets: 1000, idleAssets: 900, idleBufferBps: 3500 };
+    expect(cashWaitingForPools([pool], vault)).toBe(300);
+    expect(cashWaitingForPools([{ ...pool, maxAbsoluteCap: 150 }], vault)).toBe(50);
+    expect(cashWaitingForPools([pool], { ...vault, idleAssets: 300 })).toBe(0);
+  });
+
   it("conserves 100% of deposit across idle buffer and venues from $100 to $10M", () => {
     for (const depositUsd of [100, 1000, 10_000, 100_000, 500_000, 10_000_000]) {
       const res = computeWaterFillingAllocation(SAMPLE_VENUES, depositUsd, 1000);

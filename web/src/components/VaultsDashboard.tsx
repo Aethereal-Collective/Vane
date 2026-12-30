@@ -14,6 +14,7 @@ import {
   type VaultRegistryEntry,
 } from "../lib/config";
 import { getAssetUsdPrice, getDisplayCurrency } from "../lib/currency";
+import { cashWaitingForPools } from "../lib/risk";
 import type { SmartRouteCandidate } from "../lib/smartRouter";
 import {
   formatApy,
@@ -199,6 +200,8 @@ export function VaultsDashboard({
         .reduce((s, v) => s + v.realAssets, 0)) /
     10_000_000;
 
+  const waitingCash = vault ? cashWaitingForPools(venues, vault) : 0;
+
   const [pendingAlerts, setPendingAlerts] = useState<PendingGovernanceAlert[]>([]);
   const venueIdsKey = venues.map((v) => v.id).join(",");
   useEffect(() => {
@@ -283,6 +286,16 @@ export function VaultsDashboard({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-6 border-b border-[var(--border)] pb-6">
+        {vault && !vault.paused && waitingCash > vault.totalAssets * 0.05 && (
+          <p className="order-last w-full text-xs text-[var(--fg-body)]">
+            {formatVaultAmount(waitingCash, {
+              unitPrefix: activeVault.unitPrefix,
+              assetSymbol: activeVault.assetSymbol,
+              preserveNative: true,
+            })}{" "}
+            of new deposits is waiting to enter the pools, usually within 30 minutes. APY is lower until then.
+          </p>
+        )}
         <div className="flex items-center gap-3.5">
           <ProtocolLogo
             src={PROTOCOL_LOGOS[activeVault.logoKey]}
