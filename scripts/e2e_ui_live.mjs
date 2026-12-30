@@ -478,7 +478,7 @@ async function main() {
 
     await page.click('[role="tab"]:has-text("Withdraw")');
     await page.waitForTimeout(300);
-    await page.locator('button:has-text("vXLM")').last().click();
+    await page.getByRole("button", { name: "vXLM", exact: true }).click();
     await page.waitForTimeout(200);
     await page.click('button:has-text("Max")');
     await page.waitForTimeout(300);

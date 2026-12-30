@@ -224,11 +224,18 @@ await check("Edge", "check_price_anchor live on all 3 vaults (vUSDC, vXLM, vEUR 
 
 // --- 3. SPECIAL CASES (4) ---
 await check("Special", "first_total_assets transient anchor clean (0) post-TX", async () => {
-  const [u, e] = await Promise.all([
-    sim(VAULTS.usdc.router, "first_total_assets"),
-    sim(VAULTS.eur.router, "first_total_assets"),
-  ]);
-  assert(u.ok && BigInt(u.value) === 0n && e.ok && BigInt(e.value) === 0n, "stale anchor");
+  // The anchor holds a value for the one ledger in which a transaction touched the vault, so wait out a busy vault.
+  const clears = async (router) => {
+    for (let i = 0; i < 12; i++) {
+      const r = await sim(router, "first_total_assets");
+      assert(r.ok, `view failed: ${r.error}`);
+      if (BigInt(r.value) === 0n) return true;
+      await new Promise((done) => setTimeout(done, 2_500));
+    }
+    return false;
+  };
+  const [u, e] = await Promise.all([clears(VAULTS.usdc.router), clears(VAULTS.eur.router)]);
+  assert(u && e, `stale anchor: usdc=${!u}, eur=${!e}`);
   return "transient anchor=0";
 });
 
