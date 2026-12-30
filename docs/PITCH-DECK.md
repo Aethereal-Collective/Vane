@@ -14,7 +14,7 @@
 - **One XLM deposit**, spread across Blend, DeFindex, Soroswap and Aquarius.
 - **Exit rehearsal:** before funding a venue, the contract deposits, withdraws everything, measures what came back, and rolls it back. Below 99% the venue gets nothing.
 - **Degraded withdrawal:** if one venue breaks, depositors can still take their share of the rest.
-- **Main product is vXLM.** vUSDC and vEUR hold two-asset pools only and are labelled experimental.
+- **Main product is vXLM.** vUSDC lends on two Blend pools. vEUR holds two-asset pools only and is labelled experimental.
 
 ## Slide 4: Water-Filling Allocation Engine
 - Formula: `Marginal_APY(v) = (Base_APY(v) * Tier_Weight(v)) * Pool_TVL(v) / (Pool_TVL(v) + Flow(v))`

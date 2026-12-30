@@ -65,3 +65,8 @@
 - **Decision:** The allocator may move money from any venue to cash with `force_deallocate`, under the same cooldown and loss limit as `rebalance`, and send it on with `route_to`. The keeper tries `rebalance` first and falls back to the two steps when the network says the transaction is too large.
 - **Rationale:** Measured on 29 December 2026, no venue pair on the live vXLM vault could be rebalanced in one transaction: each was refused by a cap or by the network budget. Morpho Vault V2 also separates `deallocate` and `allocate`.
 - **Consequences:** The money is cash between the two steps and earns nothing for about a minute. Live since 30 December 2026.
+
+## ADR-016: vUSDC Lends, and Uses Blend's Testnet USDC
+- **Decision:** vUSDC holds only Blend lending pools. On testnet its asset is the USDC that Blend issues, not Circle's.
+- **Rationale:** People who deposit USDC expect a stable value, and a two-asset pool cannot give that. Measured on 30 December 2026, the two testnet pools that accept Circle's USDC were 3% and 7% utilized and paid below 0.01%. The two pools that accept Blend's USDC paid 3.1% and 20.9%. The hackathon organizer confirmed that either token is allowed.
+- **Consequences:** Users need Blend's testnet USDC, from the Blend app or by swapping XLM. Mainnet must use Circle's USDC. The DeFindex USDC vault was left out because it held all of its money in cash.

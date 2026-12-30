@@ -1,4 +1,5 @@
 # Deploy 3 Fresh Pristine Vane Vaults (vUSDC, vXLM, vEUR) on Stellar Protocol 30 Testnet
+param([switch]$UsdcOnly) # Redeploys vUSDC alone and keeps the vXLM and vEUR addresses on file.
 $ErrorActionPreference = "Stop"
 
 $stellar = Join-Path $env:USERPROFILE ".cargo\bin\stellar.exe"
@@ -13,11 +14,14 @@ $aquariusAdapterWasm = Join-Path $wasmDir "vane_adapter_aquarius.wasm"
 
 $minExitBps = 9900
 
-$usdcSac = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+# The testnet USDC that Blend lends. Circle's testnet USDC only has pools that pay close to 0%.
+$usdcSac = "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU"
 $xlmSac = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
 $eurSac = "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ"
 
 $blendPoolV21 = "CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q"
+$blendTestnetV2 = "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF"
+$zapper = "CBNGQQMKT4TV76SXFQHWBNXKPDGLBT5GVOT72RSPDMY2MCA27T7OBHB7"
 $defindexVault = "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6"
 $pairUsdcXlm = "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS"
 $pairXlmBusdc = "CBR76WMT6J733CCVBP23M2EL5QGP5HXLPEFNFZGZ7IB6QHOJAHP7YM3V"
@@ -134,6 +138,10 @@ function Configure-Safeguards($routerId, $maxDevBps) {
   Invoke-Checked $routerId "vane-deployer" @("set_timelock", "--seconds", "86400") | Out-Null
 }
 
+$summaryPath = Join-Path $PSScriptRoot "fresh_deployment.json"
+$onFile = Get-Content -Raw -Encoding utf8 $summaryPath | ConvertFrom-Json
+
+if (-not $UsdcOnly) {
 Write-Host "=== 1. Deploying Fresh vXLM ==="
 $vXlm = Deploy-Router $xlmSac "Vane Yield XLM" "vXLM"
 $vXlmBlend = (Deploy-Contract --wasm $blendAdapterWasm --source vane-deployer --network testnet '--' --admin $deployer --router $vXlm --asset $xlmSac --blend_pool $blendPoolV21 --reserve_index 0 --name "Blend v2.1 Pool" --protocol_tag "blend" --risk_tier 1 --apy_bps 720 --utilization_bps 6400 --backstop_bps 1850).Trim()
@@ -176,15 +184,34 @@ Route-Venues $vXlm @($vXlmDefindex, $vXlmBlend, $vXlmSoroswap, $vXlmSoroswapB, $
 Configure-Safeguards $vXlm 500
 Write-Host "vXLM: $vXlm | Seed TX: $vXlmSeedTx"
 
-Write-Host "=== 2. Deploying Fresh vUSDC ==="
+} else {
+  $vXlm = $onFile.vXLM.routerId; $vXlmSeedTx = $onFile.vXLM.seedTx
+  $vXlmBlend = $onFile.vXLM.blend; $vXlmDefindex = $onFile.vXLM.defindex; $vXlmAquarius = $onFile.vXLM.aquarius
+  $vXlmSoroswap = $onFile.vXLM.soroswap; $vXlmSoroswapB = $onFile.vXLM.soroswap_b
+  $vEur = $onFile.vEUR.routerId; $vEurSeedTx = $onFile.vEUR.seedTx
+  $vEurSoroswap = $onFile.vEUR.soroswap; $vEurSoroswapB = $onFile.vEUR.soroswap_b
+}
+
+Write-Host "=== 2. Deploying Fresh vUSDC (lending only) ==="
+function Deploy-UsdcBlend($pool, $name, $tier, $allocBps) {
+  $adp = (Deploy-Contract --wasm $blendAdapterWasm --source vane-deployer --network testnet '--' --admin $deployer --router $vUsdc --asset $usdcSac --blend_pool $pool --reserve_index 3 --name $name --protocol_tag "blend" --risk_tier $tier --apy_bps 0 --utilization_bps 0 --backstop_bps 0).Trim()
+  Invoke-Checked $vUsdc "vane-curator" @("add_adapter", "--adapter", $adp, "--risk_tier", "$tier", "--max_util_bps", "9000") | Out-Null
+  Invoke-Checked $vUsdc "vane-curator" @("set_adapter_caps", "--adapter", $adp, "--max_allocation_bps", "$allocBps", "--max_absolute_cap", "50000000000", "--status", "0") | Out-Null
+  return $adp
+}
 $vUsdc = Deploy-Router $usdcSac "Vane Yield USDC" "vUSDC"
-$vUsdcSoroswap = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairUsdcXlm "Soroswap USDC/XLM LP" "soroswap" 3 810 3800 1500 9000 4000 "50000000000"
-$vUsdcSoroswapB = Deploy-SoroswapAdapter $vUsdc $usdcSac $pairEurUsdc "Soroswap USDC/EURC LP" "soroswap_b" 3 740 3800 1600 9000 2500 "90000000"
-$vUsdcSeedTx = Invoke-VaneCli $vUsdc "vane-deployer" @("deposit", $deployer, "200000000")
-Route-Venues $vUsdc @($vUsdcSoroswap, $vUsdcSoroswapB)
+# The deployer holds no Blend USDC, so the seed is swapped from 2,500 XLM. No venue exists yet, so it lands in cash.
+$seedOut = Invoke-Checked $zapper "vane-deployer" @("zap_deposit", "--user", $deployer, "--token_in", $xlmSac, "--amount_in", "25000000000", "--target_vault", $vUsdc, "--pair", $pairXlmBusdc, "--min_swapped_out", "270000000", "--min_shares_out", "1")
+$vUsdcSeedTx = [regex]::Match(($seedOut | Out-String), "\b[0-9a-f]{64}\b").Value
+$vUsdcBlend = Deploy-UsdcBlend $blendPoolV21 "Blend v2.1 Pool" 1 4000
+$vUsdcBlendB = Deploy-UsdcBlend $blendTestnetV2 "Blend TestnetV2 Pool" 2 3500
+Invoke-Checked $vUsdc "vane-curator" @("set_group_cap", "--group", "lending", "--max_group_bps", "6500") | Out-Null
+foreach ($a in @($vUsdcBlend, $vUsdcBlendB)) { Invoke-Checked $vUsdc "vane-curator" @("set_adapter_group", "--adapter", $a, "--group", "lending") | Out-Null }
+Route-Venues $vUsdc @($vUsdcBlendB, $vUsdcBlend)
 Configure-Safeguards $vUsdc 500
 Write-Host "vUSDC: $vUsdc | Seed TX: $vUsdcSeedTx"
 
+if (-not $UsdcOnly) {
 Write-Host "=== 3. Deploying Fresh vEUR ==="
 $vEur = Deploy-Router $eurSac "Vane Yield EUR" "vEUR"
 $vEurSoroswap = Deploy-SoroswapAdapter $vEur $eurSac $pairEurXlm "Soroswap EURC/XLM LP" "soroswap" 3 680 3800 1500 9000 3500 "13000000"
@@ -193,6 +220,7 @@ $vEurSeedTx = Invoke-VaneCli $vEur "vane-deployer" @("deposit", $deployer, "3500
 Route-Venues $vEur @($vEurSoroswap, $vEurSoroswapB)
 Configure-Safeguards $vEur 1500
 Write-Host "vEUR: $vEur | Seed TX: $vEurSeedTx"
+}
 
 Remove-Item -Path $rolesFile -ErrorAction SilentlyContinue
 
@@ -215,8 +243,8 @@ $summary = [ordered]@{
   vUSDC = [ordered]@{
     routerId = $vUsdc
     seedTx = $vUsdcSeedTx
-    soroswap = $vUsdcSoroswap
-    soroswap_b = $vUsdcSoroswapB
+    blend = $vUsdcBlend
+    blend_b = $vUsdcBlendB
   }
   vXLM = [ordered]@{
     routerId = $vXlm
@@ -234,7 +262,6 @@ $summary = [ordered]@{
     soroswap_b = $vEurSoroswapB
   }
 }
-$summaryPath = Join-Path $PSScriptRoot "fresh_deployment.json"
 $summary | ConvertTo-Json -Depth 4 | Set-Content -Path $summaryPath -Encoding utf8
 Write-Host "=== FRESH DEPLOYMENT COMPLETE ==="
 $summary | ConvertTo-Json -Depth 4

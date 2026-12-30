@@ -133,5 +133,6 @@ Still open:
 ## 5. Live Network Targets
 - **Stellar Testnet RPC:** `https://soroban-testnet.stellar.org`
 - **Stellar Mainnet RPC:** `https://mainnet.sorobanrpc.com`
-- **Testnet USDC SAC:** `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
+- **Testnet USDC used by vUSDC (issued by Blend):** `CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU`
+- **Circle testnet USDC (x402 payments only):** `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
 - **Mainnet USDC SAC:** `CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75`

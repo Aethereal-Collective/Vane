@@ -326,7 +326,7 @@ export async function fetchFastExposureSnapshot(): Promise<{
 }
 
 const ISSUERS: Partial<Record<VaultId, string>> = {
-  usdc: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  usdc: "GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56",
   eur: "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO",
 };
 const clawbackCache = new Map<VaultId, boolean>();
@@ -780,7 +780,7 @@ const CLASSIC_ASSETS_TESTNET: Record<VaultId, { type: string; code?: string; iss
   usdc: {
     type: "credit_alphanum4",
     code: "USDC",
-    issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    issuer: "GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56",
   },
   eur: {
     type: "credit_alphanum4",

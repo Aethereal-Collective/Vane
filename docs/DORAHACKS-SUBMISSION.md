@@ -21,7 +21,7 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 ### Working product (30)
 - vXLM runs on Stellar testnet with real calls into Blend, DeFindex, Soroswap and Aquarius. Deposit, routing, withdrawal and exit test all work from the app.
 - A judge can check it without a wallet: the homepage shows a live exit rehearsal for every venue, and the attack lab sends five calls to the live contract and shows the contract's own error.
-- vUSDC and vEUR also run, and the app labels them experimental because their venues are two-asset pools.
+- vUSDC also runs and lends on two Blend pools at their live rates. vEUR runs on two-asset pools, so the app labels it experimental.
 
 | What happened | Transaction |
 |---|---|

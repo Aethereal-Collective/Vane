@@ -515,7 +515,7 @@ async function main() {
     // ------------------------------------------------------------------
     await page.goto(`${BASE_URL}/verify`, { waitUntil: "networkidle", timeout: 45000 });
     await page.locator('main input[type="text"]').first().fill(
-      "CASDPQZYKHKSH6VMELXI4XWKJV2WP5KZJPIKVJADAHQ52O7JXOFDYTNZ"
+      "CBG66OS3ASGLI3LBBMJ4IGYQ3RF26JLCAV3LUTK5XVNU6YUM6JPRO262"
     );
     await page.locator("main button").filter({ hasText: /^Verify$/ }).first().click();
     await page.waitForTimeout(250);

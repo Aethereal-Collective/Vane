@@ -41,9 +41,8 @@ export function RiskGraphPanel({
   walletAddr = "",
   onConnect,
 }: RiskGraphPanelProps) {
-  const [selectedTag, setSelectedTag] = useState<string>(
-    venues[0]?.protocolTag || "blend"
-  );
+  // By venue id: a vault can hold two venues of the same protocol.
+  const [selectedId, setSelectedId] = useState<string>(venues[0]?.id ?? "");
   const [activeEndpoint, setActiveEndpoint] = useState<"exposure" | "challenge" | "paid">(
     "exposure"
   );
@@ -107,11 +106,11 @@ export function RiskGraphPanel({
   useEffect(() => {
     if (
       venues.length > 0 &&
-      !venues.some((v) => v.protocolTag.toLowerCase() === selectedTag.toLowerCase())
+      !venues.some((v) => v.id === selectedId)
     ) {
-      setSelectedTag(venues[0].protocolTag);
+      setSelectedId(venues[0].id);
     }
-  }, [venues, selectedTag]);
+  }, [venues, selectedId]);
 
   useEffect(() => {
     void fetchProtocol30Status("testnet").then(setP30Status);
@@ -127,11 +126,9 @@ export function RiskGraphPanel({
       });
   }, []);
 
-  const selectedVenue = venues.find(
-    (v) => v.protocolTag.toLowerCase() === selectedTag.toLowerCase()
-  );
+  const selectedVenue = venues.find((v) => v.id === selectedId);
   const profile = getRiskProfile(
-    selectedTag,
+    selectedVenue?.protocolTag ?? "blend",
     selectedVenue
       ? {
           protocolTag: selectedVenue.protocolTag,
@@ -215,14 +212,14 @@ export function RiskGraphPanel({
             status: v.status,
             poolTvlUsd: getPoolTvlUsd(v.protocolTag),
           });
-          const active = p.protocolTag === profile.protocolTag;
+          const active = v.id === selectedId;
           return (
             <motion.button
               key={v.id}
               type="button"
               whileHover={{ y: -1 }}
               whileTap={{ scale: 0.98 }}
-              onClick={() => setSelectedTag(v.protocolTag)}
+              onClick={() => setSelectedId(v.id)}
               className={`relative flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors duration-150 ${
                 active
                   ? "border-[var(--accent)] bg-[var(--surface)]"
@@ -293,7 +290,7 @@ export function RiskGraphPanel({
 
         <AnimatePresence mode="wait" initial={false}>
         <motion.div
-          key={profile.protocolTag}
+          key={selectedId}
           initial={{ opacity: 0, y: 8, filter: "blur(2px)" }}
           animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
           exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}

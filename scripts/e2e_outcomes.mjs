@@ -316,7 +316,7 @@ const scenarios = {
     await page.click('button:has-text("Swap & Deposit")');
     const r = await outcome(page, ["Swap & Deposit confirmed", "Swap & Deposit failed"]);
     const err = await errorText(page);
-    const usdc = await balance("CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA", kp.publicKey());
+    const usdc = await balance("CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU", kp.publicKey());
     check("Half-finished swap tells the user where the money is", r === "Swap & Deposit failed" && usdc > 0 && /USDC/.test(err) && /wallet/i.test(err), `signs=${state.signs} usdcInWallet=${usdc} err="${err}"`);
     await ctx.close();
   },

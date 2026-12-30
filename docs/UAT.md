@@ -25,7 +25,7 @@ Results from 29 December 2026.
 | Vault | Router | First deposit |
 | :--- | :--- | :--- |
 | **vXLM (main product)** | `CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3` | [1,600 XLM](https://stellar.expert/explorer/testnet/tx/ac14b96a31e707e9126d4e7e1b639c9bedd42cc3e78856fa6063f5d2b52b2a18) |
-| **vUSDC (experimental)** | `CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY` | [20 USDC](https://stellar.expert/explorer/testnet/tx/06774f2aa43a811bad1fa7c3e5a96d82b94a6f120b412e89bdfe001f28a12c79) |
+| **vUSDC** | `CAXIWTB5HO66ECSXEYCJX4VM7ELJEWTIULR23I7MMDDR3FCWQMEOFFY2` | [2,500 XLM swapped to USDC](https://stellar.expert/explorer/testnet/tx/d5b43ec92917e5017ba619a1d01524f9c987425e99c5a22c5c705b3ce06f5b57) |
 | **vEUR (experimental)** | `CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT` | [0.35 EURC](https://stellar.expert/explorer/testnet/tx/3847d0e5ff6fd8ec6a30cf660a39449cf69ff7c501ce4beb5b3a1daaf894026c) |
 
 ---

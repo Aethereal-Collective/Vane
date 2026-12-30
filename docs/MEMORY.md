@@ -53,7 +53,9 @@
 - **Why:** the adapters cannot be upgraded, so only new vaults could carry the review fixes (SPEC section 4), the two-step rebalance and the SEP-56 views.
 - **vXLM Router (main product):** `CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`
   - Blend `CANEIFPYCS3PMUSG7L7PURY7SCNWLELIK4QM32OXEMFNP7LGOAJ7J2R2`, DeFindex `CBHFZHAQQ4KC7QW35MGS6CSKQNLC4SVZSQZL6EFU4IGRQW6AF7G53Z3J`, Soroswap `CCIIICRTRJMK3RC34AH5WVLSO7VSDN4KSZA7FT6JIHU7MEH7M7AGIIOI`, Soroswap bUSDC `CAHYAN7UXYXBZW23CHHWWAVHGTOTSJGOJ7TJNRHRGB5TI7Q2WHQMWAAC`, Aquarius `CDW5CVHKOJNFRVO3QCATPD6OLEPN3JNN3LQHUXFTLLPRJLKRHA2IX3KF`
-- **vUSDC Router (experimental):** `CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY`
+- **vUSDC Router (lending only):** `CAXIWTB5HO66ECSXEYCJX4VM7ELJEWTIULR23I7MMDDR3FCWQMEOFFY2`
+  - Blend v2.1 `CBG66OS3ASGLI3LBBMJ4IGYQ3RF26JLCAV3LUTK5XVNU6YUM6JPRO262` (cap 40%), Blend TestnetV2 `CCZBJ6WJKKRNOE6XGCJRWLM2UNRJTGYWAIZCDD3POHZ7ZEV53JMZRBTS` (cap 35%, tapered by utilization)
+  - It replaced `CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY` the same morning. That one takes Circle USDC and holds Soroswap pools. Its depositors can still withdraw by calling the router.
 - **vEUR Router (experimental):** `CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT`
 - **Settings:** the same as the deployment of 29 December below.
 - **Lesson:** the 40 MB memory limit is reached long before the instruction limit. Each call into another contract costs memory, so an adapter must remember what never changes.

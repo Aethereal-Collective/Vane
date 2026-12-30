@@ -70,10 +70,12 @@ DeFindex column: [public docs](https://docs.defindex.io), read December 2026.
 | Vault | Router | Venues | Status |
 |---|---|---|---|
 | **vXLM** | [`CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`](https://stellar.expert/explorer/testnet/contract/CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3) | Blend, DeFindex, Soroswap x2, Aquarius | Main product |
-| vUSDC | [`CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY`](https://stellar.expert/explorer/testnet/contract/CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY) | Soroswap x2 | Experimental |
+| vUSDC | [`CAXIWTB5HO66ECSXEYCJX4VM7ELJEWTIULR23I7MMDDR3FCWQMEOFFY2`](https://stellar.expert/explorer/testnet/contract/CAXIWTB5HO66ECSXEYCJX4VM7ELJEWTIULR23I7MMDDR3FCWQMEOFFY2) | Blend x2 | Lending only |
 | vEUR | [`CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT`](https://stellar.expert/explorer/testnet/contract/CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT) | Soroswap x2 | Experimental |
 
-vUSDC and vEUR hold two-asset pools only. If the other asset falls, you can get back less than you put in. In an earlier deployment one of these positions lost 39% of its deposit while still displaying a 7.4% APY, which is why they carry the highest risk tier and a warning in the app.
+vUSDC lends on two Blend pools. It takes the testnet USDC that Blend issues, because the testnet pools that accept Circle's USDC pay close to 0%.
+
+vEUR holds two-asset pools only. If the other asset falls, you can get back less than you put in. In an earlier deployment one of these positions lost 39% of its deposit while still displaying a 7.4% APY, which is why vEUR carries the highest risk tier and a warning in the app.
 
 Transactions you can check:
 

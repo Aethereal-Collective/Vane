@@ -1353,12 +1353,12 @@ export function VaultActionPanel({
                 Get 10,000 XLM
               </button>
               <a
-                href="https://faucet.circle.com/"
+                href={activeVault.id === "eur" ? "https://faucet.circle.com/" : "https://testnet.blend.capital/"}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-0.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 font-mono text-[11px] text-[var(--fg)] hover:border-[var(--accent)]"
               >
-                USDC / EURC Faucet <ArrowUpRight className="h-3 w-3" />
+                {activeVault.id === "eur" ? "EURC Faucet" : "USDC Faucet"} <ArrowUpRight className="h-3 w-3" />
               </a>
             </div>
           </div>
@@ -1375,12 +1375,12 @@ export function VaultActionPanel({
               Get XLM
             </button>
             <a
-              href="https://faucet.circle.com/"
+              href={activeVault.id === "eur" ? "https://faucet.circle.com/" : "https://testnet.blend.capital/"}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-0.5 font-mono text-xs text-[var(--muted)] hover:text-[var(--fg)] underline"
             >
-              USDC / EURC Faucet <ArrowUpRight className="h-3 w-3" />
+              {activeVault.id === "eur" ? "EURC Faucet" : "USDC Faucet"} <ArrowUpRight className="h-3 w-3" />
             </a>
           </div>
         )}

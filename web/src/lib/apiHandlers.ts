@@ -23,7 +23,7 @@ const VAULT_ROUTERS: Record<
 > = {
   usdc: {
     id: "usdc",
-    routerId: "CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY",
+    routerId: "CAXIWTB5HO66ECSXEYCJX4VM7ELJEWTIULR23I7MMDDR3FCWQMEOFFY2",
     vaultName: "Vane USDC Vault",
     assetSymbol: "USDC",
     shareSymbol: "vUSDC",
@@ -1308,7 +1308,7 @@ export async function fetchLiveSafetyAlerts(
     try {
       const horizonUrl = env.STELLAR_HORIZON_URL || DEFAULT_HORIZON_URL;
       const issuers: Array<{ assetSymbol: "USDC" | "EURC"; issuer: string }> = [
-        { assetSymbol: "USDC", issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5" },
+        { assetSymbol: "USDC", issuer: "GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56" },
         { assetSymbol: "EURC", issuer: "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO" },
       ];
       const fetched = await Promise.all(

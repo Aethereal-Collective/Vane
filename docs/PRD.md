@@ -15,7 +15,7 @@ A yield page shows a rate. It does not show whether you can leave.
 - **Exit rehearsal.** Before funding a venue, the contract deposits, withdraws everything, measures the result and rolls it all back. Below 99% the venue gets nothing.
 - **Cash first.** The vault aims to hold 35% in cash. Withdrawals use cash, then pull from venues in the same transaction.
 - **A broken venue does not trap everyone.** `withdraw_degraded` pays a depositor's share of the rest.
-- **Focus.** vXLM is the product. vUSDC and vEUR hold two-asset pools only, can lose value, and are labelled experimental.
+- **Focus.** vXLM is the product. vUSDC lends on two Blend pools and holds no two-asset pool. vEUR holds two-asset pools only, can lose value, and is labelled experimental.
 
 ## 3. What the user must always be able to see
 Taken from what Morpho asks of apps that list its vaults, and from how YO explains withdrawals and share price.

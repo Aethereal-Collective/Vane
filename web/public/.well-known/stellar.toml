@@ -19,11 +19,11 @@ desc = "Share of the Vane XLM vault. Its value in XLM follows the venues the vau
 
 [[CURRENCIES]]
 code = "vUSDC"
-contract = "CDUXFVG6XYDDVXXYJDMWICJEKPJZ3RXPKCWE444AD7W6KD4F6E2ZCRBY"
+contract = "CAXIWTB5HO66ECSXEYCJX4VM7ELJEWTIULR23I7MMDDR3FCWQMEOFFY2"
 status = "test"
 display_decimals = 4
 name = "Vane USDC Vault"
-desc = "Share of the experimental Vane USDC vault. It holds two-asset pools, so its value in USDC can fall."
+desc = "Share of the Vane USDC vault. It lends testnet USDC on Blend, so a bad debt there can lower its value."
 
 [[CURRENCIES]]
 code = "vEUR"

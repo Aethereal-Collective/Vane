@@ -728,7 +728,7 @@ const riskGraph = await paid.json();`;
                           )
                         : Object.values(RISK_GRAPH_PROFILES)
                       ).map((p) => (
-                        <TableRow key={p.protocolTag}>
+                        <TableRow key={p.name}>
                           <TableCell className="px-4">
                             <div className="flex items-center gap-2 whitespace-nowrap">
                               <ProtocolLogo src={getVenueLogoPath(p.name)} alt={p.name} size={18} />
