@@ -44,5 +44,5 @@ Taken from what Morpho asks of apps that list its vaults, and from how YO explai
 
 ## 6. Not ready
 - No external audit. Mainnet waits for it.
-- The keeper container runs a cycle every 30 minutes once it is deployed with `ALLOCATOR_SECRET`. Mainnet needs its own allocator key.
+- The keeper runs on one server, one cycle every 30 minutes, with no second copy if that server stops. Deposits and withdrawals do not depend on it. Mainnet needs its own allocator key.
 - Only Blend reports a live rate. The other rates are curator estimates and the app labels them that way.
