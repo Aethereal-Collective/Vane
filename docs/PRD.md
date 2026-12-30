@@ -11,7 +11,7 @@ A yield page shows a rate. It does not show whether you can leave.
 **Promise:** Vane only puts money where it has just proved it can get it back out.
 
 ## 2. Product
-- **One deposit, several venues.** The user deposits one asset and receives vault shares. The contract spreads deposits across Blend, DeFindex, Soroswap and Aquarius within a cap for each one.
+- **One deposit, several venues.** The user deposits one asset and receives vault shares. The contract spreads vXLM deposits across Blend, DeFindex, Soroswap and Aquarius within a cap for each one.
 - **Exit rehearsal.** Before funding a venue, the contract deposits, withdraws everything, measures the result and rolls it all back. Below 99% the venue gets nothing.
 - **Cash first.** The vault aims to hold 35% in cash. Withdrawals use cash, then pull from venues in the same transaction.
 - **A broken venue does not trap everyone.** `withdraw_degraded` pays a depositor's share of the rest.
@@ -33,7 +33,7 @@ Taken from what Morpho asks of apps that list its vaults, and from how YO explai
 - **Fee:** 10% of gains above the highest past share price, split 70% curator and 30% treasury. No deposit, withdrawal or management fee.
 - **What that earns:** at a 5% yearly yield, each 1,000,000 USD deposited pays 5,000 USD a year in fees, of which 1,500 USD reaches the treasury. At 10,000,000 USD it is 50,000 USD and 15,000 USD.
 - **What follows:** fees do not pay for an audit or a team at launch. The first year depends on grant funding, and growth depends on wallets that bring deposits (`deposit_with_partner`), not on the website.
-- **No fee while under water:** all three vaults trade below their opening price today, so none has earned a fee.
+- **No fee while under water:** on 30 December 2026 vEUR trades at 0.93 of its opening price and earns no fee. vXLM and vUSDC are 0.02% or less above theirs, so fees so far are close to zero.
 
 ## 5. Core flows
 1. **Look first:** a visitor without a wallet sees rates, allocation, limits and a live exit test.

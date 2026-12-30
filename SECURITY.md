@@ -6,9 +6,9 @@ Vane's security architecture combines defense-in-depth vault accounting guards w
 
 ### 1. Four-Role Separation & 2-Step Ownership
 - **Owner:** Proposes/accepts ownership (`propose_owner` / `accept_owner`), assigns or rotates `Curator`, `Allocator`, `Guardian`, and `FeeReceiver`, sets performance fee rates (hard-capped at `20%` = `2,000 bps`), and can `abdicate(selector)` governance entrypoints permanently. Cannot directly move user funds or bypass caps.
-- **Curator:** Whitelists yield adapters, configures absolute/relative/group allocation caps, sets `max_rate_bps` and `idle_buffer_bps`.
-- **Allocator:** Moves liquidity strictly between whitelisted, active adapters within Curator-defined caps and fulfills queued async redemptions (`fulfill_redeem`). Cannot withdraw user funds to external addresses.
-- **Guardian:** Holds emergency-only powers (`pause()`, `force_mark_impaired()`, `mark_impaired_and_unwind()`, `emergency_unwind()`, `revoke_pending_*`, `reset_price_anchor()`, `set_guardian_pq_key()`, `clear_guardian_pq_key()`). Cannot redirect funds to arbitrary recipients.
+- **Curator:** Whitelists yield adapters, configures absolute/relative/group allocation caps, the exit floor, `max_rate_bps` and `idle_buffer_bps`.
+- **Allocator:** Moves liquidity between whitelisted, active adapters and cash within Curator-defined caps, a 60-second cooldown and a 1% loss limit, and fulfills queued async redemptions (`fulfill_redeem`). Cannot withdraw user funds to external addresses.
+- **Guardian:** Holds emergency-only powers (`emergency_pause()`, `force_mark_impaired()`, `mark_impaired_and_unwind()`, `revoke_pending_*`, `reset_price_anchor()`, `set_guardian_pq_key()`, `clear_guardian_pq_key()`). Cannot redirect funds to arbitrary recipients.
 
 ### 2. Flash-Loan, Governance & Velocity Protections
 - **Intra-Transaction Flash-Loan Cap Anchor (`first_total_assets`):** Anchors `total_assets` on first entry into `run_nonreentrant` so same-transaction flash deposits cannot inflate `relativeCap` or `group_cap` limits.
@@ -23,7 +23,7 @@ Vane's security architecture combines defense-in-depth vault accounting guards w
 ### 4. Share-Price Inflation, Reentrancy & Safe Offboarding
 - **Virtual Offset Accounting:** `VIRTUAL_SHARES` / `VIRTUAL_ASSETS` offset neutralizes first-depositor donation inflation attacks.
 - **Read-Only & Mutating Reentrancy Guards:** `ReentrancyLock` blocks both callback reentrancy and read-only NAV view manipulation (`share_price`, `total_assets`, `get_vault_state`).
-- **Safe Strategy Offboarding:** Explicit adapter lifecycle states (`Active`, `WindDown`, `Impaired`, `Removed`) plus `90%` utilization hard cap (`MAX_UTIL_HARD_CAP_BPS = 9_000`) and permissionless `force_deallocate` when an adapter is `WindDown` or over-utilized.
+- **Safe Strategy Offboarding:** Explicit adapter lifecycle states (`Active`, `WindDown`, `Impaired`, `Removed`) plus `90%` utilization hard cap (`MAX_UTIL_HARD_CAP_BPS = 9_000`) and `force_deallocate` when an adapter is `WindDown`, over-utilized, or cash is below target. Anyone may call it on tier 1 and 2 venues. Tier 3 venues are allocator only.
 - **High-Water Mark (HWM) Fees:** Performance fees accrue strictly above `high_water_mark`.
 
 - **Exit Rehearsal (`min_exit_bps`):** No venue is funded unless a rolled-back deposit and full withdrawal returns at least 99% in the same transaction. Results carry a one-time salt, so a venue cannot forge a pass. The floor can only rise while the timelock is active.

@@ -18,7 +18,7 @@
 
 ## Slide 4: Water-Filling Allocation Engine
 - Formula: `Marginal_APY(v) = (Base_APY(v) * Tier_Weight(v)) * Pool_TVL(v) / (Pool_TVL(v) + Flow(v))`
-- Prevents pool dilution before capital moves on-chain.
+- The app and keeper use it to plan moves. A deposit itself goes to the approved venue with the most room.
 - Withdrawals use cash first (target `35%`), then pull from venues in the same transaction. A queue exists for when venues are short of cash.
 
 ## Slide 5: 100% Real-CPI Stellar Protocol 30 Integration
@@ -32,7 +32,7 @@
 ## Slide 6: Native Protocol 30 ("Bell") Security Architecture
 - **CAP-84 Muxed Contract Sub-Accounts (`W...`):** Zero-overhead partner attribution (`deposit_muxed`) for wallets and fintechs.
 - **CAP-87 `ML-DSA-65` Post-Quantum Guardian:** NIST FIPS-204 signature verification on-chain for emergency pause and adapter unwind.
-- **4-Role Isolation + 24h Timelock:** `Owner`, `Curator`, `Allocator`, `Guardian` strictly separated; users always have 24h to exit before any cap hike or WASM upgrade.
+- **4-Role Isolation + 24h Timelock:** `Owner`, `Curator`, `Allocator`, `Guardian` strictly separated. A keeper on our server rebalances every 30 minutes and cannot add a venue or pass a cap. Users always have 24h to exit before any cap hike or WASM upgrade.
 
 ## Slide 7: Open Risk Graph, Vane Agent & x402 Economy
 - **Free Telemetry & 14-Tool MCP:** `GET /api/v1/vault/exposure`, `GET /api/v1/vault/history`, and `POST /api/mcp`.
@@ -52,5 +52,5 @@
 
 ## Slide 10: Roadmap (Post-Hackathon / SCF)
 - **Milestone 1 (SCF):** Third-party smart contract audit, Mainnet Circle USDC/EURC SAC deployment, Blend v2.1 Mainnet (`CBAKAZUE...WAO`) & DeFindex Mainnet Factory (`CDKFHFJI...NFKI`), multisig role setup.
-- **Milestone 2:** vXLM on mainnet with a deposit limit, hosted keeper and indexer.
+- **Milestone 2:** vXLM on mainnet with a deposit limit, a second keeper and a hosted indexer.
 - **Milestone 3:** Partner SDK integrations across Stellar wallets and AI treasury agents.

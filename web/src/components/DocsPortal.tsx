@@ -91,7 +91,7 @@ const CHAPTERS: ChapterMeta[] = [
     id: "tiering",
     group: "Core Protocol",
     title: "Tiering Methodology",
-    summary: "Quantitative 100-point rubric, Tier 1-3 thresholds, and downgrade triggers.",
+    summary: "How the 100-point venue score works, tier weights, caps, and isolation.",
   },
   {
     id: "protocol-selection",
@@ -232,7 +232,7 @@ export function DocsPortal({
 
   const iframeSnippet = `<iframe
   src="${embedFullUrl}"
-  title="Vane USDC Vault"
+  title="Vane Vaults"
   style="width:100%;min-height:560px;border:0;border-radius:12px;"
   allow="clipboard-write"
 ></iframe>
@@ -244,7 +244,7 @@ const html = createVaneWidgetIframeHtml({ partnerId: ${cleanPartnerId}, theme: "
   const headlessSnippet = `import { VaneClient } from "@vane/sdk";
 
 const vane = new VaneClient({
-  network: "stellar",
+  network: "testnet",
   routerId: "${VANE_CONTRACTS.routerId || "CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3"}",
   partnerId: ${cleanPartnerId},
 });
@@ -599,9 +599,9 @@ const riskGraph = await paid.json();`;
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     {[
-                      { tier: "Tier A (Core)", weight: "1.00x", cap: "On-chain per-venue cap", desc: "Over-collateralized lending and blue-chip liquidity pools." },
-                      { tier: "Tier B (RWA & LP)", weight: "0.85x", cap: "On-chain per-venue cap", desc: "Tokenized T-Bill RWA vaults and governed stable AMMs." },
-                      { tier: "Tier C (Satellite)", weight: "0.65x", cap: "On-chain per-venue cap", desc: "Perpetual counterparty and orderbook market-making vaults." },
+                      { tier: "Tier A (Core)", weight: "1.00x", cap: "On-chain per-venue cap", desc: "Over-collateralized lending pools and lending vaults." },
+                      { tier: "Tier B (Lending)", weight: "0.85x", cap: "On-chain per-venue cap", desc: "Lending pools with thinner backstops or higher utilization." },
+                      { tier: "Tier C (Two-asset)", weight: "0.70x", cap: "On-chain per-venue cap", desc: "Two-asset pools, whose value can fall with the other asset." },
                     ].map((t) => (
                       <div key={t.tier} className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3.5">
                         <div className="flex items-center justify-between font-mono text-xs">
@@ -687,7 +687,7 @@ const riskGraph = await paid.json();`;
                       { layer: "1. Asset", desc: "Reserve backing, issuer auditability, and freeze/clawback flags." },
                       { layer: "2. Protocol", desc: "Smart contract audit history, formal invariants, and time in production." },
                       { layer: "3. Collateral", desc: "Over-collateralization ratios, asset quality, and backstop depth." },
-                      { layer: "4. Oracle", desc: "Multi-source median feeds (Reflector, Pyth, RedStone) and staleness bounds." },
+                      { layer: "4. Oracle", desc: "Where the venue gets its prices: an oracle feed, or the pool itself." },
                       { layer: "5. Exit", desc: "Pool utilization vs hard ceiling, AMM depth, and epoch unwind latency." },
                     ].map((l) => (
                       <div key={l.layer} className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3">
@@ -772,22 +772,22 @@ const riskGraph = await paid.json();`;
                       {[
                         {
                           role: "Owner",
-                          allowed: "set_roles, set_max_price_deviation_bps",
+                          allowed: "set_roles, submit_fee_increase, submit_upgrade, set_timelock",
                           blocked: "Cannot bypass closed-loop adapter receiver checks",
                         },
                         {
                           role: "Curator",
-                          allowed: "add_adapter, set_adapter_caps (max %, max utilization)",
+                          allowed: "add_adapter, set_adapter_caps, set_supply_queue, set_min_exit_bps, set_max_price_deviation_bps",
                           blocked: "Cannot withdraw user funds or mint fee shares arbitrarily",
                         },
                         {
                           role: "Allocator",
-                          allowed: "rebalance between whitelisted adapters within caps",
+                          allowed: "rebalance, route_to and force_deallocate between approved adapters, within caps",
                           blocked: "Cannot add adapters, raise caps, or change fee recipient",
                         },
                         {
                           role: "Guardian",
-                          allowed: "emergency_pause, mark_impaired_and_unwind",
+                          allowed: "emergency_pause, mark_impaired_and_unwind, revoke_pending_cap, revoke_pending_upgrade",
                           blocked: "Cannot deploy idle funds into new strategies",
                         },
                       ].map((row) => (
@@ -906,9 +906,11 @@ const riskGraph = await paid.json();`;
                       {[
                         { fn: "deposit", params: "user: Address, amount: i128", ret: "Result<i128, RouterError>", auth: "User" },
                         { fn: "withdraw", params: "user: Address, shares: i128", ret: "Result<i128, RouterError>", auth: "User" },
-                        { fn: "transfer", params: "from: Address, to: Address, amount: i128", ret: "Result<(), RouterError>", auth: "SEP-41 Holder" },
+                        { fn: "transfer", params: "from: Address, to: MuxedAddress, amount: i128", ret: "Result<(), RouterError>", auth: "SEP-41 Holder" },
                         { fn: "approve", params: "from: Address, spender: Address, amount: i128, exp: u32", ret: "Result<(), RouterError>", auth: "SEP-41 Holder" },
                         { fn: "transfer_from", params: "spender: Address, from: Address, to: Address, amount: i128", ret: "Result<(), RouterError>", auth: "SEP-41 Spender" },
+                        { fn: "withdraw_degraded", params: "user: Address, shares: i128, min_assets_out: i128", ret: "Result<i128, RouterError>", auth: "User" },
+                        { fn: "exit_leg", params: "adapter: Address", ret: "Result<ExitLeg, RouterError>", auth: "Read-only (simulate)" },
                         { fn: "request_redeem", params: "user: Address, shares: i128", ret: "Result<i128, RouterError>", auth: "User" },
                         { fn: "cancel_redeem", params: "user: Address", ret: "Result<i128, RouterError>", auth: "User" },
                         { fn: "fulfill_redeem", params: "user: Address", ret: "Result<i128, RouterError>", auth: "Allocator" },
@@ -956,13 +958,13 @@ const riskGraph = await paid.json();`;
                     </TableHeader>
                     <TableBody>
                       {[
-                        { fn: "quote_best_route", params: "asset_in, asset_out, router, mid_asset, pair_direct, pair_hop1, pair_hop2, amount_in", ret: "SmartQuoteResult", auth: "Read-only" },
-                        { fn: "preview_zap", params: "pair, asset_in, router, amount_in", ret: "(i128, i128)", auth: "Read-only" },
-                        { fn: "preview_zap_multi_hop", params: "pair1, pair2, asset_in, mid_asset, router, amount_in", ret: "(i128, i128)", auth: "Read-only" },
-                        { fn: "preview_zap_split", params: "pair_direct, pair1, pair2, asset_in, mid_asset, router, amount_in, split_bps", ret: "(i128, i128)", auth: "Read-only" },
-                        { fn: "zap_deposit", params: "user, pair, asset_in, router, amount_in, min_swap_out, min_shares_out", ret: "i128", auth: "User" },
-                        { fn: "zap_deposit_multi_hop", params: "user, pair1, pair2, asset_in, mid_asset, router, amount_in, min_mid_out, min_swap_out, min_shares_out", ret: "i128", auth: "User" },
-                        { fn: "zap_deposit_split", params: "user, pair_direct, pair1, pair2, asset_in, mid_asset, router, amount_in, direct_bps, min_direct_out, min_hop_out, min_shares_out", ret: "i128", auth: "User" },
+                        { fn: "quote_best_route", params: "token_in, amount_in, target_vault, direct_pair, pair_a, mid_token, pair_b", ret: "BestRouteComparison", auth: "Read-only" },
+                        { fn: "preview_zap_deposit", params: "token_in, amount_in, target_vault, pair", ret: "ZapQuote", auth: "Read-only" },
+                        { fn: "preview_zap_multi_hop", params: "token_in, amount_in, target_vault, pair_a, mid_token, pair_b", ret: "ZapRouteQuote", auth: "Read-only" },
+                        { fn: "preview_zap_split", params: "token_in, amount_in, direct_bps, target_vault, direct_pair, pair_a, mid_token, pair_b", ret: "ZapRouteQuote", auth: "Read-only" },
+                        { fn: "zap_deposit", params: "user, token_in, amount_in, target_vault, pair, min_swapped_out, min_shares_out", ret: "i128", auth: "User" },
+                        { fn: "zap_deposit_multi_hop", params: "user, token_in, amount_in, target_vault, pair_a, mid_token, pair_b, min_swapped_out, min_shares_out", ret: "i128", auth: "User" },
+                        { fn: "zap_deposit_split", params: "user, token_in, amount_in, direct_bps, target_vault, direct_pair, pair_a, mid_token, pair_b, min_swapped_out, min_shares_out", ret: "i128", auth: "User" },
                       ].map((row) => (
                         <TableRow key={row.fn}>
                           <TableCell className="px-4 font-mono text-xs font-semibold text-[var(--accent)] whitespace-nowrap">
@@ -1019,11 +1021,15 @@ const riskGraph = await paid.json();`;
                       { name: "Vane XLM Vault (vXLM)", id: VAULTS.xlm.routerId },
                       { name: "Vane EUR Vault (vEUR)", id: VAULTS.eur.routerId },
                       { name: "VaneZapper v2 Smart Router", id: VANE_ZAPPER_ID },
-                      { name: "Blend v2.1 CPI Adapter", id: VANE_CONTRACTS.adapters.blend },
-                      { name: "DeFindex Vault CPI Adapter", id: VANE_CONTRACTS.adapters.defindex },
-                      { name: "Soroswap XLM/USDC CPI Adapter", id: VANE_CONTRACTS.adapters.soroswap },
-                      { name: "Soroswap XLM/bUSDC CPI Adapter", id: VANE_CONTRACTS.adapters.soroswap_b },
-                      { name: "Aquarius Stableswap CPI Adapter", id: VANE_CONTRACTS.adapters.aquarius },
+                      { name: "vXLM: Blend v2.1 Adapter", id: VANE_CONTRACTS.adapters.blend },
+                      { name: "vXLM: DeFindex Adapter", id: VANE_CONTRACTS.adapters.defindex },
+                      { name: "vXLM: Soroswap XLM/USDC Adapter", id: VANE_CONTRACTS.adapters.soroswap },
+                      { name: "vXLM: Soroswap XLM/bUSDC Adapter", id: VANE_CONTRACTS.adapters.soroswap_b },
+                      { name: "vXLM: Aquarius Adapter", id: VANE_CONTRACTS.adapters.aquarius },
+                      { name: "vUSDC: Blend v2.1 Adapter", id: "CBG66OS3ASGLI3LBBMJ4IGYQ3RF26JLCAV3LUTK5XVNU6YUM6JPRO262" },
+                      { name: "vUSDC: Blend TestnetV2 Adapter", id: "CCZBJ6WJKKRNOE6XGCJRWLM2UNRJTGYWAIZCDD3POHZ7ZEV53JMZRBTS" },
+                      { name: "vEUR: Soroswap EURC/XLM Adapter", id: "CANYAE3FXKXLCFTHZMVIOXLJ4BTX6Z6OSCAPQUABETKMVH5T7EKTW325" },
+                      { name: "vEUR: Soroswap EURC/USDC Adapter", id: "CB2GTM4PVUAY6UKWRQ77J7S3F2GTFAN3LBJJEX5OZ6H2G3ZPCWRIQ2GT" },
                     ].map((c) => (
                       <div
                         key={c.name}
@@ -1065,16 +1071,16 @@ const riskGraph = await paid.json();`;
                         GET /api/v1/vault/exposure
                       </div>
                       <p className="mt-1.5 text-xs text-[var(--fg-body)]">
-                        Returns real-time vault TVL, share price, idle buffer, and per-venue collateral weights and caps.
+                        Returns real-time vault TVL, share price, idle buffer, and per-venue allocation, rate and caps.
                       </p>
                     </div>
                     <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
-                      <div className="font-mono text-xs text-[var(--accent)]">HTTP 402 (x402 USDC)</div>
+                      <div className="font-mono text-xs text-[var(--accent)]">HTTP 402 (x402, USDC or XLM)</div>
                       <div className="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">
                         GET /api/v1/agent/risk-graph
                       </div>
                       <p className="mt-1.5 text-xs text-[var(--fg-body)]">
-                        Returns full A-F 5-layer dependency stacks, loss probabilities, and contagion arrays when accompanied by X-PAYMENT proof.
+                        Returns full A-F 5-layer dependency stacks and shared dependencies between venues when accompanied by X-PAYMENT proof.
                       </p>
                     </div>
                     <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-4">
@@ -1194,7 +1200,7 @@ const riskGraph = await paid.json();`;
 
                   <Skeleton loading={apiLoading}>
                     <pre tabIndex={0} className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-[#0C0A08] p-3 font-mono text-[11px] leading-relaxed text-[#E5E2DC]">
-                      {apiBody || '{\n  "vault": "Vane USDC Vault",\n  "blendedApyBps": 581,\n  "totalAssets": 25747100000\n}'}
+                      {apiBody || '{\n  "vault": "Vane XLM Vault",\n  "sharePrice": 1.000161,\n  "totalAssets": 5092.0167\n}'}
                     </pre>
                   </Skeleton>
                 </CardContent>
@@ -1321,7 +1327,7 @@ const riskGraph = await paid.json();`;
               <Card>
                 <CardHeader className="border-b border-[var(--border)]">
                   <CardTitle className="text-base">
-                    Quantitative 100-Point Venue Scoring Rubric
+                    Quantitative 100-Point Venue Score
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
@@ -1329,36 +1335,36 @@ const riskGraph = await paid.json();`;
                     <TableHeader>
                       <TableRow>
                         <TableHead>Dimension</TableHead>
-                        <TableHead className="text-right">Max Weight</TableHead>
-                        <TableHead>Evaluation Criteria</TableHead>
+                        <TableHead className="text-right">Points Lost</TableHead>
+                        <TableHead>When</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {[
                         {
-                          dim: "1. Smart Contract Maturity & Audits",
-                          pts: "30 pts",
-                          desc: "Independent security audits, time-in-production without exploits, formal invariants, and open-source Soroban verification.",
+                          dim: "1. Utilization",
+                          pts: "6 / 15 / 35",
+                          desc: "Above 65%, above 80%, or above the venue's own ceiling.",
                         },
                         {
-                          dim: "2. Collateral & Backstop Solvency",
-                          pts: "25 pts",
-                          desc: "Over-collateralization ratios, first-loss insurance backstops (>=15% for Tier 1), and bad-debt socialization mechanics.",
+                          dim: "2. Backstop",
+                          pts: "8 / 20",
+                          desc: "Below 18%, or below 10%. A venue without a live reading loses 20.",
                         },
                         {
-                          dim: "3. Liquidity Depth & Exit Velocity",
-                          pts: "20 pts",
-                          desc: "Available borrowable/swappable USDC depth, historical utilization spikes, and zero-lockup instant unwind capacity.",
+                          dim: "3. Two-asset pool",
+                          pts: "20",
+                          desc: "The position holds a second asset, so it can return less than was put in even when nothing breaks.",
                         },
                         {
-                          dim: "4. Oracle & Pricing Integrity",
-                          pts: "15 pts",
-                          desc: "Multi-source median feeds (Reflector, Pyth, RedStone), freshness bounds, and resistance to single-pool price manipulation.",
+                          dim: "4. Exit",
+                          pts: "6 / 12",
+                          desc: "Withdrawals are queued, or locked for a fixed term.",
                         },
                         {
-                          dim: "5. Governance & Admin Key Hygiene",
-                          pts: "10 pts",
-                          desc: "Multisig/timelock controls on parameter changes, absence of unilateral fund-drain admin keys, and pause transparency.",
+                          dim: "5. Issuer",
+                          pts: "10",
+                          desc: "The issuer of the asset can claw it back.",
                         },
                       ].map((row) => (
                         <TableRow key={row.dim}>
@@ -1377,7 +1383,7 @@ const riskGraph = await paid.json();`;
               <Card>
                 <CardHeader className="border-b border-[var(--border)]">
                   <CardTitle className="text-base">
-                    Tier Thresholds, Weights & Hard Caps
+                    Tier Weights & Hard Caps
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
@@ -1385,7 +1391,7 @@ const riskGraph = await paid.json();`;
                     <TableHeader>
                       <TableRow>
                         <TableHead>Tier</TableHead>
-                        <TableHead className="text-right">Score Band</TableHead>
+                        <TableHead className="text-right">Holds</TableHead>
                         <TableHead className="text-right">APY Weight</TableHead>
                         <TableHead className="text-right">Venue Cap</TableHead>
                         <TableHead className="text-right">Max Util</TableHead>
@@ -1393,29 +1399,29 @@ const riskGraph = await paid.json();`;
                     </TableHeader>
                     <TableBody>
                       <TableRow>
-                        <TableCell className="font-semibold text-[var(--fg)]">Tier 1 (Core)</TableCell>
-                        <TableCell className="text-right font-mono">85 - 100</TableCell>
+                        <TableCell className="font-semibold text-[var(--fg)]">Tier A</TableCell>
+                        <TableCell className="text-right font-mono">Lending</TableCell>
                         <TableCell className="text-right font-mono text-[var(--accent)]">100%</TableCell>
-                        <TableCell className="text-right font-mono">15% - 25%</TableCell>
+                        <TableCell className="text-right font-mono">20% to 40%</TableCell>
                         <TableCell className="text-right font-mono">90.0%</TableCell>
                       </TableRow>
                       <TableRow>
-                        <TableCell className="font-semibold text-[var(--fg)]">Tier 2 (Satellite)</TableCell>
-                        <TableCell className="text-right font-mono">70 - 84</TableCell>
+                        <TableCell className="font-semibold text-[var(--fg)]">Tier B</TableCell>
+                        <TableCell className="text-right font-mono">Lending, higher risk</TableCell>
                         <TableCell className="text-right font-mono">85%</TableCell>
-                        <TableCell className="text-right font-mono">10% - 12%</TableCell>
-                        <TableCell className="text-right font-mono">85.0%</TableCell>
+                        <TableCell className="text-right font-mono">35%</TableCell>
+                        <TableCell className="text-right font-mono">90.0%</TableCell>
                       </TableRow>
                       <TableRow>
-                        <TableCell className="font-semibold text-[var(--fg)]">Tier 3 (Opportunistic)</TableCell>
-                        <TableCell className="text-right font-mono">55 - 69</TableCell>
+                        <TableCell className="font-semibold text-[var(--fg)]">Tier C</TableCell>
+                        <TableCell className="text-right font-mono">Two-asset pools</TableCell>
                         <TableCell className="text-right font-mono">70%</TableCell>
-                        <TableCell className="text-right font-mono">5% - 6%</TableCell>
-                        <TableCell className="text-right font-mono">80.0%</TableCell>
+                        <TableCell className="text-right font-mono">10% to 35%</TableCell>
+                        <TableCell className="text-right font-mono">85.0% to 90.0%</TableCell>
                       </TableRow>
                       <TableRow>
-                        <TableCell className="font-semibold text-[#F87171]">Rejected / Impaired</TableCell>
-                        <TableCell className="text-right font-mono">&lt; 55</TableCell>
+                        <TableCell className="font-semibold text-[#F87171]">Impaired</TableCell>
+                        <TableCell className="text-right font-mono">Isolated venues</TableCell>
                         <TableCell className="text-right font-mono">0%</TableCell>
                         <TableCell className="text-right font-mono">0%</TableCell>
                         <TableCell className="text-right font-mono">Unwind</TableCell>
@@ -1428,13 +1434,12 @@ const riskGraph = await paid.json();`;
               <Card>
                 <CardContent className="space-y-3 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
                   <div className="font-semibold text-[var(--fg)]">
-                    Automatic Downgrade & Offboarding Triggers
+                    When a Venue Goes Wrong
                   </div>
                   <p>
-                    Tier assignments are not static. If any venue's utilization breaches its hard ceiling
-                    (90% Tier 1, 85% Tier 2, 80% Tier 3), new inflows are halted on-chain immediately. If an
-                    oracle anomaly, backstop drawdown, or smart-contract incident occurs, the Guardian sets
-                    the adapter to <span className="font-mono text-[var(--fg)]">Impaired</span> and triggers{" "}
+                    The curator assigns the tier when a venue is added. If a venue's utilization passes its
+                    ceiling, the contract stops sending it new money. If something goes wrong at a venue, the
+                    Guardian sets the adapter to <span className="font-mono text-[var(--fg)]">Impaired</span> and triggers{" "}
                     <span className="font-mono text-[var(--fg)]">emergency_unwind</span> with zero delay.
                   </p>
                 </CardContent>
@@ -1458,20 +1463,20 @@ const riskGraph = await paid.json();`;
                       text: "Adapter must only accept deposits from and return funds to VaneRouter. Arbitrary external calls are forbidden.",
                     },
                     {
-                      gate: "Gate 2 · Real USDC Yield Source",
-                      text: "Yield must derive from verifiable borrower interest, swap fees, or RWA Treasury carry, never inflationary token emissions alone.",
+                      gate: "Gate 2 · Real Yield Source",
+                      text: "Yield must derive from verifiable borrower interest or swap fees, never inflationary token emissions alone.",
                     },
                     {
                       gate: "Gate 3 · Backstop & Solvency",
                       text: "Venue must maintain isolated pool accounting or explicit first-loss backstop reserves against bad debt.",
                     },
                     {
-                      gate: "Gate 4 · Oracle Freshness",
-                      text: "Pricing must rely on decentralized median feeds (Reflector/Pyth/RedStone) or manipulation-resistant EMA invariants.",
+                      gate: "Gate 4 · Price Source",
+                      text: "Lending pools must use an oracle feed. Two-asset pools are priced from their own reserves, so they get the lowest tier and a deposit is refused when the price has just moved.",
                     },
                     {
-                      gate: "Gate 5 · Exit Latency & Slippage",
-                      text: "Position must unwind cleanly into the vault asset within the router's 1.00% rebalance NAV-loss guard.",
+                      gate: "Gate 5 · Exit Rehearsal",
+                      text: "A rehearsed deposit and full withdrawal must return at least 99% before any money goes in.",
                     },
                   ].map((g) => (
                     <div
@@ -1508,10 +1513,10 @@ const riskGraph = await paid.json();`;
                     <TableBody>
                       {(() => {
                         const RATIONALE_BY_TAG: Record<string, string> = {
-                          blend: "Isolated Blend v2.1 lending pool backed by the v2.1 BLND backstop (migrated off deprecated v2) and Reflector feeds; auto-isolated to WindDown if utilization >90%.",
+                          blend: "Isolated Blend lending pool with a BLND backstop. Its rate is read live, and its cap shrinks as utilization rises and is 0% above 90%.",
                           defindex: "Automated PaltaLabs Soroban vault with liquid reserve shares and instant single-sided redemptions.",
-                          soroswap: "Deepest Stellar AMM pair (XLM / Circle USDC) with constant-product swap fees and instant LP exit.",
-                          soroswap_b: "Secondary Stellar AMM pair (XLM / Blend USDC); capped to bound pool skew and divergence risk.",
+                          soroswap: "Constant-product pool that earns swap fees and exits at once. It holds two assets, so its value can fall.",
+                          soroswap_b: "Second constant-product pool with a different pair asset. It holds two assets, so its value can fall.",
                           aquarius: "Low-slippage Stellar stableswap pool with single-coin exit; capped to match pool depth.",
                         };
                         if (venues.length === 0) {
@@ -1588,7 +1593,7 @@ const riskGraph = await paid.json();`;
                       },
                       {
                         title: "Allocator (1.00% Slippage Guard)",
-                        body: "Rebalances strictly between whitelisted active adapters. Every rebalance enforces total_assets_after >= 99.50% of total_assets_before.",
+                        body: "Rebalances strictly between whitelisted active adapters. Every rebalance enforces total_assets_after >= 99.00% of total_assets_before.",
                       },
                       {
                         title: "Guardian (Instant Circuit Breaker)",
@@ -1671,7 +1676,7 @@ const riskGraph = await paid.json();`;
                 </CardHeader>
                 <CardContent className="space-y-4 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
                   <p>
-                    Wallets, neobanks, and Stellar applications can embed Vane USDC yield using the unified
+                    Wallets and Stellar applications can embed Vane vaults using the unified
                     gateway entrypoints on <span className="font-mono text-[var(--fg)]">VaneRouter</span>.
                     Every partner call enforces explicit slippage protection and records cumulative attributed
                     volume on-chain by <span className="font-mono text-[var(--fg)]">partner_id</span>.
@@ -1680,15 +1685,15 @@ const riskGraph = await paid.json();`;
                     {[
                       {
                         fn: "deposit_with_partner(user, amount, min_shares_out, partner_id)",
-                        desc: "Mints vUSDC with slippage protection and increments persistent PartnerVolume(partner_id).",
+                        desc: "Mints vault shares with slippage protection and increments persistent PartnerVolume(partner_id).",
                       },
                       {
                         fn: "withdraw_min(user, shares, min_assets_out, partner_id)",
-                        desc: "Burns vUSDC and returns USDC only if redeemed assets meet or exceed min_assets_out.",
+                        desc: "Burns vault shares and returns the asset only if redeemed assets meet or exceed min_assets_out.",
                       },
                       {
                         fn: "partner_volume(partner_id) -> i128",
-                        desc: "Public read-only getter returning total USDC stroops deposited via a partner ID.",
+                        desc: "Public read-only getter returning the total asset stroops deposited via a partner ID.",
                       },
                       {
                         fn: "get_user_position(user) -> UserPosition",

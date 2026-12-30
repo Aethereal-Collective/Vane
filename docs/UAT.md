@@ -4,12 +4,12 @@ Full battle-tested User Acceptance Testing across all 6 test categories (**Norma
 
 ## 1. Execution Summary
 
-Results from 29 December 2026.
+Results from 30 December 2026. The pause and redemption queue run on a disposable vault dates from 29 December.
 
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
 | **Smart contracts (Rust)** | `cd contracts && cargo test` | `vane-router` (138), `vane-zapper` (11), `vane-adapter-soroswap` (5), `vane-adapter-blend` (5), `vane-adapter-defindex` (3), `vane-adapter-aquarius` (2) | **164/164** |
-| **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 20 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **23/23 caught** |
+| **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 23 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **23/23 caught** |
 | **Live testnet checks** | `cd web && npm run uat:live` | Real RPC calls with exact error codes, plus an exit rehearsal of every venue | **33/33** |
 | **Zero-key verifier** | `node scripts/verify_testnet_readonly.mjs` | State, roles, storage lifetime, transaction proofs | **33/33** |
 | **Browser, real wallet** | `VARIAL_DIR=<unzipped extension> node scripts/e2e_real_wallet.mjs` | The Varial 5.54.0 extension holds the key and every approval is a click in its own window: Main Net start, faucet, deposit, decline, reload, withdrawal, transfer, one-step and two-step swaps, locked wallet | **15/15** |
@@ -38,7 +38,7 @@ Results from 29 December 2026.
 
 ### Contract Review Fixes
 - **Contracts (`test_audit.rs`, 5 tests, all fail on the previous code):** burning a share does not skip the performance fee; a queued cap, fee or timelock change cannot undo a later one; assets left in an empty vault do not cost the next depositor; the last holder takes locked profit through `withdraw_assets`.
-- **Contracts (`test_isolation.rs`, 14 tests, and `test_sandwich.rs`, 5 tests):** two broken venues at once, a venue that lies about its balance, recovery after everyone left, group caps and queued changes under a timelock, and price manipulation around a Soroswap deposit. 18 of the 19 fail on the previous code; the other is the control case of an honest deposit.
+- **Contracts (`test_isolation.rs`, 16 tests, and `test_sandwich.rs`, 5 tests):** two broken venues at once, a venue that lies about its balance, recovery after everyone left, group caps and queued changes under a timelock, and price manipulation around a Soroswap deposit. Of the first 19, 18 fail on the previous code and one is the control case of an honest deposit. The last two cover moving money to cash: only the allocator may do it, within the cooldown and loss limit.
 - **New contracts against real testnet pools (disposable vault, 29 December):** deposits funded DeFindex, Soroswap and Blend by themselves, the allocator funded Aquarius, a stranger pulling from Soroswap got `#32`, and raising a cap under the timelock got `#19`.
 - **Adapters:** the admin cannot sweep the position token of Soroswap, DeFindex or Aquarius; an Aquarius pool that cannot quote is an error.
 
@@ -76,7 +76,7 @@ Results from 29 December 2026.
 
 ## 4. Mutation Testing (23/23 Killed)
 
-Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 20 targeted security/accounting mutations into `contracts/vane-router/src/lib.rs` and verifying each is caught by `cargo test`. Notably, `M04_MAX_RATE_VELOCITY` caught and led to fixing a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
+Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 23 targeted security/accounting mutations into `contracts/vane-router/src/lib.rs` and verifying each is caught by `cargo test`. Notably, `M04_MAX_RATE_VELOCITY` caught and led to fixing a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
 
 | Mutant ID | Injected Fault | Target Guard | Result |
 | :--- | :--- | :--- | :--- |
@@ -100,3 +100,6 @@ Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 20 targe
 | `M18_AUTO_ROUTE_OFF` | Leave deposits idle while the exit test is on | Automatic routing | **KILLED** |
 | `M19_REFUSED_VENUE_SKIP` | Keep retrying a venue that was just refused | Automatic routing | **KILLED** |
 | `M20_SUPPLY_QUEUE_FILTER` | Fund a venue the curator left out of the queue | Automatic routing | **KILLED** |
+| `M21_MOVE_ALLOCATOR_ONLY` | Let anyone pull healthy money past the cash target | Two-step rebalance | **KILLED** |
+| `M22_MOVE_COOLDOWN` | Skip the cooldown when the allocator moves money to cash | Two-step rebalance | **KILLED** |
+| `M23_MOVE_LOSS_LIMIT` | Let the allocator take any loss while moving money | Two-step rebalance | **KILLED** |

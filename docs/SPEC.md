@@ -3,15 +3,16 @@
 ## 1. Soroban Contracts (`contracts/`)
 Toolchain: Stellar CLI `30.0.1`, Soroban Rust SDK `30.0.0`, target `wasm32v1-none`.
 
-### A. `vane-adapter` (Standardized Yield Venue Adapter)
-Every yield venue adapter exposes:
-- `init(admin, router, asset, name, protocol_tag, risk_tier, base_apy_bps, initial_util_bps, backstop_bps)`
+### A. Venue Adapters
+Live: `vane-adapter-blend`, `vane-adapter-defindex`, `vane-adapter-soroswap`, `vane-adapter-aquarius`. `vane-adapter` is a reference adapter for tests and holds no live money. Every adapter exposes:
+- `__constructor(admin, router, asset, <venue address>, name, protocol_tag, risk_tier, apy_bps, utilization_bps, backstop_bps)` (Blend also takes `reserve_index`)
 - `deposit(amount: i128) -> i128` (callable only by `router`)
 - `withdraw(amount: i128) -> i128` (callable only by `router`)
-- `real_assets() -> i128` (principal + accrued yield on-chain)
-- `accrue_yield()` (realizes yield growth based on ledger time & APY)
-- `metrics() -> VenueMetrics` (`apy_bps`, `utilization_bps`, `backstop_bps`, `risk_tier`, `real_assets`)
+- `real_assets() -> i128` (current value of the position)
+- `accrue_yield() -> i128` (updates the recorded value from the venue)
+- `metrics() -> VenueMetrics` (`name`, `protocol_tag`, `risk_tier`, `apy_bps`, `utilization_bps`, `backstop_bps`, `real_assets`, `principal`). Blend reads rate, utilization and backstop live. The others return curator estimates set with `update_metrics`.
 - `emergency_unwind() -> i128` (returns all liquid assets to `router`)
+- `propose_admin` / `accept_admin`, `sweep_reward_token`. Adapters cannot be upgraded.
 - `rehearse_exit(amount: i128, salt: u32)` (callable only by `router`; deposits `amount`, runs `emergency_unwind`, then always fails with contract error `(salt << 14) | recovered_bps`, so every step is rolled back)
 
 ### B. `vane-router` (Core Curated Yield Router Vault)
@@ -34,24 +35,34 @@ Every yield venue adapter exposes:
   - `max_util_bps: u32` (e.g. `9000` = 90% hard utilization guard)
 
 #### Core Entrypoints
-- `initialize(asset, roles, fee_bps, idle_buffer_bps)`
+- `__constructor(asset, roles, performance_fee_bps, idle_buffer_bps)`
 - `add_adapter(adapter, risk_tier, max_util_bps)` (`Curator`, starts with 0 caps)
 - `set_adapter_caps(adapter, max_allocation_bps, max_absolute_cap, status)` (`Curator`)
-- `deposit(user, amount) -> i128` (mints shares using virtual offset, routes excess over `idle_buffer_bps` to highest risk-adjusted eligible adapter)
+- `deposit(user, amount) -> i128` (mints shares using virtual offset, then tests and funds one venue with the cash above `idle_buffer_bps`, see the rehearsal rules below)
 - `withdraw(user, shares) -> i128` (burns shares, pays from idle buffer first, then pulls from adapters in withdrawal order)
 - `rebalance(from_adapter, to_adapter, amount)` (`Allocator`, enforces caps, `Active` status, and `utilization <= max_util_bps`)
 - `harvest_and_accrue() -> i128` (accrues adapter yields, enforces High-Water Mark fee split: 70% Curator / 30% Treasury)
+- `mint(user, shares, max_assets_in)`, `withdraw_min(user, shares, min_assets_out, partner_id)`, `withdraw_assets(user, assets, max_shares_in)` (the same actions with a limit set by the caller)
+- `deposit_with_partner(user, amount, min_shares_out, partner_id: u32) -> i128` and `partner_volume(partner_id)` (partner attribution)
+- `request_redeem(user, shares)`, `cancel_redeem(user)` (user), `fulfill_redeem(user)`, `fulfill_redeem_min(user, min_assets_out)` (`Allocator`)
+- `submit_cap_increase` (`Curator`), `submit_fee_increase`, `submit_timelock_reduction`, `submit_upgrade` (`Owner`): each waits out the timelock before its `accept_*`, and the `Guardian` can cancel it with `revoke_pending_*`
+- `abdicate(selector)` (`Owner`, gives up a governance action for good)
+- `route_idle(max_hops) -> u32` (`Allocator`, funds the next venue from cash)
 - `emergency_pause(paused: bool)` (`Guardian`)
 - `deposit_muxed(user, vault_subaccount: MuxedAddress, amount, min_shares_out) -> i128` (Protocol 30 CAP-84 `W...` sub-account deposit & volume attribution)
 - `pq_emergency_pause(paused, nonce, deadline, signature: BytesN<3309>)` & `pq_force_mark_impaired(adapter, nonce, deadline, signature: BytesN<3309>)` (Protocol 30 CAP-87 NIST FIPS-204 `ML-DSA-65` Guardian kill-switch)
-- `set_withdraw_queue(queue)` / `set_deposit_limit(limit)` / `set_group_cap(group, max_group_bps)` / `set_adapter_group(adapter, group)` (`Curator`, Morpho-V2/Yearn-V3 withdrawal ordering, guarded-launch TVL cap, and anti-contagion dependency caps)
+- `set_supply_queue(queue)` / `set_withdraw_queue(queue)` / `set_deposit_limit(limit)` / `set_group_cap(group, max_group_bps)` / `set_adapter_group(adapter, group)` (`Curator`, Morpho-V2/Yearn-V3 withdrawal ordering, guarded-launch TVL cap, and anti-contagion dependency caps)
 - `force_deallocate(caller, adapter, amount) -> i128` (liquidity recovery from `WindDown`, over-utilized, or buffer-starved adapters. Open to anyone for tiers 1 and 2 within the rebalance loss limit; only the `Allocator` may call it on a tier 3 venue or accept a larger loss)
 - `mark_impaired_and_unwind(adapter)` (`Guardian`, sets `Impaired` and unwinds liquidity safely)
 - `route_to(adapter, max_amount) -> i128` (`Allocator`, funds one venue from idle cash after a passing exit rehearsal; returns the amount sent, `0` when refused)
 - `set_min_exit_bps(min_exit_bps)` (`Curator`, exit floor; while a timelock is active it can only be raised, otherwise `TimelockRequired` #19)
 - `min_exit_bps() -> u32`, `exit_leg(adapter) -> ExitLeg { adapter, claimed, recoverable, recoverable_bps }` (live rehearsal of the current position, simulate to read)
 - `withdraw_degraded(user, shares, min_assets_out) -> i128` (exit while a venue cannot be read; that venue is valued at zero for the caller; `VaultNotDegraded` #43 when every venue answers)
-- Read getters: `total_assets()`, `total_shares()`, `share_price()`, `high_water_mark()`, `balance_of(user)`, `max_deposit()`, `max_withdraw(user)`, `get_adapters()`, `get_withdraw_queue()`, `get_vault_state()`
+- Read getters: `total_assets()`, `total_shares()`, `share_price()`, `high_water_mark()`, `balance_of(user)`, `max_deposit()`, `max_withdraw(user)`, `get_adapters()`, `get_supply_queue()`, `get_withdraw_queue()`, `get_dynamic_cap(adapter)`, `get_user_position(user)`, `get_vault_state()`, and the SEP-56 names in ADR-014
+
+#### Limits in Code
+- At most 12 adapters. Performance fee at most 20%. Utilization ceiling at most 90%. Timelock at most 7 days.
+- A venue's cap is the lower of its percentage and its absolute cap. Above 75% of the venue's utilization ceiling the cap shrinks in a straight line to a fifth of its size, and it is zero past the ceiling.
 
 #### Exit Rehearsal Rules
 - With `min_exit_bps > 0`, no venue receives money unless a rehearsal of that exact amount returns at least the floor. A trap, a wrong salt or any other error counts as `0`.
@@ -62,6 +73,12 @@ Every yield venue adapter exposes:
 - vXLM queues: supply = DeFindex, Blend, Soroswap, Soroswap bUSDC. Withdraw = the same order, then Aquarius. A withdrawal that empties Aquarius together with other venues exceeds the transaction budget, so callers split it.
 - Clients must add headroom to simulated `writeBytes`: the network counts entries that a rolled-back rehearsal touched, simulation does not. The CLI, keeper, SDK, MCP server and web app add 2,048 bytes. Any other client that calls `deposit` must do the same.
 - The vault picks its venue when the transaction runs. A deposit that lands first can change the pick, and Stellar rejects any entry the later transaction did not declare. The web app and MCP server therefore declare the entries of every venue, read by simulating `exit_leg` for each one. In a test with four simultaneous depositors, 5 of 12 deposits landed without this and 12 of 12 with it. The CLI, keeper and SDK do not do this yet, so on failure they must simulate and sign again.
+
+### C. `vane-zapper` (Swap and Deposit)
+Swaps through Soroswap pairs and deposits the result into a vault in one transaction. It holds no funds between calls.
+- `zap_deposit(user, token_in, amount_in, target_vault, pair, min_swapped_out, min_shares_out) -> i128`
+- `zap_deposit_multi_hop(...)` goes through `pair_a`, `mid_token` and `pair_b`. `zap_deposit_split(...)` sends `direct_bps` of the amount through the direct pair and the rest through the two hops.
+- Quotes: `preview_zap_deposit`, `preview_zap_multi_hop`, `preview_zap_split`, and `quote_best_route`, which compares all three.
 
 ## 2. Share & High-Water Mark Math
 - Scale factor: `SCALE = 10_000_000` (`1e7`, Stellar standard 7 decimals).
@@ -131,6 +148,23 @@ Still open:
 - `npm audit` reports 35 issues in packages used by the Stellar SDK and the wallet kit. The offered fixes are breaking changes.
 
 ## 5. Live Network Targets
+
+| Vault | Venue | Tier | Cap | Absolute cap |
+| :--- | :--- | :--- | :--- | :--- |
+| vXLM | Blend v2.1 | 1 | 20% | 20,000 XLM |
+| vXLM | DeFindex | 1 | 35% | 40,000 XLM |
+| vXLM | Soroswap XLM/USDC | 3 | 20% | 20,000 XLM |
+| vXLM | Soroswap XLM/bUSDC | 3 | 10% | 160 XLM |
+| vXLM | Aquarius | 3 | 15% | 240 XLM |
+| vUSDC | Blend v2.1 | 1 | 40% | 5,000 USDC |
+| vUSDC | Blend TestnetV2 | 2 | 35% | 5,000 USDC |
+| vEUR | Soroswap EURC/XLM | 3 | 35% | 1.3 EURC |
+| vEUR | Soroswap EURC/USDC | 3 | 30% | 1 EURC |
+
+Read from the chain on 30 December 2026. All three vaults: cash target 35%, exit floor 99%, timelock 24 hours, rebalance cooldown 60 seconds, loss limit 1%, profit unlock 6 hours, deposit limit 5,000,000 units. vUSDC and vEUR set no queues, so every venue is eligible.
+
+- **Routers:** vXLM `CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`, vUSDC `CAXIWTB5HO66ECSXEYCJX4VM7ELJEWTIULR23I7MMDDR3FCWQMEOFFY2`, vEUR `CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT`. Adapter addresses are in [MEMORY.md](MEMORY.md).
+- **Zapper:** `CBNGQQMKT4TV76SXFQHWBNXKPDGLBT5GVOT72RSPDMY2MCA27T7OBHB7`
 - **Stellar Testnet RPC:** `https://soroban-testnet.stellar.org`
 - **Stellar Mainnet RPC:** `https://mainnet.sorobanrpc.com`
 - **Testnet USDC used by vUSDC (issued by Blend):** `CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU`

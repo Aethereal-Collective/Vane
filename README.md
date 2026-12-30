@@ -126,7 +126,7 @@ An injected fault counts as caught only when a test fails. A mutant that does no
 
 | Path | Contents |
 |---|---|
-| `contracts/` | Router, five adapters, zapper (Rust, `soroban-sdk` 30) |
+| `contracts/` | Router, four venue adapters, a reference adapter, zapper (Rust, `soroban-sdk` 30) |
 | `web/` | App, public API and MCP endpoint |
 | `packages/` | SDK, operator CLI, MCP connector |
 | `services/` | Keeper and indexer |

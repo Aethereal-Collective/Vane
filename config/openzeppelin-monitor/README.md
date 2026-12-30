@@ -1,6 +1,6 @@
 # Vane Real-Time Stellar Monitor (OpenZeppelin Monitor)
 
-Official OpenZeppelin Monitor (`OpenZeppelin/openzeppelin-monitor`) configuration for tracking VaneRouter events and privileged function invocations on Stellar Soroban in real time (~5s ledger cadence).
+Configuration for OpenZeppelin Monitor (`OpenZeppelin/openzeppelin-monitor`), tracking VaneRouter events and privileged function invocations on Stellar Soroban in real time (~5s ledger cadence).
 
 ## Run
 

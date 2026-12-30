@@ -1,7 +1,7 @@
 # ADR: Architectural Decisions
 
 ## ADR-001: Universal Strategy Adapter Trait (Morpho V2 + DeFindex Pattern)
-- **Decision:** The core `vane-router` vault never hardcodes Blend, DeFindex, or Spectra internals. Every yield venue implements a uniform Soroban adapter interface (`deposit`, `withdraw`, `real_assets`, `current_apy_bps`, `utilization_bps`, `risk_tier`, `emergency_unwind`).
+- **Decision:** The core `vane-router` vault never hardcodes Blend, DeFindex, or Spectra internals. Every yield venue implements a uniform Soroban adapter interface (`deposit`, `withdraw`, `accrue_yield`, `real_assets`, `metrics`, `emergency_unwind`, `rehearse_exit`).
 - **Rationale:** Matches Morpho Vaults V2 and DeFindex composability. Adding a new Stellar protocol requires auditing only a small adapter contract rather than modifying the core vault.
 
 ## ADR-002: Four-Role Separation (`Owner`, `Curator`, `Allocator`, `Guardian`)
@@ -25,7 +25,7 @@
 - **Rationale:** Eliminates per-partner contract deployment overhead while preserving clean on-chain volume attribution (`MuxedVolume(u64)`) and event indexing.
 
 ## ADR-007: CAP-87 Post-Quantum `ML-DSA-65` Guardian Kill-Switch
-- **Decision:** Allow the vault `Owner` to register a 1,952-byte NIST FIPS-204 `ML-DSA-65` public key (`set_guardian_pq_key`) and verify 3,309-byte PQ signatures on-chain via `env.crypto().ml_dsa_65_verify` for `pq_emergency_pause` and `pq_force_mark_impaired`, bound to `current_contract_address`, `network_id`, monotonic nonces, and deadlines.
+- **Decision:** Allow the vault `Guardian` to register a 1,952-byte NIST FIPS-204 `ML-DSA-65` public key (`set_guardian_pq_key`) and verify 3,309-byte PQ signatures on-chain via `env.crypto().ml_dsa_65_verify` for `pq_emergency_pause` and `pq_force_mark_impaired`, bound to `current_contract_address`, `network_id`, monotonic nonces, and deadlines.
 - **Rationale:** Provides quantum-resistant emergency halt and venue isolation authority with cross-network and same-chain replay protection.
 
 ## ADR-008: Rehearse the Exit Before Funding a Venue

@@ -73,7 +73,7 @@ export function LegalPortal({
         "CDA3ZNR4KV2PDF7L7H2XBEOSFGUXUAAAJ2IKLNUSSOGOF33Z4YWMJPXI",
         "CBN4KOPLJLU5BV76APSVSY62ASNDJDYYXJU64URZDD2UZROLLON32FLY",
         "CBG66OS3ASGLI3LBBMJ4IGYQ3RF26JLCAV3LUTK5XVNU6YUM6JPRO262",
-        "CAIR6PCMCAKRAFAUKZD7W452UEDHVZSKGJKYRR6TNRJHVIFOM77YNNK2",
+        "CCZBJ6WJKKRNOE6XGCJRWLM2UNRJTGYWAIZCDD3POHZ7ZEV53JMZRBTS",
         "CB2GTM4PVUAY6UKWRQ77J7S3F2GTFAN3LBJJEX5OZ6H2G3ZPCWRIQ2GT",
         "CANYAE3FXKXLCFTHZMVIOXLJ4BTX6Z6OSCAPQUABETKMVH5T7EKTW325",
         "CANEIFPYCS3PMUSG7L7PURY7SCNWLELIK4QM32OXEMFNP7LGOAJ7J2R2",
@@ -370,7 +370,7 @@ export function LegalPortal({
                     4. Liquidity & Asynchronous Redemption Latency
                   </h3>
                   <p>
-                    The router maintains a 10% idle liquidity buffer for instant withdrawals. If aggregate withdrawal
+                    The router aims to hold 35% of each vault in cash for withdrawals. The amount held at any moment can be lower. If aggregate withdrawal
                     demand exceeds idle liquidity and immediately available adapter liquidity, users may need to
                     use the asynchronous redemption queue (`request_redeem`) while the Allocator unwinds
                     positions from underlying venues.
@@ -442,6 +442,21 @@ export function LegalPortal({
                           <td className="px-4 py-2.5 font-mono text-[var(--fg)]">vane-cookie-consent-v1</td>
                           <td className="px-4 py-2.5">Essential</td>
                           <td className="px-4 py-2.5">Stores your cookie preference (All vs Essential Only).</td>
+                        </tr>
+                        <tr>
+                          <td className="px-4 py-2.5 font-mono text-[var(--fg)]">vane-display-currency</td>
+                          <td className="px-4 py-2.5">Essential</td>
+                          <td className="px-4 py-2.5">Remembers the currency used to show balances.</td>
+                        </tr>
+                        <tr>
+                          <td className="px-4 py-2.5 font-mono text-[var(--fg)]">vane-agent-threads-v1</td>
+                          <td className="px-4 py-2.5">Essential</td>
+                          <td className="px-4 py-2.5">Keeps your Vane Agent conversations in this browser.</td>
+                        </tr>
+                        <tr>
+                          <td className="px-4 py-2.5 font-mono text-[var(--fg)]">vane-* caches</td>
+                          <td className="px-4 py-2.5">Essential</td>
+                          <td className="px-4 py-2.5">Keeps recent vault data, exchange rates and your vault activity so pages load faster.</td>
                         </tr>
                       </tbody>
                     </table>

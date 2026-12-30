@@ -35,7 +35,9 @@
 - **Docs & Post-Mortem:** `https://summer.fi` + Block Analitica risk framework + July 6, 2026 post-mortem (\$6.04M USDC exploit).
 - **Adopted Patterns:** Quantitative risk scoring (collateral tier, utilization, liquidity depth, audit maturity) and **explicit safe offboarding (`Impaired` state) + virtual-share anti-inflation math** to prevent stale-NAV donation exploits.
 
-## 2. Stellar Target Yield Ecosystem
+## 2. Stellar Yield Ecosystem
+
+Live in Vane: Blend, DeFindex, Soroswap and Aquarius. Spectra was researched and is not integrated.
 
 - **Blend Capital (`docs.blend.capital`):** Isolated Soroban lending pools with transparent on-chain risk parameters (`util`, `max_util`, `r_base..r_three`, `c_factor`, `l_factor`, and 80/20 BLND:USDC Backstop insurance coverage with 17-day withdrawal queue).
 - **DeFindex (`docs.defindex.io` / PaltaLabs):** SEP-41 Vault + 6-method Strategy Adapter interface (`Manager`, `RebalanceManager`, `EmergencyManager`, `VaultFeeReceiver`), performance fee on gains only.
