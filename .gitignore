@@ -33,3 +33,14 @@ skills-lock.json
 AGENTS.md
 CLAUDE.md
 test_snapshots/
+
+.vercel
+
+# Local marketing work, kept off the public repo
+/video/
+/brand-assets/STORYBOARD-PARTNER-SDK.md
+/brand-assets/illustrations/
+/brand-assets/submission-screenshots/
+/brand-assets/vane-x-vault-*.png
+/scripts/render_*.mjs
+/packages/mcp/package-lock.json
