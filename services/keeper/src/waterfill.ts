@@ -84,6 +84,9 @@ export function planBufferRefill(
   return refills;
 }
 
+// Interest keeps growing between planning and execution, so a move that fills a limit exactly gets rejected.
+const CAP_MARGIN_BPS = 10n;
+
 export function planWaterFillRebalances(
   vault: VaultStateSnapshot,
   venues: VenueSnapshot[],
@@ -134,7 +137,7 @@ export function planWaterFillRebalances(
       // Skip yield-chasing if score gain is negligible (< 4000 weighted bps = ~0.40% Tier-1 APY)
       if (!drainAll && !overCap && dst.score - src.score < 4_000) continue;
       const available = !drainAll && overCap ? src.current - src.cap : src.current;
-      const room = dst.cap - dst.current;
+      const room = dst.cap - (dst.cap * CAP_MARGIN_BPS) / 10_000n - dst.current;
       const amount = available < room ? available : room;
       if (amount < cfg.minMoveStroops) continue;
       pick = { src, dst, rawMove: amount };

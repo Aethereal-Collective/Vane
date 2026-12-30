@@ -8,6 +8,7 @@ import {
   xdr,
   rpc as SorobanRpc,
 } from "@stellar/stellar-sdk";
+import { withRehearsalHeadroom, withVaultHeadroom } from "./headroom";
 import { withRpcRetry } from "./rpcRetry";
 import type { AdapterConfig, UserPosition, VaneNetwork, VaneSdkConfig, VaultState } from "./types";
 
@@ -114,17 +115,10 @@ export class VaneClient {
       .setTimeout(60)
       .build();
     const sim = await withRpcRetry(() => this.server.simulateTransaction(tx));
-    if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
-    // A deposit rehearses the venue's exit and rolls it back. The network counts those entries as writes,
-    // simulation does not.
-    const res = sim.transactionData.build().resources;
-    sim.transactionData.setResources(
-      Math.ceil(res.instructions * 1.05),
-      res.diskReadBytes,
-      res.writeBytes + 2_048
-    );
-    sim.minResourceFee = String(BigInt(sim.minResourceFee) * 2n);
-    return SorobanRpc.assembleTransaction(tx, sim).build().toXDR();
+    const ready = /^(deposit|withdraw)/.test(method)
+      ? await withVaultHeadroom(this.server, this.passphrase, user, this.routerId, sim)
+      : withRehearsalHeadroom(sim);
+    return SorobanRpc.assembleTransaction(tx, ready).build().toXDR();
   }
 
   async getVaultState(): Promise<VaultState> {

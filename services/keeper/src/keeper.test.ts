@@ -92,6 +92,14 @@ describe("Vane Keeper Water-Filling Planner", () => {
     expect(moves[0]).toMatchObject({ fromAdapter: "WINDDOWN", amountStroops: 800n * SCALE });
   });
 
+  it("leaves a margin below the limit, because interest grows before the move lands", () => {
+    const [move] = planWaterFillRebalances(makeVault(), [
+      makeVenue("WINDDOWN", { status: "WindDown", realAssets: 5_000n * SCALE }),
+      makeVenue("ROOM", { apyBps: 820, realAssets: 500n * SCALE, maxAllocationBps: 3000 }),
+    ]);
+    expect(move.amountStroops).toBe(2_497n * SCALE);
+  });
+
   it("refills the cash buffer from venues above their limit, and stops at the target", () => {
     const vault = makeVault({ idleAssets: 800n * SCALE, idleBufferBps: 3500 });
     const venues = [

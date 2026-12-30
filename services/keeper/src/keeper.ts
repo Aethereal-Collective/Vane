@@ -136,6 +136,27 @@ async function submitSignedCall(
     res.writeBytes + 2_048
   );
   sim.minResourceFee = String(BigInt(sim.minResourceFee) * 2n);
+  // A fee that is zero in simulation can be above zero on chain, and then the call writes both fee balances.
+  const roles = await simulateRead<{ fee_receiver: string; protocol_treasury: string }>(
+    server,
+    passphrase,
+    contractId,
+    "get_roles"
+  );
+  const feeKeys = [roles.fee_receiver, roles.protocol_treasury].map((who) =>
+    xdr.LedgerKey.contractData(
+      new xdr.LedgerKeyContractData({
+        contract: new Address(contractId).toScAddress(),
+        key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("ShareBalance"), new Address(who).toScVal()]),
+        durability: xdr.ContractDataDurability.persistent,
+      })
+    )
+  );
+  const writes = new Map([...res.footprint.readWrite, ...feeKeys].map((k) => [k.toXDR("base64"), k]));
+  sim.transactionData.setFootprint(
+    res.footprint.readOnly.filter((k) => !writes.has(k.toXDR("base64"))),
+    [...writes.values()]
+  );
   const prepared = SorobanRpc.assembleTransaction(tx, sim).build();
   prepared.sign(signer);
   const sent = await server.sendTransaction(prepared);
