@@ -6,7 +6,7 @@ on:
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
-  # A change to this file runs one cycle at once, so a broken edit shows up straight away.
+  # A change to this file runs one cycle at once, so a broken edit or a missing key shows up straight away.
   push:
     branches: [main]
     paths: [".github/workflows/keeper.yml"]
