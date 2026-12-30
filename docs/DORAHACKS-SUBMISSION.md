@@ -30,6 +30,7 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 | 400 XLM deposit. The same transaction tests the exit and sends 320 XLM to Soroswap | [84cc51a7](https://stellar.expert/explorer/testnet/tx/84cc51a757c80752a148eae8da1e5cc8f73164ef819429e2a0d4c76fa746da35) |
 | Rebalance: the allocator moves 150 XLM from Aquarius to Blend in one transaction | [5883f7e7](https://stellar.expert/explorer/testnet/tx/5883f7e742e4b541594c17508542c0c0feb3b3c55ee6682354578621b9726f03) |
 | vUSDC rebalance by the keeper program: 11.39 USDC from the Blend pool paying 3.1% to the one paying 20.9% | [d5b5c705](https://stellar.expert/explorer/testnet/tx/d5b5c70569558ffab4ea1fa5d1d91b15714eb6bf3f0255492c510ab2f05b23e7) |
+| Venue refused in the live vEUR vault: 0.00% of 1.30 EURC came back, 99.00% required | [e9c8df6f](https://stellar.expert/explorer/testnet/tx/e9c8df6fef8bf986bcbe692d126639ce68a2b6035f5b5e3c439bb03942cfa9d2) |
 | Venue refused: 99.70% came back, 99.80% required (separate test vault with a stricter floor) | [9326b343](https://stellar.expert/explorer/testnet/tx/9326b343b479d18c7782c9a2c4d1a627769ee0ed8245f26b54c356c041e9a530) |
 | Withdrawal of 5 XLM | [33fcf70a](https://stellar.expert/explorer/testnet/tx/33fcf70a39977aae6ebcd6cda6148e45161b62c483e455c0117624afa78b5e4c) |
 | Upgrade submitted, then revoked by the guardian | [4615e8d7](https://stellar.expert/explorer/testnet/tx/4615e8d78f84d883631d17ae22a75397d97f02f38082b40a22762d1b0689f850) |
@@ -51,7 +52,7 @@ Vane takes one XLM deposit and spreads it across Blend, DeFindex, Soroswap and A
 ### Code quality (20)
 - 164 contract tests. 23 of 23 injected faults are caught, and a fault that does not compile does not count.
 - 33 live testnet checks with exact error codes, including an exit rehearsal of every venue, and a 33-check verifier that needs no keys.
-- 15 browser checks with the real Varial wallet extension, plus 149 with a scripted test signer. All use real testnet transactions.
+- 16 browser checks with the real Varial wallet extension, plus 149 with a scripted test signer. All use real testnet transactions.
 - `scripts/replay_yieldblox.mjs` rebuilds the February exploit from mainnet ledger data, so our numbers can be checked.
 
 ## What the replay shows
@@ -66,9 +67,11 @@ With the limits vXLM uses for Blend, the USDC cap would have gone from 10.7% to 
 - Each deposit funds one venue. A large one can leave extra cash until the next deposit or an allocator call.
 - Aquarius is too heavy to test inside a deposit, so the allocator funds it. A withdrawal that empties it together with the other venues must be split.
 
-## Demo video script (under 2 minutes)
-1. **0:00 to 0:20.** The question: "You see 8%. Can you get out?" Show the February numbers.
-2. **0:20 to 0:50.** Homepage exit test on live vXLM. Point at one row: what the vault holds there and what comes back today.
-3. **0:50 to 1:20.** Deposit XLM. Open the transaction on Stellar Expert and point at the exit test and the venue transfer inside the same deposit.
-4. **1:20 to 1:40.** Attack lab: the curator key tries to switch off the exit test and gets `#19`.
-5. **1:40 to 1:55.** Limits, said plainly: testnet, not audited, no confirmed outside depositors yet.
+## Demo video (about 2:30)
+1. The question: a yield page shows the APY, not whether you can leave. The February numbers.
+2. The live exit test on vXLM.
+3. A real pool refused by the live vEUR vault, with its transaction.
+4. The attack lab: five attacks refused, including our own key switching off the exit test.
+5. A real 500 XLM deposit with the Varial wallet, then the transaction on Stellar Expert.
+6. A real withdrawal.
+7. V, the agent, then the partner widget and the limits: testnet, not audited.
