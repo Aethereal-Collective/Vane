@@ -401,8 +401,8 @@ export async function runVaneAgentTurn(
   if (query.replace(/[^a-zA-Z0-9]/g, "").length < 2) {
     return {
       text: isId
-        ? "Halo! Aku Vane Agent. Kamu bisa tanya perbandingan APY vault, quote Zap lintas aset, cek profit/posisi, atau langsung jalankan deposit, withdraw, transfer, dan ganti mata uang."
-        : "Hi! I am Vane Agent. Ask me to compare live vault APYs, quote a cross-asset Zap, check your profit/positions, or run deposit, withdraw, transfer, and UI settings.",
+        ? "Halo! Aku V, agent-nya Vane. Kamu bisa tanya perbandingan APY vault, quote Zap lintas aset, cek profit/posisi, atau langsung jalankan deposit, withdraw, transfer, dan ganti mata uang."
+        : "Hi! I am V, Vane's agent. Ask me to compare live vault APYs, quote a cross-asset Zap, check your profit/positions, or run deposit, withdraw, transfer, and UI settings.",
       toolTraces: traces,
       actions: [
         { label: `Open ${vaultLabel(context.activeVaultId)}`, kind: "open_vault", vaultId: context.activeVaultId },
@@ -1295,7 +1295,7 @@ export async function runVaneAgentTurn(
   );
   const activeApy = snap ? (Number(snap.blendedApyBps || 0) / 100).toFixed(2) : "--";
   return {
-    text: `I am Vane Agent, connected live to Vane's 14-tool Stellar MCP server. ${vaultLabel(context.activeVaultId)} is currently at ${activeApy}% Net APY with 0% deposit/withdraw fees and 10% HWM performance fee on net new profit. Ask me to compare yields, quote a cross-asset Zap, preview a deposit/withdraw, or inspect live safety guards.`,
+    text: `I am V, connected live to Vane's 14-tool Stellar MCP server. ${vaultLabel(context.activeVaultId)} is currently at ${activeApy}% Net APY with 0% deposit/withdraw fees and 10% HWM performance fee on net new profit. Ask me to compare yields, quote a cross-asset Zap, preview a deposit/withdraw, or inspect live safety guards.`,
     toolTraces: traces,
     actions: [
       { label: "Open Risk Monitor", kind: "open_risk" },

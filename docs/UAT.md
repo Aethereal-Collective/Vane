@@ -12,7 +12,7 @@ Results from 30 December 2026. The pause and redemption queue run on a disposabl
 | **Injected faults** | `cd web && node ../scripts/mutation_test.mjs` | 23 faults in `vane-router`. Only a failing test counts, a compile error stops the run | **23/23 caught** |
 | **Live testnet checks** | `cd web && npm run uat:live` | Real RPC calls with exact error codes, plus an exit rehearsal of every venue | **33/33** |
 | **Zero-key verifier** | `node scripts/verify_testnet_readonly.mjs` | State, roles, storage lifetime, transaction proofs | **33/33** |
-| **Browser, real wallet** | `VARIAL_DIR=<unzipped extension> node scripts/e2e_real_wallet.mjs` | The Varial 5.54.0 extension holds the key and every approval is a click in its own window: Main Net start, faucet, deposit, decline, reload, withdrawal, transfer, one-step and two-step swaps, locked wallet | **15/15** |
+| **Browser, real wallet** | `VARIAL_DIR=<unzipped extension> node scripts/e2e_real_wallet.mjs` | The Varial 5.54.0 extension holds the key and every approval is a click in its own window: Main Net start, faucet, deposit, decline, reload, withdrawal, transfer, one-step and two-step swaps, locked wallet | **16/16** |
 | **Browser, scripted signer** | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | Real testnet transactions signed by a test key that answers in place of the extension. Covers network faults and simultaneous users | **149/149** (35 + 30 + 33 + 30 + 21), plus **7/7** for pause and the redemption queue on a disposable vault |
 | **Web units** | `cd web && npm test` | Risk, routing, API, MCP, currency, agent, amounts | **85/85** |
 | **Packages and services** | `npm test` in each folder | SDK (4), CLI (4), MCP (3), keeper (8), indexer (2) | **21/21** |

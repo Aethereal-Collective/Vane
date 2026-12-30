@@ -255,13 +255,13 @@ async function installVarialWalletShim(page, kp) {
 }
 
 async function sendAgentMsg(page, text, waitSelectorOrText) {
-  const drawer = page.locator('aside[aria-label="Vane Agent Assistant"]');
-  await drawer.locator('[aria-label="Ask Vane Agent"]').fill(text);
-  await drawer.locator('button[aria-label="Send message to Vane Agent"]').click();
+  const drawer = page.locator('aside[aria-label="V, the Vane agent"]');
+  await drawer.locator('[aria-label="Message to V"]').fill(text);
+  await drawer.locator('button[aria-label="Send message to V"]').click();
   await page.waitForFunction(
     ({ expected }) => {
-      const el = document.querySelector('aside[aria-label="Vane Agent Assistant"]');
-      const stopBtn = el?.querySelector('button[aria-label="Stop Vane Agent stream"]');
+      const el = document.querySelector('aside[aria-label="V, the Vane agent"]');
+      const stopBtn = el?.querySelector('button[aria-label="Stop V"]');
       return Boolean(el && !stopBtn && el.innerText.includes(expected));
     },
     { expected: waitSelectorOrText },
@@ -310,41 +310,41 @@ async function runPhaseB() {
     record("UI Parity Setup: Seeded 5 XLM live on-chain position", true, kp.publicKey().slice(0, 8));
 
     // Open Vane Agent
-    await page.locator('header button[aria-label="Open Vane Agent"]').click();
-    await page.waitForSelector('aside[aria-label="Vane Agent Assistant"]', { timeout: 5000 });
+    await page.locator('header button[aria-label="Ask V"]').click();
+    await page.waitForSelector('aside[aria-label="V, the Vane agent"]', { timeout: 5000 });
 
     // 1. Connected P&L check ("berapa total profit saya")
     await sendAgentMsg(page, "berapa total profit saya", "Position & P&L");
-    const pnlText = await page.locator('aside[aria-label="Vane Agent Assistant"]').innerText();
+    const pnlText = await page.locator('aside[aria-label="V, the Vane agent"]').innerText();
     record("UI Parity: Connected 'berapa total profit saya' shows real XLM position & P&L", pnlText.includes("XLM") && pnlText.includes("Position & P&L"), "connected P&L live");
 
     // 2. Slippage 1%
     await sendAgentMsg(page, "set slippage 1%", "Set Slippage to 1%");
-    await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Set Slippage to 1%")').click();
+    await page.locator('aside[aria-label="V, the Vane agent"] button:has-text("Set Slippage to 1%")').click();
     await page.waitForFunction(() => document.body.innerText.includes("Slippage set to 1.00%"), undefined, { timeout: 5000 });
     record("UI Parity: Agent 'set slippage 1%' updates app slippage", true, "toast confirmed");
 
     // 3. Currency switch to IDR
     await sendAgentMsg(page, "ganti mata uang ke IDR", "Switch Currency to IDR");
-    await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Switch Currency to IDR")').click();
+    await page.locator('aside[aria-label="V, the Vane agent"] button:has-text("Switch Currency to IDR")').click();
     await page.waitForFunction(() => document.body.innerText.includes("Rp"), undefined, { timeout: 5000 });
     record("UI Parity: Agent 'ganti mata uang ke IDR' updates display to Rp", true, "Rp visible");
 
     // 4. Theme Dark Mode
     await sendAgentMsg(page, "ganti tema gelap", "Switch to Dark Mode");
-    await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Switch to Dark Mode")').click();
+    await page.locator('aside[aria-label="V, the Vane agent"] button:has-text("Switch to Dark Mode")').click();
     const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
     record("UI Parity: Agent 'ganti tema gelap' enables dark mode", isDark, `isDark=${isDark}`);
 
     // 5. Privacy Hide Balances
     await sendAgentMsg(page, "sembunyikan saldo", "Toggle Hide Balances");
-    await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Toggle Hide Balances")').click();
+    await page.locator('aside[aria-label="V, the Vane agent"] button:has-text("Toggle Hide Balances")').click();
     const isHidden = await page.evaluate(() => document.body.innerText.includes("••••••"));
     record("UI Parity: Agent 'sembunyikan saldo' masks balances", isHidden, `masked=${isHidden}`);
 
     // 6. Verify Blend v2.1 Contract auto-fill
     await sendAgentMsg(page, "cek kontrak CANEIFPYCS3PMUSG7L7PURY7SCNWLELIK4QM32OXEMFNP7LGOAJ7J2R2", "Open Contract Verify");
-    await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Open Contract Verify")').click();
+    await page.locator('aside[aria-label="V, the Vane agent"] button:has-text("Open Contract Verify")').click();
     await page.waitForFunction(
       () => window.location.pathname.includes("/verify") && document.body.innerText.includes("Verified Official Vane Resource"),
       undefined,
@@ -353,9 +353,9 @@ async function runPhaseB() {
     record("UI Parity: Agent verifies Blend v2.1 contract automatically in /verify", true, "Verified Official Vane Resource");
 
     // Re-open Agent & test History + New Chat + Delete Thread + Reload persistence
-    await page.locator('header button[aria-label="Open Vane Agent"]').click();
-    await page.waitForSelector('aside[aria-label="Vane Agent Assistant"]', { timeout: 5000 });
-    await page.locator('button[aria-label="New Vane Agent chat"]').click();
+    await page.locator('header button[aria-label="Ask V"]').click();
+    await page.waitForSelector('aside[aria-label="V, the Vane agent"]', { timeout: 5000 });
+    await page.locator('button[aria-label="New chat with V"]').click();
     await sendAgentMsg(page, "Compare live vault yields", "Open vXLM");
 
     await page.locator('button[aria-label="Toggle chat history"]').click();
@@ -366,8 +366,8 @@ async function runPhaseB() {
     // Mobile 390x844 test
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE_URL}/vaults/xlm`, { waitUntil: "networkidle", timeout: 45000 });
-    await page.locator('button[aria-label="Open Vane Agent floating button"]').click();
-    await page.waitForSelector('aside[aria-label="Vane Agent Assistant"]', { timeout: 5000 });
+    await page.locator('button[aria-label="Ask V floating button"]').click();
+    await page.waitForSelector('aside[aria-label="V, the Vane agent"]', { timeout: 5000 });
     await sendAgentMsg(page, "Compare live vault yields", "Open vXLM");
     const mobileOk = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2);
     record("Mobile 390x844: Vane Agent drawer opens, streams, and fits without horizontal overflow", mobileOk, `mobileOk=${mobileOk}`);

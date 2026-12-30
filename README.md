@@ -100,7 +100,7 @@ Transactions you can check:
 | Injected faults | `cd web && node ../scripts/mutation_test.mjs` | 23/23 caught |
 | Live testnet checks | `node scripts/uat_live_testnet.mjs` | 33/33 |
 | Zero-key verifier | `node scripts/verify_testnet_readonly.mjs` | 33/33 |
-| Browser, real Varial extension | `scripts/e2e_real_wallet.mjs` | 15/15 against the live app |
+| Browser, real Varial extension | `scripts/e2e_real_wallet.mjs` | 16/16 against the live app |
 | Browser, scripted test signer | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | 149/149 against the live app, 7/7 on a disposable vault |
 | Web units | `cd web && npm test` | 85/85 |
 

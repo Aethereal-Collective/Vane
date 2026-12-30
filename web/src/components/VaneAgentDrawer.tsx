@@ -132,7 +132,7 @@ export function VaneAgentDrawer({
   return (
     <aside
       role="dialog"
-      aria-label="Vane Agent Assistant"
+      aria-label="V, the Vane agent"
       className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[420px] flex-col border-l border-[var(--border)] bg-[var(--bg)] shadow-2xl"
     >
       <VaneAgentSession

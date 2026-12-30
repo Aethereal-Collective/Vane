@@ -12,7 +12,7 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 }
 import { forgetShapes } from "skullet";
 import { Skeleton, SkulletProvider } from "skullet/react";
-import { AlertTriangle, ArrowRight, Bot, Menu, Moon, Search, Sun, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useScroll, useSpring } from "motion/react";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { ScrollReveal } from "@/components/motion/scroll-reveal";
@@ -41,6 +41,7 @@ import { ToastStack, type ToastItem } from "./components/ToastStack";
 import { VaultsDashboard } from "./components/VaultsDashboard";
 import { VenueRiskTable } from "./components/VenueRiskTable";
 import { InteractiveSecurityPipeline } from "./components/VisualStages";
+import { AgentLogo } from "./components/AgentLogo";
 import { VaneLogo } from "./components/VaneLogo";
 import { VaneAgentDrawer } from "./components/VaneAgentDrawer";
 import type { AgentClientSnapshot } from "./lib/agentAssist";
@@ -1680,11 +1681,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setAgentOpen(true)}
-                  aria-label="Open Vane Agent"
+                  aria-label="Ask V"
                   className="hidden h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)] sm:inline-flex"
                 >
-                  <Bot className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  <span>Agent</span>
+                  <AgentLogo />
+                  <span>Ask V</span>
                 </button>
 
                 <Button
@@ -2330,11 +2331,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAgentOpen(true)}
-              aria-label="Open Vane Agent floating button"
+              aria-label="Ask V floating button"
               className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3 text-xs font-semibold text-[var(--fg)] shadow-lg sm:px-3.5 sm:py-2.5 transition-colors hover:border-[var(--accent)]"
             >
-              <Bot className="h-4 w-4 text-[var(--accent)]" />
-              <span className="hidden sm:inline">Vane Agent</span>
+              <AgentLogo className="h-5 w-5" />
+              <span className="hidden sm:inline">Ask V</span>
             </button>
           )}
 

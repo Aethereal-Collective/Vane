@@ -451,7 +451,7 @@ export function LegalPortal({
                         <tr>
                           <td className="px-4 py-2.5 font-mono text-[var(--fg)]">vane-agent-threads-v1</td>
                           <td className="px-4 py-2.5">Essential</td>
-                          <td className="px-4 py-2.5">Keeps your Vane Agent conversations in this browser.</td>
+                          <td className="px-4 py-2.5">Keeps your conversations with V, our agent, in this browser.</td>
                         </tr>
                         <tr>
                           <td className="px-4 py-2.5 font-mono text-[var(--fg)]">vane-* caches</td>

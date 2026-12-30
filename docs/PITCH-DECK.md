@@ -34,9 +34,9 @@
 - **CAP-87 `ML-DSA-65` Post-Quantum Guardian:** NIST FIPS-204 signature verification on-chain for emergency pause and adapter unwind.
 - **4-Role Isolation + 24h Timelock:** `Owner`, `Curator`, `Allocator`, `Guardian` strictly separated. A keeper on our server rebalances every 30 minutes and cannot add a venue or pass a cap. Users always have 24h to exit before any cap hike or WASM upgrade.
 
-## Slide 7: Open Risk Graph, Vane Agent & x402 Economy
+## Slide 7: Open Risk Graph, V & x402 Economy
 - **Free Telemetry & 14-Tool MCP:** `GET /api/v1/vault/exposure`, `GET /api/v1/vault/history`, and `POST /api/mcp`.
-- **Vane Agent (`assistant-ui` + Vercel Chat SDK):** Full UI parity, persistent multi-thread history, and non-custodial/XSS/prompt-injection guardrails.
+- **V, the Vane agent (`assistant-ui` + Vercel Chat SDK):** Full UI parity, persistent multi-thread history, and non-custodial/XSS/prompt-injection guardrails.
 - **x402 Monetized Risk Graph:** `GET /api/v1/agent/risk-graph` returns `HTTP 402` challenge, verifies Stellar Horizon payment (`>= 0.01 XLM`), unlocks 5-layer A-F dependency stacks (`HTTP 200`), and enforces replay protection.
 
 ## Slide 8: Business Model

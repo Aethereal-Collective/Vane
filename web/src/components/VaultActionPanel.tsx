@@ -21,6 +21,7 @@ import {
   shortVenueName,
   type VenueRiskInput,
 } from "../lib/risk";
+import { addTokenToWallet } from "../lib/wallet";
 import { useDisplayCurrency } from "../lib/currency";
 import {
   fetchLiveQuote,
@@ -38,6 +39,53 @@ import { Separator } from "./ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 
 export type ActionTab = "deposit" | "withdraw" | "transfer";
+
+function AddToWalletButton({ contractId, symbol }: { contractId: string; symbol: string }) {
+  const [state, setState] = useState<"idle" | "asking" | "added" | "manual">("idle");
+  const [copied, setCopied] = useState(false);
+
+  async function add() {
+    setState("asking");
+    const result = await addTokenToWallet(contractId).catch(() => "manual" as const);
+    setState(result === "declined" ? "idle" : result);
+  }
+
+  if (state === "manual") {
+    return (
+      <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-xs">
+        <p className="text-[var(--muted)]">Add {symbol} in your wallet with this token address on Test Net:</p>
+        <p className="mt-1.5 select-all break-all font-mono text-[11px] text-[var(--fg)]">{contractId}</p>
+        <button
+          type="button"
+          onClick={() =>
+            void navigator.clipboard.writeText(contractId).then(
+              () => setCopied(true),
+              () => {}
+            )
+          }
+          className="mt-2 font-mono text-xs text-[var(--accent)] hover:underline"
+        >
+          {copied ? "Address copied" : "Copy address"}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={state === "asking"}
+      onClick={() => void add()}
+      className="mt-3 block w-full text-center font-mono text-xs text-[var(--accent)] hover:underline disabled:opacity-60"
+    >
+      {state === "asking"
+        ? "Confirm in your wallet"
+        : state === "added"
+          ? `${symbol} added to wallet`
+          : `Add ${symbol} to wallet`}
+    </button>
+  );
+}
 
 interface VaultActionPanelProps {
   network: NetworkMode;
@@ -1284,6 +1332,14 @@ export function VaultActionPanel({
                           : `Transfer ${activeVault.shareSymbol}`}
           </TextMorph>
         </Button>
+
+        {walletAddr && !walletNetworkMismatch && network === "testnet" && userShares > 0 && (
+          <AddToWalletButton
+            key={activeVault.id + walletAddr}
+            contractId={activeVault.routerId}
+            symbol={activeVault.shareSymbol}
+          />
+        )}
 
         {tab === "withdraw" && walletAddr && pendingRedeem > 0 && network === "testnet" && (
           <div className="mt-2.5 grid grid-cols-2 gap-2">

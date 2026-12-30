@@ -1,3 +1,4 @@
+import { AgentLogo } from "../AgentLogo";
 import { createContext, useContext, useState, type FC } from "react";
 import {
   ActionBarPrimitive,
@@ -14,7 +15,6 @@ import {
   ArrowDownIcon,
   ArrowRight,
   ArrowUpIcon,
-  Bot,
   Check,
   CheckIcon,
   CopyIcon,
@@ -263,8 +263,8 @@ export const VaneThread: FC<VaneThreadProps> = ({
     <ActionHandlerContext.Provider value={onExecuteAction}>
       <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
         <div className="flex items-center gap-2">
-          <Bot className="h-4 w-4 text-[var(--accent)]" />
-          <span className="text-sm font-semibold text-[var(--fg)]">Vane Agent</span>
+          <AgentLogo className="h-5 w-5" />
+          <span className="text-sm font-semibold text-[var(--fg)]">V</span>
           <Badge variant="outline" className="font-mono text-[10px]">
             {hasAiMode ? "AI + MCP" : "Live MCP"}
           </Badge>
@@ -285,7 +285,7 @@ export const VaneThread: FC<VaneThreadProps> = ({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="New Vane Agent chat"
+            aria-label="New chat with V"
             disabled={isRunning}
             onClick={() => {
               setHistoryOpen(false);
@@ -299,7 +299,7 @@ export const VaneThread: FC<VaneThreadProps> = ({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Close Vane Agent"
+            aria-label="Close V"
             onClick={onClose}
             className="h-8 w-8"
           >
@@ -424,7 +424,7 @@ export const VaneThread: FC<VaneThreadProps> = ({
             <ComposerPrimitive.Root className="flex items-end gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 focus-within:border-[var(--border-strong)]">
               <ComposerPrimitive.Input
                 placeholder="Ask about APY, Zap quote, or safety..."
-                aria-label="Ask Vane Agent"
+                aria-label="Message to V"
                 rows={1}
                 autoFocus
                 className="max-h-28 min-h-8 flex-1 resize-none bg-transparent px-2.5 py-1.5 text-xs text-[var(--fg)] outline-none placeholder:text-[var(--muted)]"
@@ -435,7 +435,7 @@ export const VaneThread: FC<VaneThreadProps> = ({
                     type="submit"
                     size="sm"
                     variant="accent"
-                    aria-label="Send message to Vane Agent"
+                    aria-label="Send message to V"
                     className="h-8 w-8 shrink-0 rounded-lg p-0"
                   >
                     <ArrowUpIcon className="h-3.5 w-3.5" />
@@ -448,7 +448,7 @@ export const VaneThread: FC<VaneThreadProps> = ({
                     type="button"
                     size="sm"
                     variant="outline"
-                    aria-label="Stop Vane Agent stream"
+                    aria-label="Stop V"
                     className="h-8 w-8 shrink-0 rounded-lg p-0"
                   >
                     <SquareIcon className="h-3 w-3 fill-current" />

@@ -102,7 +102,7 @@ export async function handleAgentAssistRequest(
   const sessionId = normalizeSessionId(body.sessionId);
 
   const systemPrompt = [
-    "You are Vane Agent, the customer assistant for Vane Protocol (isolated multi-vault yield router on Stellar Protocol 30: vUSDC, vXLM, vEUR).",
+    "You are V, the customer assistant for Vane Protocol (isolated multi-vault yield router on Stellar Protocol 30: vUSDC, vXLM, vEUR).",
     "Ground every numeric claim strictly in the live Soroban MCP tool JSON provided in [LIVE_MCP_DATA]. Never invent APYs, TVLs, balances, contract IDs, or swap routes.",
     "Answer in the same language as the user (English, or natural casual Indonesian using 'kamu/aku' if the user writes in Indonesian).",
     "Keep replies tight: 2 to 4 concise sentences, direct and practical.",

@@ -5,6 +5,7 @@
 ## 1. Logo Mark: Split Compass Vane
 - **Concept:** Two sharp aerodynamic directional blades forming a geometric `V` separated by a diagonal routing channel (`viewBox="0 0 256 256"`, 99/100 SVG audit score).
 - **Master & Favicon:** `design/logos/vane-symbol.svg` and `web/public/favicon.svg` (`#0C0A08` obsidian rounded square, `#F4F2F0` left blade, `#E4F222` Voltage right blade).
+- **Agent mark (V):** `web/src/components/AgentLogo.tsx`. The same split `V` in obsidian inside a Voltage chat bubble. Use it only for V, the agent; the plain mark stays for Vane.
 
 ## 2. Color System: Ramp Voltage (Warm Stone Light Default + Obsidian Dark Toggle)
 

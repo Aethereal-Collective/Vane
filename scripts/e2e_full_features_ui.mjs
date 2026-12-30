@@ -542,12 +542,12 @@ async function main() {
     // ------------------------------------------------------------------
     // 11. VANE AGENT (LLM + LIVE MCP CUSTOMER ASSISTANT)
     // ------------------------------------------------------------------
-    await page.locator('button[aria-label="Open Vane Agent"]').click();
-    await page.waitForSelector('aside[aria-label="Vane Agent Assistant"]', { timeout: 5000 });
-    await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Compare live vault yields")').click();
+    await page.locator('button[aria-label="Ask V"]').click();
+    await page.waitForSelector('aside[aria-label="V, the Vane agent"]', { timeout: 5000 });
+    await page.locator('aside[aria-label="V, the Vane agent"] button:has-text("Compare live vault yields")').click();
     await page.waitForFunction(
       () => {
-        const el = document.querySelector('aside[aria-label="Vane Agent Assistant"]');
+        const el = document.querySelector('aside[aria-label="V, the Vane agent"]');
         return Boolean(
           el &&
             el.innerText.includes("list_vaults") &&
@@ -560,7 +560,7 @@ async function main() {
       { timeout: 25000 }
     );
     const agentBadge = await page
-      .locator('aside[aria-label="Vane Agent Assistant"]')
+      .locator('aside[aria-label="V, the Vane agent"]')
       .innerText();
     const isAiMode = agentBadge.includes("AI + MCP");
     record(
@@ -569,11 +569,11 @@ async function main() {
       `list_vaults + get_vault_exposure OK (${isAiMode ? "AI + MCP" : "Live MCP"})`
     );
 
-    await page.locator('[aria-label="Ask Vane Agent"]').fill("Quote 25 XLM to vUSDC Zap");
-    await page.locator('button[aria-label="Send message to Vane Agent"]').click();
+    await page.locator('[aria-label="Message to V"]').fill("Quote 25 XLM to vUSDC Zap");
+    await page.locator('button[aria-label="Send message to V"]').click();
     await page.waitForFunction(
       () => {
-        const el = document.querySelector('aside[aria-label="Vane Agent Assistant"]');
+        const el = document.querySelector('aside[aria-label="V, the Vane agent"]');
         return Boolean(
           el &&
             el.innerText.includes("quote_smart_route") &&
@@ -598,7 +598,7 @@ async function main() {
     );
     await page.locator('button[aria-label="Toggle chat history"]').click();
 
-    await page.locator('aside[aria-label="Vane Agent Assistant"] button:has-text("Open & Prefill 25 XLM")').click();
+    await page.locator('aside[aria-label="V, the Vane agent"] button:has-text("Open & Prefill 25 XLM")').click();
     await page.waitForFunction(
       () => window.location.pathname.includes("/vaults/usdc"),
       undefined,

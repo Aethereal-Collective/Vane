@@ -1,3 +1,4 @@
+import { addToken } from "@stellar/freighter-api";
 import { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit/sdk";
 import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
 import { VarialModule, VARIAL_ID } from "@creit.tech/stellar-wallets-kit/modules/varial";
@@ -243,6 +244,20 @@ export async function ensureWalletAccess(address: string): Promise<void> {
   if (granted.address !== address) {
     throw new Error("Your wallet is on another account now. Check the account shown here and try again.");
   }
+}
+
+/**
+ * Asks the connected wallet to list a vault share token. Stellar has no shared call for this and only Varial
+ * offers one, so every other wallet answers "manual" and the user adds the token by its address.
+ */
+export async function addTokenToWallet(contractId: string): Promise<"added" | "manual" | "declined"> {
+  ensureWalletKitInitialized();
+  if (StellarWalletsKit.selectedModule.productId === VARIAL_ID) {
+    const { error } = await addToken({ contractId, networkPassphrase: Networks.TESTNET });
+    if (!error) return "added";
+    if (error.code === -4) return "declined";
+  }
+  return "manual";
 }
 
 export async function signTransactionXdr(

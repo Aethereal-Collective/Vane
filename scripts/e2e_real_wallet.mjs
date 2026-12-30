@@ -72,6 +72,7 @@ ctx.on("page", async (p) => {
     const gotIt = p.getByText("Got it", { exact: true });
     const grant = p.locator('[data-testid="grant-access-connect-button"]');
     const sign = p.locator('[data-testid="sign-transaction-sign"]');
+    const token = p.locator('[data-testid="add-token-approve"]');
     try {
       if (await unlock.isVisible()) {
         seen.push("unlock");
@@ -84,6 +85,13 @@ ctx.on("page", async (p) => {
       } else if (await grant.isVisible()) {
         seen.push("grant");
         await grant.click();
+        return;
+      } else if (await token.isVisible()) {
+        if (await token.isDisabled()) continue;
+        seen.push(decline ? "token-declined" : "token-added");
+        if (decline) await p.getByText("Cancel", { exact: true }).click();
+        else await token.click();
+        decline = "";
         return;
       } else if (await sign.isVisible()) {
         const body = await p.locator("body").innerText();
@@ -186,6 +194,18 @@ try {
   await amount().fill("50");
   let r = await act("Deposit XLM", "Deposit confirmed", "Transaction failed");
   check("Deposit right after the network switch", r.ok && (await balance(VXLM, addr)) > 49, r.detail);
+
+  const addToken = page.locator('button:text-is("Add vXLM to wallet")');
+  decline = "yes";
+  await addToken.click();
+  for (let i = 0; i < 40 && !seen.includes("token-declined"); i++) await sleep(500);
+  const offeredAgain = await addToken.waitFor({ timeout: 10000 }).then(() => true, () => false);
+  await addToken.click();
+  const added = await page.waitForSelector("text=vXLM added to wallet", { timeout: 30000 }).then(() => true, () => false);
+  await wallet.goto(`${home}#/`);
+  const listed = await wallet.waitForSelector("text=vXLM", { timeout: 20000 }).then(() => true, () => false);
+  await page.bringToFront();
+  check("Add vXLM to wallet: decline, then approve", offeredAgain && added && listed, `again=${offeredAgain} added=${added} listed=${listed} [${seen.join(", ")}]`);
 
   await amount().fill("5");
   decline = "yes";
