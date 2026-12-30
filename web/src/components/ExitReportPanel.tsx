@@ -17,6 +17,8 @@ export function ExitReportPanel({
   const amount = (raw: number) =>
     formatVaultAmount(raw, { unitPrefix: vault.unitPrefix, assetSymbol: vault.assetSymbol });
 
+  const venueName = (id: string) => venues.find((v) => v.id === id)?.name ?? id.slice(0, 8);
+
   const latest = useRef(0);
   const run = useCallback(
     async () => {
@@ -93,24 +95,41 @@ export function ExitReportPanel({
                 {report.legs.map((leg) => (
                   <tr key={leg.adapter} className="border-t border-[var(--band-line)]">
                     <td className="py-2.5">
-                      {venues.find((v) => v.id === leg.adapter)?.name ?? leg.adapter.slice(0, 8)}
+                      {venueName(leg.adapter)}
                     </td>
                     <td className="py-2.5 text-right">{amount(leg.claimed)}</td>
                     <td className="py-2.5 text-right">{amount(leg.recoverable)}</td>
                     <td
                       className={`py-2.5 text-right ${
-                        leg.claimed > 0 && leg.recoverableBps < report.minExitBps
+                        leg.refusal || (leg.claimed > 0 && leg.recoverableBps < report.minExitBps)
                           ? "font-semibold text-[var(--danger)]"
                           : ""
                       }`}
                     >
-                      {leg.claimed > 0 ? `${(leg.recoverableBps / 100).toFixed(2)}%` : "Not funded"}
+                      {leg.claimed > 0 ? `${(leg.recoverableBps / 100).toFixed(2)}%` : leg.refusal ? "Refused" : "Not funded"}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {report.legs.map(
+            (leg) =>
+              leg.refusal && (
+                <p key={leg.adapter} className="mt-4 text-sm text-[#EFEBE5]">
+                  {venueName(leg.adapter)} was refused. The vault tested {amount(leg.refusal.amount)} and{" "}
+                  {(leg.refusal.recoveredBps / 100).toFixed(2)}% came back, so it sent nothing.{" "}
+                  <a
+                    className="text-[var(--accent)] underline-offset-2 hover:underline"
+                    href={`${NETWORK_CONFIG.testnet.explorerTxBase}${leg.refusal.txHash}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    See the refusal, {new Date(leg.refusal.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC
+                  </a>
+                </p>
+              )
+          )}
           <p className="mt-4 text-xs text-[#ABA398]">
             A venue gets new money only if this test returns at least{" "}
             {(report.minExitBps / 100).toFixed(2)}%. Otherwise the money stays in cash.{" "}

@@ -354,6 +354,50 @@ export interface ExitLeg {
   claimed: number;
   recoverable: number;
   recoverableBps: number;
+  /** Set only for a venue that holds nothing because its last test failed. */
+  refusal?: ExitRefusal;
+}
+
+/** The vault tested this venue's exit, too little came back, and it sent nothing. */
+export interface ExitRefusal {
+  amount: number;
+  recoveredBps: number;
+  requiredBps: number;
+  at: string;
+  txHash: string;
+}
+
+/** Latest refusal per venue in the last 10 hours or so. Extra evidence only, so a failed read returns none. */
+async function fetchExitRefusals(routerId: string): Promise<Map<string, ExitRefusal>> {
+  const latest = new Map<string, ExitRefusal>();
+  try {
+    const server = new SorobanRpc.Server(NETWORK_CONFIG.testnet.rpcUrl);
+    const { sequence } = await server.getLatestLedger();
+    const { events } = await server.getEvents({
+      startLedger: sequence - 7_000,
+      filters: [
+        {
+          type: "contract",
+          contractIds: [routerId],
+          topics: [[xdr.ScVal.scvSymbol("exit_refused").toXDR("base64"), "*"]],
+        },
+      ],
+      limit: 200,
+    });
+    for (const e of events) {
+      const v = scValToNative(e.value) as { amount: bigint; recovered_bps: number; required_bps: number };
+      latest.set(String(scValToNative(e.topic[1])), {
+        amount: Number(v.amount),
+        recoveredBps: v.recovered_bps,
+        requiredBps: v.required_bps,
+        at: e.ledgerClosedAt,
+        txHash: e.txHash,
+      });
+    }
+  } catch {
+    // The live exit test above this still stands without the history.
+  }
+  return latest;
 }
 
 export interface ExitReport {
@@ -373,6 +417,7 @@ export async function fetchExitReport(vaultId: VaultId): Promise<ExitReport> {
     simulateRead<Array<Record<string, unknown>>>("testnet", routerId, "get_adapters"),
     simulateRead<number>("testnet", routerId, "min_exit_bps"),
   ]);
+  const refusals = fetchExitRefusals(routerId);
   const legs = await Promise.all(
     adapters
       .filter((a) => ["Active", "WindDown", "Impaired"].includes(parseAdapterStatus(a.status)))
@@ -385,9 +430,11 @@ export async function fetchExitReport(vaultId: VaultId): Promise<ExitReport> {
         const leg = await simulateRead<Record<string, unknown>>("testnet", routerId, "exit_leg", [
           new Address(String(a.adapter)).toScVal(),
         ]);
+        const claimed = Number(leg.claimed);
         return {
           adapter: String(leg.adapter),
-          claimed: Number(leg.claimed),
+          refusal: claimed > 0 ? undefined : (await refusals).get(String(leg.adapter)),
+          claimed,
           recoverable: Number(leg.recoverable),
           recoverableBps: Number(leg.recoverable_bps),
         };
