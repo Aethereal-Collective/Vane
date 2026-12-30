@@ -75,16 +75,26 @@ async function sim(contractId, method, args = [], enforceAuth = false) {
 }
 
 const results = [];
+// Names the check on the public run page of GitHub Actions, where the full log needs a login.
+const annotate = (level, text) => process.env.GITHUB_ACTIONS && console.log(`::${level}::${text.replace(/\s+/g, " ")}`);
+
 async function check(category, name, fn) {
   const t0 = Date.now();
   try {
-    const detail = await fn();
+    // The keeper can move money between two reads of one check. A real fault fails again one ledger later.
+    const detail = await fn().catch(async (err) => {
+      console.log(`[RETRY] [${category}] ${name} -> ${err.message}`);
+      annotate("warning", `Retried: ${name} -> ${err.message}`);
+      await new Promise((done) => setTimeout(done, 6_000));
+      return fn();
+    });
     results.push({ category, name, pass: true, ms: Date.now() - t0, detail });
     console.log(`[PASS] [${category}] ${name} (${Date.now() - t0}ms) -> ${detail}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     results.push({ category, name, pass: false, ms: Date.now() - t0, detail: msg });
     console.error(`[FAIL] [${category}] ${name} (${Date.now() - t0}ms) -> ${msg}`);
+    annotate("error", `Failed: ${name} -> ${msg}`);
   }
 }
 
