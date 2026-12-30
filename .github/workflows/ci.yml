@@ -68,6 +68,15 @@ jobs:
         working-directory: services/indexer
         run: npm install && npm test && npm run typecheck
 
+  keeper-image:
+    name: Keeper Container
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f services/keeper/Dockerfile -t vane-keeper .
+      - name: Plan one cycle per vault without a key
+        run: docker run --rm -e ONCE=1 vane-keeper sh run.sh --dry-run
+
   testnet-verify:
     name: Stellar Testnet Read-Only & Adversarial RPC Verify
     runs-on: ubuntu-latest

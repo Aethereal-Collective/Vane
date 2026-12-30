@@ -57,7 +57,7 @@
 - **vEUR Router (experimental):** `CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT`
 - **Settings:** the same as the deployment of 29 December below.
 - **Lesson:** the 40 MB memory limit is reached long before the instruction limit. Each call into another contract costs memory, so an adapter must remember what never changes.
-- **Keeper:** `.github/workflows/keeper.yml` runs every 30 minutes and needs the repository secret `ALLOCATOR_SECRET`. Without it the job only warns.
+- **Keeper:** `services/keeper/Dockerfile` runs one cycle per vault every 30 minutes. It is meant for the team's own server (Dokploy) and needs `ALLOCATOR_SECRET` as an environment variable. Run one copy only.
 
 ## Exit Rehearsal Deployment (2026-12-29, replaced on 2026-12-30)
 - The app no longer shows these vaults. Depositors can still withdraw by calling `withdraw` on the router.
