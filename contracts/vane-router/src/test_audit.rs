@@ -5,6 +5,7 @@ use soroban_sdk::{
     symbol_short,
     testutils::{Address as _, Ledger},
     token::StellarAssetClient,
+    Address, Env, String,
 };
 use vane_adapter::{VaneAdapter, VaneAdapterClient};
 
@@ -111,7 +112,10 @@ fn fees_after_a_month(burn: bool) -> i128 {
 fn burning_a_share_does_not_skip_the_performance_fee() {
     let (plain, burned) = (fees_after_a_month(false), fees_after_a_month(true));
     assert!(plain > 0);
-    assert!((plain - burned).abs() <= plain / 1_000, "{plain} became {burned}");
+    assert!(
+        (plain - burned).abs() <= plain / 1_000,
+        "{plain} became {burned}"
+    );
 }
 
 #[test]
@@ -169,7 +173,10 @@ fn the_last_holder_takes_locked_profit_through_withdraw_assets() {
     let paid = soroban_sdk::token::Client::new(&v.env, &v.mint.address).balance(&user);
     assert_eq!(v.router.total_shares(), 0);
     // Everything but the 10% fee on the locked gain leaves with the holder.
-    assert!(paid >= max + locked * 89 / 100, "paid {paid}, max {max}, locked {locked}");
+    assert!(
+        paid >= max + locked * 89 / 100,
+        "paid {paid}, max {max}, locked {locked}"
+    );
     assert!(v.router.total_assets() <= 10);
 }
 
@@ -178,10 +185,8 @@ fn assets_left_in_an_empty_vault_do_not_cost_the_next_depositor() {
     let v = vault(0);
     let venue = ThinVenueClient::new(
         &v.env,
-        &v.env.register(
-            ThinVenue,
-            (&v.mint.address, &v.router.address, 10_000i128),
-        ),
+        &v.env
+            .register(ThinVenue, (&v.mint.address, &v.router.address, 10_000i128)),
     );
     v.router.add_adapter(&venue.address, &1, &9_000);
     v.router.set_adapter_caps(

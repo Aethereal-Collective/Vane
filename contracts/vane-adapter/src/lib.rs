@@ -1,7 +1,7 @@
 #![no_std]
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token, Address, Env,
-    String, Symbol,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
+    Address, Env, String, Symbol,
 };
 
 const REHEARSAL_BPS_BITS: u32 = 14; // 0..=10_000 fits below the salt
@@ -147,7 +147,11 @@ impl VaneAdapter {
             .instance()
             .get(&DataKey::LastAccrualTs)
             .unwrap_or(now);
-        let principal: i128 = env.storage().instance().get(&DataKey::Principal).unwrap_or(0);
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0);
         let yield_reserve: i128 = env
             .storage()
             .instance()
@@ -264,7 +268,11 @@ impl VaneAdapter {
             return Err(AdapterError::InvalidAmount);
         }
 
-        let principal: i128 = env.storage().instance().get(&DataKey::Principal).unwrap_or(0);
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0);
         let new_principal = principal
             .checked_add(received)
             .ok_or(AdapterError::Overflow)?;
@@ -292,7 +300,11 @@ impl VaneAdapter {
 
         Self::internal_accrue(&env)?;
 
-        let principal: i128 = env.storage().instance().get(&DataKey::Principal).unwrap_or(0);
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0);
         if amount > principal {
             return Err(AdapterError::InsufficientLiquidity);
         }
@@ -340,7 +352,9 @@ impl VaneAdapter {
             .instance()
             .get(&DataKey::YieldReserve)
             .unwrap_or(0);
-        let new_reserve = reserve.checked_add(received).ok_or(AdapterError::Overflow)?;
+        let new_reserve = reserve
+            .checked_add(received)
+            .ok_or(AdapterError::Overflow)?;
         env.storage()
             .instance()
             .set(&DataKey::YieldReserve, &new_reserve);
@@ -392,7 +406,11 @@ impl VaneAdapter {
         }
         let recovered = Self::emergency_unwind(env.clone())?;
         let bps = if claimed > 0 {
-            (recovered.checked_mul(10_000).ok_or(AdapterError::Overflow)? / claimed).clamp(0, 10_000)
+            (recovered
+                .checked_mul(10_000)
+                .ok_or(AdapterError::Overflow)?
+                / claimed)
+                .clamp(0, 10_000)
         } else {
             10_000
         };
@@ -408,7 +426,11 @@ impl VaneAdapter {
         router.require_auth();
         Self::internal_accrue(&env)?;
 
-        let principal: i128 = env.storage().instance().get(&DataKey::Principal).unwrap_or(0);
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0);
         if principal == 0 {
             return Ok(0);
         }
@@ -431,7 +453,11 @@ impl VaneAdapter {
     pub fn sweep_yield_reserve(env: Env, to: Address) -> Result<i128, AdapterError> {
         let admin = Self::admin(&env)?;
         admin.require_auth();
-        let principal: i128 = env.storage().instance().get(&DataKey::Principal).unwrap_or(0);
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0);
         if principal != 0 {
             return Err(AdapterError::PrincipalNotZero);
         }
@@ -448,7 +474,11 @@ impl VaneAdapter {
         let token_client = token::Client::new(&env, &asset);
         token_client.transfer(&env.current_contract_address(), &to, &reserve);
         Self::bump_ttl(&env);
-        YieldReserveSwept { to, amount: reserve }.publish(&env);
+        YieldReserveSwept {
+            to,
+            amount: reserve,
+        }
+        .publish(&env);
         Ok(reserve)
     }
 
@@ -490,11 +520,18 @@ impl VaneAdapter {
 
     /// Reports real liquid assets held by this adapter for the router.
     pub fn real_assets(env: Env) -> i128 {
-        env.storage().instance().get(&DataKey::Principal).unwrap_or(0)
+        env.storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0)
     }
 
     pub fn metrics(env: Env) -> Result<VenueMetrics, AdapterError> {
-        let principal: i128 = env.storage().instance().get(&DataKey::Principal).unwrap_or(0);
+        let principal: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::Principal)
+            .unwrap_or(0);
         Ok(VenueMetrics {
             name: env
                 .storage()
@@ -506,7 +543,11 @@ impl VaneAdapter {
                 .instance()
                 .get(&DataKey::ProtocolTag)
                 .ok_or(AdapterError::NotInitialized)?,
-            risk_tier: env.storage().instance().get(&DataKey::RiskTier).unwrap_or(2),
+            risk_tier: env
+                .storage()
+                .instance()
+                .get(&DataKey::RiskTier)
+                .unwrap_or(2),
             apy_bps: env.storage().instance().get(&DataKey::ApyBps).unwrap_or(0),
             utilization_bps: env
                 .storage()

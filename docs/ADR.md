@@ -70,3 +70,8 @@
 - **Decision:** vUSDC holds only Blend lending pools. On testnet its asset is the USDC that Blend issues, not Circle's.
 - **Rationale:** People who deposit USDC expect a stable value, and a two-asset pool cannot give that. Measured on 30 December 2026, the two testnet pools that accept Circle's USDC were 3% and 7% utilized and paid below 0.01%. The two pools that accept Blend's USDC paid 3.1% and 20.9%. The hackathon organizer confirmed that either token is allowed.
 - **Consequences:** Users need Blend's testnet USDC, from the Blend app or by swapping XLM. Mainnet must use Circle's USDC. The DeFindex USDC vault was left out because it held all of its money in cash.
+
+## ADR-017: One Module per Topic in the Router
+- **Decision:** `vane-router` is split into `contract/` (entry points), `logic/` (shared code) and separate files for types, storage keys, errors and events. No file outside the tests is longer than 450 lines.
+- **Rationale:** The router was one file of 5,859 lines, which is hard to review. Blend's pool and DeFindex's vault both keep errors, events and storage in separate files. Stellar's documentation treats error codes as part of the interface and storage keys as fixed names, so neither changed.
+- **Consequences:** All 214 functions have the same body as before, and the interface is identical (137 exports, same specification). The compiled order differs, so the hash does too. Even moving the untouched file into a single module changed it. The live routers match the tag `deployed-2026-12-30`.

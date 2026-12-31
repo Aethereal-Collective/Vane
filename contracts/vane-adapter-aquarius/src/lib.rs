@@ -1,8 +1,8 @@
 #![no_std]
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
-    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
-    vec, Address, Env, IntoVal, String, Symbol, Vec,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
+    panic_with_error, token, vec, Address, Env, IntoVal, String, Symbol, Vec,
 };
 
 const REHEARSAL_BPS_BITS: u32 = 14; // 0..=10_000 fits below the salt
@@ -28,12 +28,7 @@ pub struct VenueMetrics {
 #[allow(dead_code)]
 #[contractclient(name = "AquariusPoolClient")]
 pub trait AquariusPoolInterface {
-    fn deposit(
-        env: Env,
-        user: Address,
-        amounts: Vec<u128>,
-        min_shares: u128,
-    ) -> (Vec<u128>, u128);
+    fn deposit(env: Env, user: Address, amounts: Vec<u128>, min_shares: u128) -> (Vec<u128>, u128);
     fn withdraw_one_coin(
         env: Env,
         user: Address,
@@ -188,11 +183,17 @@ impl VaneAquariusAdapter {
     }
 
     fn coin_index(env: &Env) -> u32 {
-        env.storage().instance().get(&DataKey::CoinIndex).unwrap_or(0)
+        env.storage()
+            .instance()
+            .get(&DataKey::CoinIndex)
+            .unwrap_or(0)
     }
 
     fn num_coins(env: &Env) -> u32 {
-        env.storage().instance().get(&DataKey::NumCoins).unwrap_or(2)
+        env.storage()
+            .instance()
+            .get(&DataKey::NumCoins)
+            .unwrap_or(2)
     }
 
     fn authorize_pool_transfer(env: &Env, asset: &Address, pool: &Address, amount: i128) {
@@ -245,9 +246,7 @@ impl VaneAquariusAdapter {
             0
         } else {
             match client.try_calc_withdraw_one_coin(&shares, &Self::coin_index(env)) {
-                Ok(Ok(out)) => {
-                    i128::try_from(out).map_err(|_| AquariusAdapterError::Overflow)?
-                }
+                Ok(Ok(out)) => i128::try_from(out).map_err(|_| AquariusAdapterError::Overflow)?,
                 _ => return Err(AquariusAdapterError::PoolQuoteFailed),
             }
         };
@@ -309,7 +308,8 @@ impl VaneAquariusAdapter {
         };
 
         let share_token = client.share_id();
-        let burn_i128 = i128::try_from(shares_to_burn).map_err(|_| AquariusAdapterError::Overflow)?;
+        let burn_i128 =
+            i128::try_from(shares_to_burn).map_err(|_| AquariusAdapterError::Overflow)?;
         Self::authorize_share_burn(env, &share_token, burn_i128);
         let _amounts = client.withdraw_one_coin(
             &env.current_contract_address(),
@@ -359,7 +359,9 @@ impl VaneAquariusAdapter {
         env.storage().instance().set(&DataKey::Router, &router);
         env.storage().instance().set(&DataKey::Asset, &asset);
         env.storage().instance().set(&DataKey::AquaPool, &aqua_pool);
-        env.storage().instance().set(&DataKey::CoinIndex, &coin_index);
+        env.storage()
+            .instance()
+            .set(&DataKey::CoinIndex, &coin_index);
         env.storage().instance().set(&DataKey::NumCoins, &num_coins);
         env.storage().instance().set(&DataKey::Name, &name);
         env.storage()
@@ -523,7 +525,8 @@ impl VaneAquariusAdapter {
             if my_shares == 0 || pool_val <= 0 {
                 return Err(AquariusAdapterError::InsufficientLiquidity);
             }
-            let shortfall_u = u128::try_from(shortfall).map_err(|_| AquariusAdapterError::Overflow)?;
+            let shortfall_u =
+                u128::try_from(shortfall).map_err(|_| AquariusAdapterError::Overflow)?;
             let pool_u = u128::try_from(pool_val).map_err(|_| AquariusAdapterError::Overflow)?;
             let mut shares_to_burn = shortfall_u
                 .checked_mul(my_shares)
@@ -629,11 +632,17 @@ impl VaneAquariusAdapter {
         let mut claimed = Self::query_live_assets(&env)?;
         if amount > 0 {
             Self::deposit(env.clone(), amount)?;
-            claimed = claimed.checked_add(amount).ok_or(AquariusAdapterError::Overflow)?;
+            claimed = claimed
+                .checked_add(amount)
+                .ok_or(AquariusAdapterError::Overflow)?;
         }
         let recovered = Self::emergency_unwind(env.clone())?;
         let bps = if claimed > 0 {
-            (recovered.checked_mul(10_000).ok_or(AquariusAdapterError::Overflow)? / claimed).clamp(0, 10_000)
+            (recovered
+                .checked_mul(10_000)
+                .ok_or(AquariusAdapterError::Overflow)?
+                / claimed)
+                .clamp(0, 10_000)
         } else {
             10_000
         };

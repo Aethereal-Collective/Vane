@@ -2,10 +2,12 @@
 extern crate std;
 
 use super::*;
+use crate::constants::SCALE;
 use soroban_sdk::{
+    contract, contractimpl, contracttype,
     testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke, MuxedAddress as _},
     token::{Client as TokenClient, StellarAssetClient},
-    Env, IntoVal, String, Symbol,
+    vec, Address, Env, IntoVal, MuxedAddress, String, Symbol, Vec,
 };
 use vane_adapter::{VaneAdapter, VaneAdapterClient};
 
@@ -108,7 +110,12 @@ fn setup<'a>() -> Harness<'a> {
     router.add_adapter(&spectra_id, &2u32, &8_500u32);
 
     // Curator sets explicit risk caps: Blend max 50%, DeFindex max 40%, Spectra max 30%
-    router.set_adapter_caps(&blend_id, &5_000u32, &50_000_0000000i128, &AdapterStatus::Active);
+    router.set_adapter_caps(
+        &blend_id,
+        &5_000u32,
+        &50_000_0000000i128,
+        &AdapterStatus::Active,
+    );
     router.set_adapter_caps(
         &defindex_id,
         &4_000u32,
@@ -178,8 +185,7 @@ fn test_rebalance_enforces_caps_and_utilization_guard() {
     let defindex_before = h.defindex.real_assets();
 
     // Valid rebalance: move 50 USDC from Blend -> DeFindex (under dynamic cap)
-    h.router
-        .rebalance(&h.blend_id, &h.defindex_id, &50_0000000);
+    h.router.rebalance(&h.blend_id, &h.defindex_id, &50_0000000);
     assert_eq!(h.blend.real_assets(), blend_before - 50_0000000);
     assert_eq!(h.defindex.real_assets(), defindex_before + 50_0000000);
 
@@ -399,10 +405,22 @@ fn test_zero_and_negative_amounts_rejected() {
     h.token_admin.mint(&alice, &1_000_0000000);
     h.router.deposit(&alice, &500_0000000);
 
-    assert_eq!(h.router.try_deposit(&alice, &0), Err(Ok(RouterError::InvalidAmount)));
-    assert_eq!(h.router.try_deposit(&alice, &-100), Err(Ok(RouterError::InvalidAmount)));
-    assert_eq!(h.router.try_withdraw(&alice, &0), Err(Ok(RouterError::InvalidAmount)));
-    assert_eq!(h.router.try_withdraw(&alice, &-50), Err(Ok(RouterError::InvalidAmount)));
+    assert_eq!(
+        h.router.try_deposit(&alice, &0),
+        Err(Ok(RouterError::InvalidAmount))
+    );
+    assert_eq!(
+        h.router.try_deposit(&alice, &-100),
+        Err(Ok(RouterError::InvalidAmount))
+    );
+    assert_eq!(
+        h.router.try_withdraw(&alice, &0),
+        Err(Ok(RouterError::InvalidAmount))
+    );
+    assert_eq!(
+        h.router.try_withdraw(&alice, &-50),
+        Err(Ok(RouterError::InvalidAmount))
+    );
     assert_eq!(
         h.router.try_request_redeem(&alice, &0),
         Err(Ok(RouterError::InvalidAmount))
@@ -431,7 +449,8 @@ fn test_config_and_adapter_boundary_guards() {
 
     // Same adapter rebalance rejected
     assert_eq!(
-        h.router.try_rebalance(&h.blend_id, &h.blend_id, &100_0000000),
+        h.router
+            .try_rebalance(&h.blend_id, &h.blend_id, &100_0000000),
         Err(Ok(RouterError::SameAdapter))
     );
 
@@ -443,7 +462,8 @@ fn test_config_and_adapter_boundary_guards() {
 
     // Unknown adapter rejected
     assert_eq!(
-        h.router.try_rebalance(&h.blend_id, &unknown_adapter, &10_0000000),
+        h.router
+            .try_rebalance(&h.blend_id, &unknown_adapter, &10_0000000),
         Err(Ok(RouterError::AdapterNotFound))
     );
     assert_eq!(
@@ -512,16 +532,79 @@ fn test_e2e_10_adapter_full_orbit_lifecycle() {
     let router = VaneRouterClient::new(&env, &router_id);
 
     let specs: [(&str, &str, u32, u32, u32, u32, u32, u32); 10] = [
-        ("Blend FixedV2 Pool", "blend", 1, 720, 6400, 1850, 9000, 2500),
-        ("Templar Precept Lending", "templar", 1, 750, 5800, 1900, 9000, 2000),
+        (
+            "Blend FixedV2 Pool",
+            "blend",
+            1,
+            720,
+            6400,
+            1850,
+            9000,
+            2500,
+        ),
+        (
+            "Templar Precept Lending",
+            "templar",
+            1,
+            750,
+            5800,
+            1900,
+            9000,
+            2000,
+        ),
         ("Curve Stable Pool", "curve", 1, 640, 4800, 2200, 9000, 2000),
         ("XOXNO Lending Hub", "xoxno", 1, 690, 5500, 1750, 9000, 1500),
-        ("DeFindex Autocompound", "defindex", 1, 580, 5100, 2400, 9000, 1500),
-        ("Spectra Fixed-Rate RWA", "spectra", 2, 840, 4200, 1500, 8500, 1200),
-        ("Soroswap Stable LP", "soroswap", 2, 810, 6300, 1350, 8500, 1200),
-        ("Aquarius Stable LP", "aquarius", 2, 780, 6100, 1400, 8500, 1200),
+        (
+            "DeFindex Autocompound",
+            "defindex",
+            1,
+            580,
+            5100,
+            2400,
+            9000,
+            1500,
+        ),
+        (
+            "Spectra Fixed-Rate RWA",
+            "spectra",
+            2,
+            840,
+            4200,
+            1500,
+            8500,
+            1200,
+        ),
+        (
+            "Soroswap Stable LP",
+            "soroswap",
+            2,
+            810,
+            6300,
+            1350,
+            8500,
+            1200,
+        ),
+        (
+            "Aquarius Stable LP",
+            "aquarius",
+            2,
+            780,
+            6100,
+            1400,
+            8500,
+            1200,
+        ),
         ("Zenex Perps Vault", "zenex", 3, 1120, 7100, 1100, 8000, 600),
-        ("AXIS Orderbook Vault", "axis", 3, 960, 6600, 1200, 8000, 500),
+        (
+            "AXIS Orderbook Vault",
+            "axis",
+            3,
+            960,
+            6600,
+            1200,
+            8000,
+            500,
+        ),
     ];
 
     let mut adapter_ids: std::vec::Vec<Address> = std::vec::Vec::new();
@@ -688,7 +771,8 @@ fn test_security_price_shock_trips_circuit_breaker_and_blocks_reentry() {
         Err(Ok(RouterError::Paused))
     );
     assert_eq!(
-        h.router.try_rebalance(&h.blend_id, &h.defindex_id, &10_0000000),
+        h.router
+            .try_rebalance(&h.blend_id, &h.defindex_id, &10_0000000),
         Err(Ok(RouterError::Paused))
     );
     assert_eq!(h.router.request_redeem(&alice, &1000), 1000);
@@ -724,7 +808,10 @@ fn test_security_hwm_fee_cannot_be_gamed_across_drawdown_and_recovery() {
         li.timestamp += 30 * 86_400;
     });
     h.router.harvest_and_accrue();
-    assert_eq!(h.router.get_vault_state().total_fees_minted, fees_after_peak);
+    assert_eq!(
+        h.router.get_vault_state().total_fees_minted,
+        fees_after_peak
+    );
 }
 
 #[test]
@@ -1038,7 +1125,8 @@ fn test_security_sep41_expired_allowance_and_over_spend_rejected() {
     });
     assert_eq!(h.router.allowance(&alice, &spender), 0);
     assert_eq!(
-        h.router.try_transfer_from(&spender, &alice, &bob, &1_0000000),
+        h.router
+            .try_transfer_from(&spender, &alice, &bob, &1_0000000),
         Err(Ok(RouterError::InsufficientAllowance))
     );
 }
@@ -1401,7 +1489,10 @@ fn test_security_unsolicited_donation_cannot_falsify_price_or_dos_pause() {
     let swept = h.router.sweep_excess_tokens(&treasury);
     assert_eq!(swept, 50_000_0000000);
     assert_eq!(h.token.balance(&treasury), 50_000_0000000);
-    assert_eq!(h.router.get_vault_state().total_assets, state_before.total_assets);
+    assert_eq!(
+        h.router.get_vault_state().total_assets,
+        state_before.total_assets
+    );
 }
 
 #[test]
@@ -1416,14 +1507,16 @@ fn test_security_rebalance_slippage_guard_reverts_thin_pool_drain() {
     slip_client.init(&h._asset, &h.router_id);
 
     h.router.add_adapter(&slip_id, &2u32, &9_000u32);
-    h.router
-        .set_adapter_caps(&slip_id, &5_000u32, &50_000_0000000i128, &AdapterStatus::Active);
+    h.router.set_adapter_caps(
+        &slip_id,
+        &5_000u32,
+        &50_000_0000000i128,
+        &AdapterStatus::Active,
+    );
 
     // Rebalance 200 USDC into SlippageMockAdapter (loses 10% = 20 USDC = 2% of total NAV > 0.50% limit)
     let blend_before = h.blend.real_assets();
-    let res = h
-        .router
-        .try_rebalance(&h.blend_id, &slip_id, &200_0000000);
+    let res = h.router.try_rebalance(&h.blend_id, &slip_id, &200_0000000);
     assert_eq!(res, Err(Ok(RouterError::SlippageExceeded)));
     // Atomic rollback: Blend assets untouched
     assert_eq!(h.blend.real_assets(), blend_before);
@@ -1471,12 +1564,8 @@ fn test_security_impaired_adapter_cannot_be_reactivated_without_timelock() {
 
     // Even with 0 caps, Curator cannot flip Impaired -> Active without waiting the timelock
     assert_eq!(
-        h.router.try_set_adapter_caps(
-            &h.spectra_id,
-            &0u32,
-            &0i128,
-            &AdapterStatus::Active
-        ),
+        h.router
+            .try_set_adapter_caps(&h.spectra_id, &0u32, &0i128, &AdapterStatus::Active),
         Err(Ok(RouterError::TimelockRequired))
     );
 }
@@ -1577,8 +1666,12 @@ fn test_security_reentrancy_lock_blocks_callback_adapter() {
     reent_client.init(&h._asset, &h.router_id, &attacker);
 
     h.router.add_adapter(&reent_id, &1u32, &9_000u32);
-    h.router
-        .set_adapter_caps(&reent_id, &5_000u32, &50_000_0000000i128, &AdapterStatus::Active);
+    h.router.set_adapter_caps(
+        &reent_id,
+        &5_000u32,
+        &50_000_0000000i128,
+        &AdapterStatus::Active,
+    );
 
     // Deposit routes into ReentrantMockAdapter (highest APY 20%), which attempts reentrant deposit()
     h.router.deposit(&alice, &500_0000000);
@@ -1817,12 +1910,8 @@ fn test_audit_h02_impaired_clears_pending_cap_and_blocks_winddown_bypass() {
 
     // 2-tx bypass Impaired -> WindDown -> Active must be blocked by TimelockRequired
     assert_eq!(
-        h.router.try_set_adapter_caps(
-            &h.spectra_id,
-            &0u32,
-            &0i128,
-            &AdapterStatus::WindDown
-        ),
+        h.router
+            .try_set_adapter_caps(&h.spectra_id, &0u32, &0i128, &AdapterStatus::WindDown),
         Err(Ok(RouterError::TimelockRequired))
     );
 }
@@ -1877,8 +1966,12 @@ fn test_audit_h04_guardian_reset_price_anchor_recovers_after_impairment() {
     let rev = RevertingAdapterClient::new(&h.env, &rev_id);
     rev.init(&h._asset, &h.router_id);
     h.router.add_adapter(&rev_id, &1u32, &9_000u32);
-    h.router
-        .set_adapter_caps(&rev_id, &4_000u32, &40_000_0000000i128, &AdapterStatus::Active);
+    h.router.set_adapter_caps(
+        &rev_id,
+        &4_000u32,
+        &40_000_0000000i128,
+        &AdapterStatus::Active,
+    );
     h.router.rebalance(&h.blend_id, &rev_id, &150_0000000);
     h.router.rebalance(&h.spectra_id, &rev_id, &150_0000000);
 
@@ -1911,8 +2004,12 @@ fn test_audit_h05_force_mark_impaired_and_withdraw_skips_illiquid_adapter() {
     let rev = RevertingAdapterClient::new(&h.env, &rev_id);
     rev.init(&h._asset, &h.router_id);
     h.router.add_adapter(&rev_id, &1u32, &9_000u32);
-    h.router
-        .set_adapter_caps(&rev_id, &2_000u32, &20_000_0000000i128, &AdapterStatus::Active);
+    h.router.set_adapter_caps(
+        &rev_id,
+        &2_000u32,
+        &20_000_0000000i128,
+        &AdapterStatus::Active,
+    );
     h.router.rebalance(&h.blend_id, &rev_id, &100_0000000);
 
     // mark_impaired_and_unwind fails because RevertingAdapter::emergency_unwind errors
@@ -1979,7 +2076,12 @@ fn test_audit_h06_10_adapter_deposit_within_default_soroban_cpu_budget() {
             ),
         );
         router.add_adapter(&aid, &1u32, &9_000u32);
-        router.set_adapter_caps(&aid, &1_500u32, &500_000_0000000i128, &AdapterStatus::Active);
+        router.set_adapter_caps(
+            &aid,
+            &1_500u32,
+            &500_000_0000000i128,
+            &AdapterStatus::Active,
+        );
     }
 
     let alice = Address::generate(&env);
@@ -2377,8 +2479,7 @@ fn test_cap87_ml_dsa_65_pq_emergency_pause_and_replay_protection() {
     msg2.append(&h.router_id.to_xdr(&h.env));
     msg2.append(&net_id);
     let sig2 = sign_ml_dsa_65(&h.env, &sk, &msg2);
-    h.router
-        .pq_emergency_pause(&false, &1u64, &deadline, &sig2);
+    h.router.pq_emergency_pause(&false, &1u64, &deadline, &sig2);
     assert!(!h.router.get_vault_state().paused);
     assert_eq!(h.router.guardian_pq_nonce(), 2);
 }
@@ -2471,19 +2572,32 @@ fn test_security_read_only_reentrancy_blocked_on_nav_views() {
     reent_client.init(&h._asset, &h.router_id, &attacker);
 
     h.router.add_adapter(&reent_id, &1u32, &9_000u32);
-    h.router
-        .set_adapter_caps(&reent_id, &5_000u32, &500_000_0000000, &AdapterStatus::Active);
+    h.router.set_adapter_caps(
+        &reent_id,
+        &5_000u32,
+        &500_000_0000000,
+        &AdapterStatus::Active,
+    );
 
     h.router.deposit(&user, &100_0000000);
     assert!(reent_client.read_only_reentrancy_blocked());
     // Directly verify contract-level ReentrancyLock guard on read-only NAV views
     h.env.as_contract(&h.router_id, || {
-        h.env.storage().instance().set(&DataKey::ReentrancyLock, &true);
+        h.env
+            .storage()
+            .instance()
+            .set(&DataKey::ReentrancyLock, &true);
     });
     assert_eq!(h.router.try_share_price(), Err(Ok(RouterError::Reentrancy)));
-    assert_eq!(h.router.try_total_assets(), Err(Ok(RouterError::Reentrancy)));
+    assert_eq!(
+        h.router.try_total_assets(),
+        Err(Ok(RouterError::Reentrancy))
+    );
     h.env.as_contract(&h.router_id, || {
-        h.env.storage().instance().set(&DataKey::ReentrancyLock, &false);
+        h.env
+            .storage()
+            .instance()
+            .set(&DataKey::ReentrancyLock, &false);
     });
     // Normal view calls succeed cleanly once lock is released
     assert!(h.router.share_price() > 0);
@@ -2623,7 +2737,10 @@ fn test_permissionless_force_deallocate_on_winddown_or_high_util() {
         .router
         .force_deallocate(&random_caller, &h.blend_id, &50_0000000);
     assert_eq!(pulled, 50_0000000);
-    assert_eq!(h.router.get_vault_state().idle_assets, idle_before + 50_0000000);
+    assert_eq!(
+        h.router.get_vault_state().idle_assets,
+        idle_before + 50_0000000
+    );
 }
 
 #[test]
@@ -2634,8 +2751,12 @@ fn test_multi_dimensional_group_cap_blocks_contagion_concentration() {
     h.router.deposit(&user, &1_000_0000000);
 
     // Raise individual blend cap to 70% so group cap (65% across blend+defindex) is the binding constraint
-    h.router
-        .set_adapter_caps(&h.blend_id, &7_000u32, &5_000_0000000i128, &AdapterStatus::Active);
+    h.router.set_adapter_caps(
+        &h.blend_id,
+        &7_000u32,
+        &5_000_0000000i128,
+        &AdapterStatus::Active,
+    );
     let grp = Symbol::new(&h.env, "reflector");
     h.router.set_adapter_group(&h.blend_id, &grp);
     h.router.set_adapter_group(&h.defindex_id, &grp);
@@ -2643,8 +2764,7 @@ fn test_multi_dimensional_group_cap_blocks_contagion_concentration() {
     assert_eq!(h.router.get_group_cap(&grp), 6_500);
 
     // Rebalance within the SAME group ("reflector" -> "reflector") is allowed
-    h.router
-        .rebalance(&h.blend_id, &h.defindex_id, &50_0000000);
+    h.router.rebalance(&h.blend_id, &h.defindex_id, &50_0000000);
 
     // Moving from outside group (spectra) into "reflector" above 65% fails with GroupCapExceeded
     assert_eq!(
@@ -2694,8 +2814,7 @@ fn test_erc4626_mint_and_withdraw_assets_rounding_and_slippage() {
 
     // Slippage guard rejects if max_assets_in is below preview_mint
     assert_eq!(
-        h.router
-            .try_mint(&user, &100_0000000, &(preview_in - 1)),
+        h.router.try_mint(&user, &100_0000000, &(preview_in - 1)),
         Err(Ok(RouterError::SlippageExceeded))
     );
 
@@ -2762,19 +2881,32 @@ pub enum OracleKey {
 #[contractimpl]
 impl MockReflectorOracle {
     pub fn init(env: Env, decimals: u32) {
-        env.storage().instance().set(&OracleKey::Decimals, &decimals);
+        env.storage()
+            .instance()
+            .set(&OracleKey::Decimals, &decimals);
     }
 
-    pub fn set_price(env: Env, sym: Symbol, price: i128, timestamp: u64, twap_list: Vec<PriceData>) {
+    pub fn set_price(
+        env: Env,
+        sym: Symbol,
+        price: i128,
+        timestamp: u64,
+        twap_list: Vec<PriceData>,
+    ) {
         env.storage().instance().set(
             &OracleKey::Spot(sym.clone()),
             &PriceData { price, timestamp },
         );
-        env.storage().instance().set(&OracleKey::Prices(sym), &twap_list);
+        env.storage()
+            .instance()
+            .set(&OracleKey::Prices(sym), &twap_list);
     }
 
     pub fn decimals(env: Env) -> u32 {
-        env.storage().instance().get(&OracleKey::Decimals).unwrap_or(14)
+        env.storage()
+            .instance()
+            .get(&OracleKey::Decimals)
+            .unwrap_or(14)
     }
 
     pub fn lastprice(env: Env, asset: OracleAsset) -> Option<PriceData> {
@@ -2811,8 +2943,14 @@ fn test_reflector_oracle_guard_blocks_depeg_stale_divergence_but_allows_exits() 
     let one_usd: i128 = 100_000_000_000_000; // 1.0 * 1e14
     let twap = soroban_sdk::vec![
         &h.env,
-        PriceData { price: one_usd, timestamp: now },
-        PriceData { price: one_usd, timestamp: now - 300 },
+        PriceData {
+            price: one_usd,
+            timestamp: now
+        },
+        PriceData {
+            price: one_usd,
+            timestamp: now - 300
+        },
     ];
     oracle.set_price(&usdc, &one_usd, &now, &twap);
     sec.set_price(&usdc, &one_usd, &now, &twap);
@@ -2837,7 +2975,13 @@ fn test_reflector_oracle_guard_blocks_depeg_stale_divergence_but_allows_exits() 
 
     // 1) Depeg below $0.985 -> deposit blocked, withdraw STILL succeeds!
     let depeg_price: i128 = 95_000_000_000_000; // $0.95
-    let twap_depeg = soroban_sdk::vec![&h.env, PriceData { price: depeg_price, timestamp: now }];
+    let twap_depeg = soroban_sdk::vec![
+        &h.env,
+        PriceData {
+            price: depeg_price,
+            timestamp: now
+        }
+    ];
     oracle.set_price(&usdc, &depeg_price, &now, &twap_depeg);
     assert_eq!(
         h.router.try_deposit(&user, &100_0000000),
@@ -2853,7 +2997,8 @@ fn test_reflector_oracle_guard_blocks_depeg_stale_divergence_but_allows_exits() 
         Err(Ok(RouterError::OracleStale))
     );
     assert_eq!(
-        h.router.try_rebalance(&h.blend_id, &h.defindex_id, &10_0000000),
+        h.router
+            .try_rebalance(&h.blend_id, &h.defindex_id, &10_0000000),
         Err(Ok(RouterError::OracleStale))
     );
 
@@ -2889,14 +3034,17 @@ fn test_cap84_passive_sac_surplus_reconciliation_and_quarantine() {
 
     // Unbacked reconcile fails
     assert_eq!(
-        h.router.try_reconcile_muxed_surplus(&muxed_reg, &50_0000000, &0),
+        h.router
+            .try_reconcile_muxed_surplus(&muxed_reg, &50_0000000, &0),
         Err(Ok(RouterError::NoSurplusAvailable))
     );
 
     // Passive SAC transfer directly to router (simulating W... deposit without contract call)
     h.token.transfer(&sender, &h.router_id, &100_0000000);
     // Unregistered muxed_id 9999 goes into quarantine (0 shares minted, share_price untouched)
-    let q_shares = h.router.reconcile_muxed_surplus(&muxed_unreg, &40_0000000, &0);
+    let q_shares = h
+        .router
+        .reconcile_muxed_surplus(&muxed_unreg, &40_0000000, &0);
     assert_eq!(q_shares, 0);
     assert_eq!(h.router.quarantined_balance(&9999u64), 40_0000000);
     assert_eq!(h.router.quarantine_total(), 40_0000000);
@@ -2904,7 +3052,9 @@ fn test_cap84_passive_sac_surplus_reconciliation_and_quarantine() {
     assert_eq!(h.router.total_assets(), total_before);
 
     // Registered muxed_id 1042 reconciles remaining 60 USDC into shares for user_a
-    let minted = h.router.reconcile_muxed_surplus(&muxed_reg, &60_0000000, &50_0000000);
+    let minted = h
+        .router
+        .reconcile_muxed_surplus(&muxed_reg, &60_0000000, &50_0000000);
     assert!(minted >= 59_0000000);
     assert_eq!(h.router.muxed_volume(&1042u64), 60_0000000);
 
@@ -2941,8 +3091,10 @@ fn arb_fuzz_op() -> impl Strategy<Value = FuzzOp> {
         (0usize..3, 100u32..=10_000u32).prop_map(|(u, b)| FuzzOp::RequestRedeem(u, b)),
         (0usize..3).prop_map(FuzzOp::FulfillRedeem),
         (0usize..3).prop_map(FuzzOp::CancelRedeem),
-        (any::<bool>(), 1_000_000i128..100_0000000i128).prop_map(|(dir, a)| FuzzOp::Rebalance(dir, a)),
-        (any::<bool>(), 100_000i128..20_0000000i128).prop_map(|(which, a)| FuzzOp::AccrueYield(which, a)),
+        (any::<bool>(), 1_000_000i128..100_0000000i128)
+            .prop_map(|(dir, a)| FuzzOp::Rebalance(dir, a)),
+        (any::<bool>(), 100_000i128..20_0000000i128)
+            .prop_map(|(which, a)| FuzzOp::AccrueYield(which, a)),
         (1_000_000i128..50_0000000i128).prop_map(FuzzOp::DirectDonation),
     ]
 }
@@ -3133,13 +3285,16 @@ fn test_erc4626_max_mint_max_redeem_supply_queue_lost_assets_and_cooldown() {
     assert_eq!(h.router.rebalance_cooldown(), 3_600u64);
     let t0 = h.env.ledger().timestamp();
     h.env.ledger().with_mut(|li| li.timestamp = t0 + 3_601);
-    h.router.rebalance(&h.defindex_id, &h.spectra_id, &10_0000000);
+    h.router
+        .rebalance(&h.defindex_id, &h.spectra_id, &10_0000000);
     assert_eq!(
-        h.router.try_rebalance(&h.defindex_id, &h.spectra_id, &10_0000000),
+        h.router
+            .try_rebalance(&h.defindex_id, &h.spectra_id, &10_0000000),
         Err(Ok(RouterError::CooldownActive))
     );
     h.env.ledger().with_mut(|li| li.timestamp = t0 + 7_202);
-    h.router.rebalance(&h.defindex_id, &h.spectra_id, &10_0000000);
+    h.router
+        .rebalance(&h.defindex_id, &h.spectra_id, &10_0000000);
 
     // Force-impairing an adapter with active assets records cumulative lost_assets
     assert_eq!(h.router.lost_assets(), 0);
@@ -3166,7 +3321,8 @@ fn test_dynamic_cap_tapers_with_utilization_and_spreads_across_all_healthy_venue
 
     // Attempting to rebalance into Blend above its tapered dynamic cap fails with CapExceeded
     assert_eq!(
-        h.router.try_rebalance(&h.defindex_id, &h.blend_id, &50_0000000),
+        h.router
+            .try_rebalance(&h.defindex_id, &h.blend_id, &50_0000000),
         Err(Ok(RouterError::CapExceeded))
     );
 
@@ -3268,7 +3424,9 @@ fn test_morpho_v2_max_rate_caps_excess_yield_velocity() {
     // Raise Blend APY to 100% (10_000 bps) -> ~500 USDC yield over 365 days on 500 USDC deployed
     h.blend.update_metrics(&10_000u32, &6_400u32, &1_850u32);
     let t0 = h.env.ledger().timestamp();
-    h.env.ledger().with_mut(|li| li.timestamp = t0 + 365 * 86_400);
+    h.env
+        .ledger()
+        .with_mut(|li| li.timestamp = t0 + 365 * 86_400);
     h.token_admin.mint(&user, &500_0000000);
     h.blend.fund_yield(&user, &500_0000000);
 
@@ -3464,7 +3622,8 @@ fn test_uat_unwanted_empty_metadata_self_rebalance_and_invalid_bounds() {
         Err(Ok(RouterError::InvalidConfig))
     );
     assert_eq!(
-        h.router.try_rebalance(&h.blend_id, &h.blend_id, &10_0000000),
+        h.router
+            .try_rebalance(&h.blend_id, &h.blend_id, &10_0000000),
         Err(Ok(RouterError::SameAdapter))
     );
     assert_eq!(
@@ -3582,7 +3741,8 @@ fn test_audit_fixes_regression_suite() {
     // 4. force_deallocate on healthy active adapter: blocked when idle >= target_buffer,
     //    and when idle < target_buffer caps pull strictly to (target_buffer - idle)
     assert_eq!(
-        h.router.try_force_deallocate(&alice, &h.blend_id, &i128::MAX),
+        h.router
+            .try_force_deallocate(&alice, &h.blend_id, &i128::MAX),
         Err(Ok(RouterError::DeallocateNotPermitted))
     );
     h.router.withdraw(&bob, &(h.router.balance(&bob) / 2));
@@ -3606,7 +3766,8 @@ fn test_audit_fixes_regression_suite() {
     assert!(h.router.check_price_anchor());
 
     // 7. abdicate("upgrade") blocks already-pending accept_upgrade
-    h.router.submit_upgrade(&soroban_sdk::BytesN::from_array(&h.env, &[9u8; 32]));
+    h.router
+        .submit_upgrade(&soroban_sdk::BytesN::from_array(&h.env, &[9u8; 32]));
     h.router.abdicate(&Symbol::new(&h.env, "upgrade"));
     assert_eq!(
         h.router.try_accept_upgrade(),
@@ -3838,8 +3999,12 @@ fn test_auto_route_gracefully_skips_failing_adapter_waterfill() {
     let dep_rev = DepositRevertingAdapterClient::new(&h.env, &dep_rev_id);
     dep_rev.init(&h._asset, &h.router_id);
     h.router.add_adapter(&dep_rev_id, &1u32, &9_000u32);
-    h.router
-        .set_adapter_caps(&dep_rev_id, &4_000u32, &40_000_0000000i128, &AdapterStatus::Active);
+    h.router.set_adapter_caps(
+        &dep_rev_id,
+        &4_000u32,
+        &40_000_0000000i128,
+        &AdapterStatus::Active,
+    );
 
     // Deposit must succeed even though DepositRevertingAdapter errors on deposit()
     let shares = h.router.deposit(&alice, &1_000_0000000);
@@ -3863,8 +4028,12 @@ fn test_auto_route_gracefully_skips_failing_adapter_supply_queue() {
     let dep_rev = DepositRevertingAdapterClient::new(&h.env, &dep_rev_id);
     dep_rev.init(&h._asset, &h.router_id);
     h.router.add_adapter(&dep_rev_id, &1u32, &9_000u32);
-    h.router
-        .set_adapter_caps(&dep_rev_id, &4_000u32, &40_000_0000000i128, &AdapterStatus::Active);
+    h.router.set_adapter_caps(
+        &dep_rev_id,
+        &4_000u32,
+        &40_000_0000000i128,
+        &AdapterStatus::Active,
+    );
 
     h.router
         .set_supply_queue(&vec![&h.env, dep_rev_id.clone(), h.blend_id.clone()]);

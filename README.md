@@ -141,6 +141,16 @@ Open http://localhost:5173. No `.env` file is needed: the app uses the live test
 | `scripts/` | Deployment, live checks, exploit replay |
 | `docs/` | [Spec](docs/SPEC.md), [decisions](docs/ADR.md), [test matrix](docs/UAT.md), [runbook](docs/INCIDENT-RUNBOOK.md) |
 
+The router is split the way Blend splits its pool contract:
+
+| Path in `contracts/vane-router/src/` | Contents |
+|---|---|
+| `contract/` | What users, wallets and roles can call, one file per topic. Start with `vault.rs` |
+| `logic/` | Shared accounting and safety checks. The exit test is in `routing.rs` |
+| `types.rs`, `keys.rs`, `errors.rs`, `events.rs` | What the contract stores and publishes |
+
+The live routers were built from the tag [`deployed-2026-12-30`](https://github.com/Aethereal-Collective/Vane/tree/deployed-2026-12-30), when the router was still one file. The split moved all 214 functions without changing one. It does change the order of the compiled code, so today's build has a different hash. Adapters and zapper on `main` still build to the live bytecode.
+
 Protocol 30 features in use: a post-quantum emergency pause (CAP-87, demonstration key) and partner sub-accounts (CAP-84).
 
 ```bash

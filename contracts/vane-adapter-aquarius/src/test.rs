@@ -37,7 +37,11 @@ impl MockAquaPool {
         from.require_auth();
         let asset: Address = env.storage().instance().get(&MockAquaKey::Asset).unwrap();
         token::Client::new(&env, &asset).transfer(&from, &env.current_contract_address(), &amount);
-        let r: u128 = env.storage().instance().get(&MockAquaKey::Reserve).unwrap_or(0);
+        let r: u128 = env
+            .storage()
+            .instance()
+            .get(&MockAquaKey::Reserve)
+            .unwrap_or(0);
         env.storage()
             .instance()
             .set(&MockAquaKey::Reserve, &(r + amount as u128));
@@ -57,17 +61,17 @@ impl MockAquaPool {
             &env.current_contract_address(),
             &(amt as i128),
         );
-        let r: u128 = env.storage().instance().get(&MockAquaKey::Reserve).unwrap_or(0);
+        let r: u128 = env
+            .storage()
+            .instance()
+            .get(&MockAquaKey::Reserve)
+            .unwrap_or(0);
         let ts: u128 = env
             .storage()
             .instance()
             .get(&MockAquaKey::TotalShares)
             .unwrap_or(0);
-        let minted = if ts == 0 || r == 0 {
-            amt
-        } else {
-            amt * ts / r
-        };
+        let minted = if ts == 0 || r == 0 { amt } else { amt * ts / r };
         let prev: u128 = env
             .storage()
             .instance()
@@ -99,7 +103,11 @@ impl MockAquaPool {
             .get(&MockAquaKey::Shares(user.clone()))
             .unwrap_or(0);
         assert!(share_amount <= prev);
-        let r: u128 = env.storage().instance().get(&MockAquaKey::Reserve).unwrap_or(0);
+        let r: u128 = env
+            .storage()
+            .instance()
+            .get(&MockAquaKey::Reserve)
+            .unwrap_or(0);
         let ts: u128 = env
             .storage()
             .instance()
@@ -132,9 +140,17 @@ impl MockAquaPool {
     }
 
     pub fn calc_withdraw_one_coin(env: Env, share_amount: u128, _i: u32) -> u128 {
-        let broken: bool = env.storage().instance().get(&MockAquaKey::Broken).unwrap_or(false);
+        let broken: bool = env
+            .storage()
+            .instance()
+            .get(&MockAquaKey::Broken)
+            .unwrap_or(false);
         assert!(!broken, "pool cannot quote");
-        let r: u128 = env.storage().instance().get(&MockAquaKey::Reserve).unwrap_or(0);
+        let r: u128 = env
+            .storage()
+            .instance()
+            .get(&MockAquaKey::Reserve)
+            .unwrap_or(0);
         let ts: u128 = env
             .storage()
             .instance()
@@ -155,7 +171,11 @@ impl MockAquaPool {
     }
 
     pub fn get_reserves(env: Env) -> Vec<u128> {
-        let r: u128 = env.storage().instance().get(&MockAquaKey::Reserve).unwrap_or(0);
+        let r: u128 = env
+            .storage()
+            .instance()
+            .get(&MockAquaKey::Reserve)
+            .unwrap_or(0);
         vec![&env, 0u128, r]
     }
 

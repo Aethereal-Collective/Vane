@@ -1,8 +1,8 @@
 #![no_std]
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
-    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
-    vec, Address, Env, IntoVal, Map, String, Symbol, Vec,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
+    panic_with_error, token, vec, Address, Env, IntoVal, Map, String, Symbol, Vec,
 };
 
 const REHEARSAL_BPS_BITS: u32 = 14; // 0..=10_000 fits below the salt
@@ -298,7 +298,8 @@ impl VaneBlendAdapter {
         } else {
             0
         };
-        let util_bps_raw = (total_borrowed.saturating_mul(10_000) / total_supplied).clamp(0, 10_000);
+        let util_bps_raw =
+            (total_borrowed.saturating_mul(10_000) / total_supplied).clamp(0, 10_000);
         let backstop_bps_raw =
             (reserve.data.backstop_credit.saturating_mul(10_000) / total_supplied).clamp(0, 10_000);
 
@@ -326,9 +327,7 @@ impl VaneBlendAdapter {
         };
         const BACKSTOP_TAKE_RATE_1E7: i128 = 1_000_000; // 10% Blend V2 pool backstop take rate
         let borrow_rate_1e7 = curve_rate.saturating_mul(ir_mod) / scalar;
-        let supply_rate_1e7 = borrow_rate_1e7
-            .saturating_mul(u_1e7)
-            / scalar
+        let supply_rate_1e7 = borrow_rate_1e7.saturating_mul(u_1e7) / scalar
             * (scalar - BACKSTOP_TAKE_RATE_1E7)
             / scalar;
         let apy_bps = (supply_rate_1e7 / 1_000).clamp(0, MAX_APY_BPS as i128) as u32;
@@ -555,11 +554,17 @@ impl VaneBlendAdapter {
         let mut claimed = Self::query_live_assets(&env)?;
         if amount > 0 {
             Self::deposit(env.clone(), amount)?;
-            claimed = claimed.checked_add(amount).ok_or(BlendAdapterError::Overflow)?;
+            claimed = claimed
+                .checked_add(amount)
+                .ok_or(BlendAdapterError::Overflow)?;
         }
         let recovered = Self::emergency_unwind(env.clone())?;
         let bps = if claimed > 0 {
-            (recovered.checked_mul(10_000).ok_or(BlendAdapterError::Overflow)? / claimed).clamp(0, 10_000)
+            (recovered
+                .checked_mul(10_000)
+                .ok_or(BlendAdapterError::Overflow)?
+                / claimed)
+                .clamp(0, 10_000)
         } else {
             10_000
         };
@@ -683,7 +688,11 @@ impl VaneBlendAdapter {
                 .instance()
                 .get(&DataKey::ProtocolTag)
                 .ok_or(BlendAdapterError::NotInitialized)?,
-            risk_tier: env.storage().instance().get(&DataKey::RiskTier).unwrap_or(1),
+            risk_tier: env
+                .storage()
+                .instance()
+                .get(&DataKey::RiskTier)
+                .unwrap_or(1),
             apy_bps,
             utilization_bps,
             backstop_bps,

@@ -18,9 +18,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: contracts
+      - name: Check formatting
+        run: cargo fmt --all --check
       - name: Run cargo test (router + adapters)
         run: cargo test
       - uses: stellar/stellar-cli@v30.0.1

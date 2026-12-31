@@ -204,7 +204,10 @@ impl VaneZapper {
             .ok_or(ZapperError::Overflow)?
             / r1_in;
         let denom = r2_in.checked_mul(10_000).ok_or(ZapperError::Overflow)?;
-        Ok(scaled_mid.checked_mul(r2_out).ok_or(ZapperError::Overflow)? / denom)
+        Ok(scaled_mid
+            .checked_mul(r2_out)
+            .ok_or(ZapperError::Overflow)?
+            / denom)
     }
 
     fn deposit_and_deliver(
@@ -424,8 +427,7 @@ impl VaneZapper {
             return Err(ZapperError::PairMismatch);
         }
 
-        let (pa, a_is_0, r1_in, r1_out) =
-            Self::resolve_pair(&env, &pair_a, &token_in, &mid_token)?;
+        let (pa, a_is_0, r1_in, r1_out) = Self::resolve_pair(&env, &pair_a, &token_in, &mid_token)?;
         let (pb, b_is_0, r2_in, r2_out) =
             Self::resolve_pair(&env, &pair_b, &mid_token, &target_asset)?;
 
@@ -585,8 +587,7 @@ impl VaneZapper {
 
         let (pd, d_is_0, rd_in, rd_out) =
             Self::resolve_pair(&env, &direct_pair, &token_in, &target_asset)?;
-        let (pa, a_is_0, r1_in, r1_out) =
-            Self::resolve_pair(&env, &pair_a, &token_in, &mid_token)?;
+        let (pa, a_is_0, r1_in, r1_out) = Self::resolve_pair(&env, &pair_a, &token_in, &mid_token)?;
         let (pb, b_is_0, r2_in, r2_out) =
             Self::resolve_pair(&env, &pair_b, &mid_token, &target_asset)?;
 
@@ -746,9 +747,8 @@ impl VaneZapper {
                 split_amount_out = total;
                 split_direct_bps = bps;
                 let s_dir = Self::compute_spot_out_single(direct_in, rd_in, rd_out).unwrap_or(0);
-                let s_hop =
-                    Self::compute_spot_out_two_hop(hop_in, r1_in, r1_out, r2_in, r2_out)
-                        .unwrap_or(0);
+                let s_hop = Self::compute_spot_out_two_hop(hop_in, r1_in, r1_out, r2_in, r2_out)
+                    .unwrap_or(0);
                 split_price_impact_bps =
                     Self::compute_price_impact_bps(s_dir.saturating_add(s_hop), total);
             }
@@ -857,10 +857,18 @@ mod test {
             let t0 = Self::token_0(env.clone());
             let t1 = Self::token_1(env.clone());
             if amount_0_out > 0 {
-                TokenClient::new(&env, &t0).transfer(&env.current_contract_address(), &to, &amount_0_out);
+                TokenClient::new(&env, &t0).transfer(
+                    &env.current_contract_address(),
+                    &to,
+                    &amount_0_out,
+                );
             }
             if amount_1_out > 0 {
-                TokenClient::new(&env, &t1).transfer(&env.current_contract_address(), &to, &amount_1_out);
+                TokenClient::new(&env, &t1).transfer(
+                    &env.current_contract_address(),
+                    &to,
+                    &amount_1_out,
+                );
             }
         }
     }
@@ -905,12 +913,12 @@ mod test {
         pub fn deposit(env: Env, user: Address, amount: i128) -> i128 {
             user.require_auth();
             let asset = Self::get_vault_state(env.clone()).asset;
-            TokenClient::new(&env, &asset).transfer(&user, &env.current_contract_address(), &amount);
-            let prev: i128 = env
-                .storage()
-                .instance()
-                .get(&user)
-                .unwrap_or(0);
+            TokenClient::new(&env, &asset).transfer(
+                &user,
+                &env.current_contract_address(),
+                &amount,
+            );
+            let prev: i128 = env.storage().instance().get(&user).unwrap_or(0);
             env.storage().instance().set(&user, &(prev + amount));
             amount
         }
@@ -919,9 +927,7 @@ mod test {
             from.require_auth();
             let from_bal: i128 = env.storage().instance().get(&from).unwrap_or(0);
             assert!(from_bal >= amount, "insufficient shares");
-            env.storage()
-                .instance()
-                .set(&from, &(from_bal - amount));
+            env.storage().instance().set(&from, &(from_bal - amount));
             let to_bal: i128 = env.storage().instance().get(&to).unwrap_or(0);
             env.storage().instance().set(&to, &(to_bal + amount));
         }
@@ -948,7 +954,9 @@ mod test {
         let env = Env::default();
         env.mock_all_auths();
         let admin = Address::generate(&env);
-        let t0 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+        let t0 = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
         let t1 = env.register_stellar_asset_contract_v2(admin).address();
         let t0_admin = StellarAssetClient::new(&env, &t0);
         let t1_admin = StellarAssetClient::new(&env, &t1);
@@ -989,15 +997,9 @@ mod test {
         let amount_in = 100_0000000i128;
         h.t0_admin.mint(&user, &amount_in);
 
-        let shares = h.zapper.zap_deposit(
-            &user,
-            &h.t0,
-            &amount_in,
-            &h.vault_id,
-            &h.pair_id,
-            &1,
-            &1,
-        );
+        let shares =
+            h.zapper
+                .zap_deposit(&user, &h.t0, &amount_in, &h.vault_id, &h.pair_id, &1, &1);
         assert!(shares > 190_0000000);
         assert_eq!(h.vault.balance_of(&user), shares);
         assert_eq!(h.vault.balance_of(&h.zapper_id), 0);
@@ -1012,15 +1014,9 @@ mod test {
         let amount_in = 200_0000000i128;
         h.t1_admin.mint(&user, &amount_in);
 
-        let shares = h.zapper.zap_deposit(
-            &user,
-            &h.t1,
-            &amount_in,
-            &h.vault_id,
-            &h.pair_id,
-            &1,
-            &1,
-        );
+        let shares =
+            h.zapper
+                .zap_deposit(&user, &h.t1, &amount_in, &h.vault_id, &h.pair_id, &1, &1);
         assert!(shares > 95_0000000);
         assert_eq!(h.vault.balance_of(&user), shares);
         assert_eq!(h.vault.balance_of(&h.zapper_id), 0);
@@ -1109,8 +1105,12 @@ mod test {
         let env = Env::default();
         env.mock_all_auths();
         let admin = Address::generate(&env);
-        let xlm = env.register_stellar_asset_contract_v2(admin.clone()).address();
-        let usdc = env.register_stellar_asset_contract_v2(admin.clone()).address();
+        let xlm = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        let usdc = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
         let eurc = env.register_stellar_asset_contract_v2(admin).address();
 
         let xlm_admin = StellarAssetClient::new(&env, &xlm);
@@ -1169,7 +1169,10 @@ mod test {
             &cmp.multi_hop_estimated_shares,
         );
         assert_eq!(shares, cmp.multi_hop_estimated_shares);
-        assert_eq!(MockVaultClient::new(&env, &vault_id).balance_of(&user), shares);
+        assert_eq!(
+            MockVaultClient::new(&env, &vault_id).balance_of(&user),
+            shares
+        );
         assert_eq!(TokenClient::new(&env, &xlm).balance(&zapper_id), 0);
         assert_eq!(TokenClient::new(&env, &usdc).balance(&zapper_id), 0);
         assert_eq!(TokenClient::new(&env, &eurc).balance(&zapper_id), 0);
@@ -1180,8 +1183,12 @@ mod test {
         let env = Env::default();
         env.mock_all_auths();
         let admin = Address::generate(&env);
-        let t_in = env.register_stellar_asset_contract_v2(admin.clone()).address();
-        let t_mid = env.register_stellar_asset_contract_v2(admin.clone()).address();
+        let t_in = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        let t_mid = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
         let t_out = env.register_stellar_asset_contract_v2(admin).address();
 
         let in_admin = StellarAssetClient::new(&env, &t_in);
@@ -1190,7 +1197,12 @@ mod test {
 
         // Two equally sized pools at identical 1:1 pricing -> splitting 50/50 halves slippage!
         let direct_pair_id = env.register(MockPair, ());
-        MockPairClient::new(&env, &direct_pair_id).init(&t_in, &t_out, &1_000_0000000, &1_000_0000000);
+        MockPairClient::new(&env, &direct_pair_id).init(
+            &t_in,
+            &t_out,
+            &1_000_0000000,
+            &1_000_0000000,
+        );
         in_admin.mint(&direct_pair_id, &1_000_0000000);
         out_admin.mint(&direct_pair_id, &1_000_0000000);
 
@@ -1240,7 +1252,10 @@ mod test {
             &cmp.split_estimated_shares,
         );
         assert_eq!(shares, cmp.split_estimated_shares);
-        assert_eq!(MockVaultClient::new(&env, &vault_id).balance_of(&user), shares);
+        assert_eq!(
+            MockVaultClient::new(&env, &vault_id).balance_of(&user),
+            shares
+        );
         assert_eq!(TokenClient::new(&env, &t_in).balance(&zapper_id), 0);
         assert_eq!(TokenClient::new(&env, &t_mid).balance(&zapper_id), 0);
         assert_eq!(TokenClient::new(&env, &t_out).balance(&zapper_id), 0);
@@ -1251,23 +1266,51 @@ mod test {
         let env = Env::default();
         env.mock_all_auths();
         let admin = Address::generate(&env);
-        let t_in = env.register_stellar_asset_contract_v2(admin.clone()).address();
-        let t_mid = env.register_stellar_asset_contract_v2(admin.clone()).address();
+        let t_in = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        let t_mid = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
         let t_out = env.register_stellar_asset_contract_v2(admin).address();
 
         let direct_pair_id = env.register(MockPair, ());
-        MockPairClient::new(&env, &direct_pair_id).init(&t_in, &t_out, &10_000_0000000, &10_000_0000000);
+        MockPairClient::new(&env, &direct_pair_id).init(
+            &t_in,
+            &t_out,
+            &10_000_0000000,
+            &10_000_0000000,
+        );
         let pair_a_id = env.register(MockPair, ());
         MockPairClient::new(&env, &pair_a_id).init(&t_in, &t_mid, &10_000_0000000, &10_000_0000000);
         let pair_b_id = env.register(MockPair, ());
-        MockPairClient::new(&env, &pair_b_id).init(&t_mid, &t_out, &10_000_0000000, &10_000_0000000);
+        MockPairClient::new(&env, &pair_b_id).init(
+            &t_mid,
+            &t_out,
+            &10_000_0000000,
+            &10_000_0000000,
+        );
 
         let vault_id = env.register(MockVault, ());
         MockVaultClient::new(&env, &vault_id).init(&t_out);
         let zapper = VaneZapperClient::new(&env, &env.register(VaneZapper, ()));
 
-        let small = zapper.preview_zap_multi_hop(&t_in, &10_0000000, &vault_id, &pair_a_id, &t_mid, &pair_b_id);
-        let large = zapper.preview_zap_multi_hop(&t_in, &2_000_0000000, &vault_id, &pair_a_id, &t_mid, &pair_b_id);
+        let small = zapper.preview_zap_multi_hop(
+            &t_in,
+            &10_0000000,
+            &vault_id,
+            &pair_a_id,
+            &t_mid,
+            &pair_b_id,
+        );
+        let large = zapper.preview_zap_multi_hop(
+            &t_in,
+            &2_000_0000000,
+            &vault_id,
+            &pair_a_id,
+            &t_mid,
+            &pair_b_id,
+        );
         assert!(large.price_impact_bps > small.price_impact_bps);
         assert!(small.price_impact_bps < 100);
         assert!(large.price_impact_bps > 1_000);
@@ -1278,13 +1321,22 @@ mod test {
         let env = Env::default();
         env.mock_all_auths();
         let admin = Address::generate(&env);
-        let t_in = env.register_stellar_asset_contract_v2(admin.clone()).address();
-        let t_mid = env.register_stellar_asset_contract_v2(admin.clone()).address();
+        let t_in = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        let t_mid = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
         let t_out = env.register_stellar_asset_contract_v2(admin).address();
 
         let in_admin = StellarAssetClient::new(&env, &t_in);
         let direct_pair_id = env.register(MockPair, ());
-        MockPairClient::new(&env, &direct_pair_id).init(&t_in, &t_out, &1_000_0000000, &1_000_0000000);
+        MockPairClient::new(&env, &direct_pair_id).init(
+            &t_in,
+            &t_out,
+            &1_000_0000000,
+            &1_000_0000000,
+        );
         let pair_a_id = env.register(MockPair, ());
         MockPairClient::new(&env, &pair_a_id).init(&t_in, &t_mid, &1_000_0000000, &1_000_0000000);
         let pair_b_id = env.register(MockPair, ());
@@ -1338,6 +1390,11 @@ mod test {
         let ceil_fee = (amount_in * 3 + 999) / 1_000;
         let lhs = (reserve_in + amount_in - ceil_fee) * (reserve_out - out);
         let rhs = reserve_in * reserve_out;
-        assert!(lhs >= rhs, "K invariant violated: lhs={} < rhs={}", lhs, rhs);
+        assert!(
+            lhs >= rhs,
+            "K invariant violated: lhs={} < rhs={}",
+            lhs,
+            rhs
+        );
     }
 }

@@ -1,9 +1,11 @@
 #![cfg(test)]
 use super::*;
+use crate::constants::REHEARSAL_BPS_BITS;
 use soroban_sdk::{
-    contract, contractimpl, panic_with_error, symbol_short,
+    contract, contractclient, contractimpl, panic_with_error, symbol_short,
     testutils::{Address as _, Events, Ledger},
     token::{Client as TokenClient, StellarAssetClient},
+    vec, Address, Env, String, Symbol,
 };
 use vane_adapter::{VaneAdapter, VaneAdapterClient};
 
@@ -22,10 +24,14 @@ impl ThinVenue {
         s.set(&symbol_short!("exit"), &exit_bps);
     }
     pub fn set_exit(env: Env, exit_bps: i128) {
-        env.storage().instance().set(&symbol_short!("exit"), &exit_bps);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("exit"), &exit_bps);
     }
     pub fn set_broken(env: Env, broken: bool) {
-        env.storage().instance().set(&symbol_short!("broken"), &broken);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("broken"), &broken);
     }
     fn addr(env: &Env, k: Symbol) -> Address {
         env.storage().instance().get(&k).unwrap()
@@ -52,7 +58,11 @@ impl ThinVenue {
         router.require_auth();
         let next = Self::real_assets(env.clone()) - amount;
         env.storage().instance().set(&symbol_short!("real"), &next);
-        let bps: i128 = env.storage().instance().get(&symbol_short!("exit")).unwrap();
+        let bps: i128 = env
+            .storage()
+            .instance()
+            .get(&symbol_short!("exit"))
+            .unwrap();
         let out = amount * bps / 10_000;
         TokenClient::new(&env, &Self::addr(&env, symbol_short!("asset"))).transfer(
             &env.current_contract_address(),
@@ -71,7 +81,10 @@ impl ThinVenue {
     }
     pub fn real_assets(env: Env) -> i128 {
         Self::check(&env);
-        env.storage().instance().get(&symbol_short!("real")).unwrap_or(0)
+        env.storage()
+            .instance()
+            .get(&symbol_short!("real"))
+            .unwrap_or(0)
     }
     pub fn metrics(env: Env) -> VenueMetrics {
         let real_assets = Self::real_assets(env.clone());
@@ -92,7 +105,11 @@ impl ThinVenue {
             Self::deposit(env.clone(), amount);
         }
         let out = Self::emergency_unwind(env.clone());
-        let bps = if claimed > 0 { out * 10_000 / claimed } else { 10_000 };
+        let bps = if claimed > 0 {
+            out * 10_000 / claimed
+        } else {
+            10_000
+        };
         panic_with_error!(
             &env,
             soroban_sdk::Error::from_contract_error((salt << REHEARSAL_BPS_BITS) | bps as u32)
@@ -230,7 +247,10 @@ fn passing_venue_is_funded_and_refusal_is_recorded_at_the_exact_floor() {
     let h = setup(9_900);
     h.router.set_min_exit_bps(&9_900);
     // Closed during the deposit, so only the explicit `route_to` calls below can fund it.
-    let caps = |s| h.router.set_adapter_caps(&h.thin.address, &4_000, &(1_000_000 * T), &s);
+    let caps = |s| {
+        h.router
+            .set_adapter_caps(&h.thin.address, &4_000, &(1_000_000 * T), &s)
+    };
     caps(AdapterStatus::WindDown);
     deposit(&h, 1_000 * T);
     caps(AdapterStatus::Active);

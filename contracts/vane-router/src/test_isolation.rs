@@ -6,6 +6,7 @@ use soroban_sdk::{
     symbol_short,
     testutils::{Address as _, Ledger},
     token::StellarAssetClient,
+    Address, BytesN, Env, Symbol,
 };
 
 const T: i128 = 10_000_000;
@@ -90,7 +91,10 @@ impl V<'_> {
             self.mint.mint(&v.address, &(x - cur));
         }
         self.env.as_contract(&v.address, || {
-            self.env.storage().instance().set(&symbol_short!("real"), &x)
+            self.env
+                .storage()
+                .instance()
+                .set(&symbol_short!("real"), &x)
         });
     }
 }
@@ -142,7 +146,12 @@ fn an_impaired_venue_reopens_only_after_the_timelock() {
     v.r.harvest_and_accrue();
     assert_eq!(v.r.total_assets(), 1_000 * T);
     // The returned value is released over time, so nobody can buy in just before it.
-    assert!(v.r.share_price() <= before + 10, "{} -> {}", before, v.r.share_price());
+    assert!(
+        v.r.share_price() <= before + 10,
+        "{} -> {}",
+        before,
+        v.r.share_price()
+    );
 }
 
 #[test]
@@ -164,7 +173,8 @@ fn money_recovered_after_everyone_left_goes_to_the_treasury() {
     let (stranger, s) = v.dep(T);
     let out = v.r.withdraw(&stranger, &s);
     assert!(out <= T, "stranger put in 1 and took {out}");
-    let kept = v.r.preview_redeem(&v.r.balance_of(&v.roles.protocol_treasury));
+    let kept =
+        v.r.preview_redeem(&v.r.balance_of(&v.roles.protocol_treasury));
     assert!(kept >= 399 * T, "treasury holds {kept}");
 }
 
@@ -257,7 +267,10 @@ fn raising_the_timelock_drops_everything_queued_before() {
     v.r.submit_cap_increase(&v.a.address, &10_000, &BIG, &AdapterStatus::Active);
     v.r.submit_upgrade(&BytesN::from_array(&v.env, &[7; 32]));
     v.r.set_timelock(&DAY);
-    assert_eq!(v.r.try_accept_fee_increase(), Err(Ok(RouterError::NoPendingFee)));
+    assert_eq!(
+        v.r.try_accept_fee_increase(),
+        Err(Ok(RouterError::NoPendingFee))
+    );
     assert_eq!(
         v.r.try_accept_cap_increase(&v.a.address),
         Err(Ok(RouterError::NoPendingCap))
@@ -316,9 +329,18 @@ fn standard_vault_views_match_the_vault() {
     v.dep(1_000 * T);
     assert_eq!(v.r.query_asset(), v.r.get_vault_state().asset);
     assert_eq!(v.r.total_supply(), v.r.total_shares());
-    assert_eq!(v.r.convert_to_shares(&(7 * T)), v.r.preview_deposit(&(7 * T)));
-    assert_eq!(v.r.convert_to_assets(&(7 * T)), v.r.preview_redeem(&(7 * T)));
-    assert_eq!((v.r.convert_to_shares(&0), v.r.convert_to_assets(&0)), (0, 0));
+    assert_eq!(
+        v.r.convert_to_shares(&(7 * T)),
+        v.r.preview_deposit(&(7 * T))
+    );
+    assert_eq!(
+        v.r.convert_to_assets(&(7 * T)),
+        v.r.preview_redeem(&(7 * T))
+    );
+    assert_eq!(
+        (v.r.convert_to_shares(&0), v.r.convert_to_assets(&0)),
+        (0, 0)
+    );
 }
 
 #[test]
@@ -337,7 +359,10 @@ fn the_allocator_can_rebalance_in_two_steps_with_a_cooldown_and_a_loss_limit() {
     assert_eq!(pull(&anyone), Err(Ok(RouterError::DeallocateNotPermitted)));
     assert_eq!(pull(&v.roles.allocator), Ok(Ok(200 * T)));
     assert_eq!(v.r.route_to(&from.address, &(50 * T)), 50 * T);
-    assert_eq!(pull(&v.roles.allocator), Err(Ok(RouterError::CooldownActive)));
+    assert_eq!(
+        pull(&v.roles.allocator),
+        Err(Ok(RouterError::CooldownActive))
+    );
 
     // A venue that pays 5% short is over the 1% limit.
     v.env.ledger().with_mut(|l| l.timestamp += 61);

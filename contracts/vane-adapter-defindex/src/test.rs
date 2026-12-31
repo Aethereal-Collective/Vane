@@ -24,16 +24,26 @@ pub enum MockVaultKey {
 impl MockDeFindexVault {
     pub fn init(env: Env, asset: Address) {
         env.storage().instance().set(&MockVaultKey::Asset, &asset);
-        env.storage().instance().set(&MockVaultKey::TotalAssets, &0i128);
-        env.storage().instance().set(&MockVaultKey::TotalShares, &0i128);
+        env.storage()
+            .instance()
+            .set(&MockVaultKey::TotalAssets, &0i128);
+        env.storage()
+            .instance()
+            .set(&MockVaultKey::TotalShares, &0i128);
     }
 
     pub fn donate_yield(env: Env, from: Address, amount: i128) {
         from.require_auth();
         let asset: Address = env.storage().instance().get(&MockVaultKey::Asset).unwrap();
         token::Client::new(&env, &asset).transfer(&from, &env.current_contract_address(), &amount);
-        let ta: i128 = env.storage().instance().get(&MockVaultKey::TotalAssets).unwrap_or(0);
-        env.storage().instance().set(&MockVaultKey::TotalAssets, &(ta + amount));
+        let ta: i128 = env
+            .storage()
+            .instance()
+            .get(&MockVaultKey::TotalAssets)
+            .unwrap_or(0);
+        env.storage()
+            .instance()
+            .set(&MockVaultKey::TotalAssets, &(ta + amount));
     }
 
     pub fn deposit(
@@ -48,8 +58,16 @@ impl MockDeFindexVault {
         let asset: Address = env.storage().instance().get(&MockVaultKey::Asset).unwrap();
         token::Client::new(&env, &asset).transfer(&from, &env.current_contract_address(), &amt);
 
-        let ta: i128 = env.storage().instance().get(&MockVaultKey::TotalAssets).unwrap_or(0);
-        let ts: i128 = env.storage().instance().get(&MockVaultKey::TotalShares).unwrap_or(0);
+        let ta: i128 = env
+            .storage()
+            .instance()
+            .get(&MockVaultKey::TotalAssets)
+            .unwrap_or(0);
+        let ts: i128 = env
+            .storage()
+            .instance()
+            .get(&MockVaultKey::TotalShares)
+            .unwrap_or(0);
         let minted = if ts == 0 || ta == 0 {
             amt
         } else {
@@ -80,8 +98,16 @@ impl MockDeFindexVault {
     }
 
     pub fn get_asset_amounts_per_shares(env: Env, vault_shares: i128) -> Vec<i128> {
-        let ta: i128 = env.storage().instance().get(&MockVaultKey::TotalAssets).unwrap_or(0);
-        let ts: i128 = env.storage().instance().get(&MockVaultKey::TotalShares).unwrap_or(0);
+        let ta: i128 = env
+            .storage()
+            .instance()
+            .get(&MockVaultKey::TotalAssets)
+            .unwrap_or(0);
+        let ts: i128 = env
+            .storage()
+            .instance()
+            .get(&MockVaultKey::TotalShares)
+            .unwrap_or(0);
         let assets = if ts == 0 { 0 } else { vault_shares * ta / ts };
         vec![&env, assets]
     }
@@ -99,12 +125,21 @@ impl MockDeFindexVault {
             .get(&MockVaultKey::Shares(from.clone()))
             .unwrap_or(0);
         assert!(withdraw_shares <= prev);
-        let ta: i128 = env.storage().instance().get(&MockVaultKey::TotalAssets).unwrap_or(0);
-        let ts: i128 = env.storage().instance().get(&MockVaultKey::TotalShares).unwrap_or(0);
-        let assets_out = withdraw_shares * ta / ts;
-        env.storage()
+        let ta: i128 = env
+            .storage()
             .instance()
-            .set(&MockVaultKey::Shares(from.clone()), &(prev - withdraw_shares));
+            .get(&MockVaultKey::TotalAssets)
+            .unwrap_or(0);
+        let ts: i128 = env
+            .storage()
+            .instance()
+            .get(&MockVaultKey::TotalShares)
+            .unwrap_or(0);
+        let assets_out = withdraw_shares * ta / ts;
+        env.storage().instance().set(
+            &MockVaultKey::Shares(from.clone()),
+            &(prev - withdraw_shares),
+        );
         env.storage()
             .instance()
             .set(&MockVaultKey::TotalAssets, &(ta - assets_out));
@@ -112,7 +147,11 @@ impl MockDeFindexVault {
             .instance()
             .set(&MockVaultKey::TotalShares, &(ts - withdraw_shares));
         let asset: Address = env.storage().instance().get(&MockVaultKey::Asset).unwrap();
-        token::Client::new(&env, &asset).transfer(&env.current_contract_address(), &from, &assets_out);
+        token::Client::new(&env, &asset).transfer(
+            &env.current_contract_address(),
+            &from,
+            &assets_out,
+        );
         vec![&env, assets_out]
     }
 }
@@ -180,8 +219,12 @@ fn test_defindex_reward_sweep_metrics_and_admin_transfer() {
     let admin = Address::generate(&env);
     let new_admin = Address::generate(&env);
     let router = Address::generate(&env);
-    let asset = env.register_stellar_asset_contract_v2(admin.clone()).address();
-    let reward = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let asset = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
+    let reward = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
     let vault_id = env.register(MockDeFindexVault, ());
     MockDeFindexVaultClient::new(&env, &vault_id).init(&asset);
 
@@ -240,7 +283,9 @@ fn test_defindex_slippage_guard_bounds_and_unwind() {
 
     let admin = Address::generate(&env);
     let router = Address::generate(&env);
-    let asset = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let asset = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
     let token_admin = StellarAssetClient::new(&env, &asset);
     let vault_id = env.register(MockDeFindexVault, ());
     MockDeFindexVaultClient::new(&env, &vault_id).init(&asset);

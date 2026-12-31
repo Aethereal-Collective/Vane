@@ -1,7 +1,7 @@
 #![no_std]
 use soroban_sdk::{
-    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
-    Address, Env, String, Symbol,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
+    panic_with_error, token, Address, Env, String, Symbol,
 };
 
 const REHEARSAL_BPS_BITS: u32 = 14; // 0..=10_000 fits below the salt
@@ -322,9 +322,13 @@ impl VaneSoroswapAdapter {
                 spot.clamp(r.ratio.saturating_sub(step), r.ratio.saturating_add(step))
             }
         };
-        env.storage()
-            .instance()
-            .set(&DataKey::RefPrice, &RefPrice { ratio, updated_at: now });
+        env.storage().instance().set(
+            &DataKey::RefPrice,
+            &RefPrice {
+                ratio,
+                updated_at: now,
+            },
+        );
         Ok(())
     }
 
@@ -346,7 +350,11 @@ impl VaneSoroswapAdapter {
 
     /// The adapter's own trade moves the pool too. The reference moves by the same factor, or the next deposit
     /// would be refused because of this one.
-    fn follow_own_trade(env: &Env, r_asset: i128, r_other: i128) -> Result<(), SoroswapAdapterError> {
+    fn follow_own_trade(
+        env: &Env,
+        r_asset: i128,
+        r_other: i128,
+    ) -> Result<(), SoroswapAdapterError> {
         let (_, _, _, a_now, o_now) = Self::pair_tokens_and_reserves(env)?;
         let last: Option<RefPrice> = env.storage().instance().get(&DataKey::RefPrice);
         if let (Some(before), Some(after), Some(r)) = (
@@ -472,7 +480,8 @@ impl VaneSoroswapAdapter {
                     .checked_mul(total_pool_val)
                     .ok_or(SoroswapAdapterError::Overflow)?
                     / (ts as u128);
-                let lp_val = i128::try_from(lp_val_u).map_err(|_| SoroswapAdapterError::Overflow)?;
+                let lp_val =
+                    i128::try_from(lp_val_u).map_err(|_| SoroswapAdapterError::Overflow)?;
                 return Ok((lp, lp_val));
             }
         }
@@ -862,11 +871,17 @@ impl VaneSoroswapAdapter {
         let mut claimed = Self::query_live_assets(&env)?;
         if amount > 0 {
             Self::deposit(env.clone(), amount)?;
-            claimed = claimed.checked_add(amount).ok_or(SoroswapAdapterError::Overflow)?;
+            claimed = claimed
+                .checked_add(amount)
+                .ok_or(SoroswapAdapterError::Overflow)?;
         }
         let recovered = Self::emergency_unwind(env.clone())?;
         let bps = if claimed > 0 {
-            (recovered.checked_mul(10_000).ok_or(SoroswapAdapterError::Overflow)? / claimed).clamp(0, 10_000)
+            (recovered
+                .checked_mul(10_000)
+                .ok_or(SoroswapAdapterError::Overflow)?
+                / claimed)
+                .clamp(0, 10_000)
         } else {
             10_000
         };
@@ -942,7 +957,8 @@ impl VaneSoroswapAdapter {
         let asset = Self::asset(&env)?;
         // The position token and both pool tokens are depositor money, not a reward.
         let (_, other_token, _, _, _) = Self::pair_tokens_and_reserves(&env)?;
-        if reward_token == asset || reward_token == other_token || reward_token == Self::pair(&env)? {
+        if reward_token == asset || reward_token == other_token || reward_token == Self::pair(&env)?
+        {
             return Err(SoroswapAdapterError::InvalidAsset);
         }
         let client = token::Client::new(&env, &reward_token);

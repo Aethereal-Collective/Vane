@@ -2,9 +2,10 @@
 //! An attacker moves a Soroswap pool, makes the vault trade in it and moves it back, all in one transaction.
 use super::*;
 use soroban_sdk::{
-    contract, contractimpl, symbol_short,
+    contract, contractimpl, contracttype, symbol_short,
     testutils::{Address as _, Ledger},
     token::{Client as Token, StellarAssetClient},
+    Address, Env, String,
 };
 use vane_adapter_soroswap::{VaneSoroswapAdapter, VaneSoroswapAdapterClient};
 
@@ -181,10 +182,7 @@ fn world<'a>() -> W<'a> {
         fee_receiver: Address::generate(&e),
         protocol_treasury: Address::generate(&e),
     };
-    let v = VaneRouterClient::new(
-        &e,
-        &e.register(VaneRouter, (&t1, &roles, 0u32, 1_000u32)),
-    );
+    let v = VaneRouterClient::new(&e, &e.register(VaneRouter, (&t1, &roles, 0u32, 1_000u32)));
     let p = PairClient::new(&e, &e.register(Pair, ()));
     mint(&t0, &p.address, 1_000_000 * T);
     mint(&t1, &p.address, 1_000_000 * T);
@@ -220,12 +218,23 @@ fn world<'a>() -> W<'a> {
         l.timestamp += 10;
         l.sequence_number += 1;
     });
-    W { e, v, a, p, t0, t1, user, attacker }
+    W {
+        e,
+        v,
+        a,
+        p,
+        t0,
+        t1,
+        user,
+        attacker,
+    }
 }
 
 #[test]
 fn moving_the_pool_around_a_deposit_does_not_pay() {
-    for skew in [1_000, 3_000, 4_900, 10_000, 100_000, 300_000, 1_000_000, 2_000_000] {
+    for skew in [
+        1_000, 3_000, 4_900, 10_000, 100_000, 300_000, 1_000_000, 2_000_000,
+    ] {
         let w = world();
         let before = w.v.total_assets();
         AttackerClient::new(&w.e, &w.attacker).around_deposit(

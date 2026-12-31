@@ -1,8 +1,8 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 
-const LIB_PATH = resolve(process.cwd(), "../contracts/vane-router/src/lib.rs");
+const SRC_DIR = resolve(process.cwd(), "../contracts/vane-router/src");
 const CONTRACTS_DIR = resolve(process.cwd(), "../contracts");
 
 const MUTANTS = [
@@ -23,7 +23,8 @@ const MUTANTS = [
   {
     id: "M03_FIRST_TOTAL_ASSETS",
     desc: "Disable firstTotalAssets intra-TX flash-loan cap anchor",
-    target: "        let cap_basis = if anchored > 0 && anchored < total_assets {\n            anchored\n        } else {\n            total_assets\n        };",
+    target:
+      "        let cap_basis = if anchored > 0 && anchored < total_assets {\n            anchored\n        } else {\n            total_assets\n        };",
     replace: "        let _ = anchored;\n        let cap_basis = total_assets;",
     filter: "test_morpho_v2_first_total_assets_blocks_same_ledger_flash_cap_bypass",
   },
@@ -43,30 +44,38 @@ const MUTANTS = [
   },
   {
     id: "M06_TIMELOCK_BYPASS",
+    file: "performance_fee.rs", // the timelock reduction has the same check
     desc: "Bypass TimelockNotElapsed check in accept_fee_increase",
-    target: "if env.ledger().timestamp() < executable_at {\n            return Err(RouterError::TimelockNotElapsed);\n        }",
-    replace: "if false && env.ledger().timestamp() < executable_at {\n            return Err(RouterError::TimelockNotElapsed);\n        }",
+    target:
+      "if env.ledger().timestamp() < executable_at {\n            return Err(RouterError::TimelockNotElapsed);\n        }",
+    replace:
+      "if false && env.ledger().timestamp() < executable_at {\n            return Err(RouterError::TimelockNotElapsed);\n        }",
     filter: "test_lifecycle_fee_asymmetric_timelock_and_idle_buffer_bounds",
   },
   {
     id: "M07_READ_ONLY_REENTRANCY",
     desc: "Disable ReentrancyLock read-only NAV view guard",
     target: "        if locked {\n            return Err(RouterError::Reentrancy);\n        }\n        Ok(())",
-    replace: "        if false && locked {\n            return Err(RouterError::Reentrancy);\n        }\n        Ok(())",
+    replace:
+      "        if false && locked {\n            return Err(RouterError::Reentrancy);\n        }\n        Ok(())",
     filter: "test_security_read_only_reentrancy_blocked_on_nav_views",
   },
   {
     id: "M08_PAUSED_DEPOSIT_GUARD",
     desc: "Allow deposits while vault is emergency paused",
-    target: "fn deposit_core(\n        env: &Env,\n        user: Address,\n        amount: i128,\n        min_shares_out: i128,\n    ) -> Result<i128, RouterError> {\n        if Self::is_paused(env) {\n            return Err(RouterError::Paused);\n        }",
-    replace: "fn deposit_core(\n        env: &Env,\n        user: Address,\n        amount: i128,\n        min_shares_out: i128,\n    ) -> Result<i128, RouterError> {\n        if false && Self::is_paused(env) {\n            return Err(RouterError::Paused);\n        }",
+    target:
+      "fn deposit_core(\n        env: &Env,\n        user: Address,\n        amount: i128,\n        min_shares_out: i128,\n    ) -> Result<i128, RouterError> {\n        if Self::is_paused(env) {\n            return Err(RouterError::Paused);\n        }",
+    replace:
+      "fn deposit_core(\n        env: &Env,\n        user: Address,\n        amount: i128,\n        min_shares_out: i128,\n    ) -> Result<i128, RouterError> {\n        if false && Self::is_paused(env) {\n            return Err(RouterError::Paused);\n        }",
     filter: "test_emergency_pause_blocks_deposit_allows_withdraw",
   },
   {
     id: "M09_PQ_DEADLINE",
     desc: "Disable CAP-87 SignatureExpired deadline check",
-    target: "if env.ledger().timestamp() > deadline {\n            return Err(RouterError::SignatureExpired);\n        }",
-    replace: "if false && env.ledger().timestamp() > deadline {\n            return Err(RouterError::SignatureExpired);\n        }",
+    target:
+      "if env.ledger().timestamp() > deadline {\n            return Err(RouterError::SignatureExpired);\n        }",
+    replace:
+      "if false && env.ledger().timestamp() > deadline {\n            return Err(RouterError::SignatureExpired);\n        }",
     filter: "test_uat_hack_cap87_expired_deadline_and_wrong_nonce_pq_pause_rejected",
   },
   {
@@ -169,52 +178,76 @@ const MUTANTS = [
   },
 ];
 
-const original = readFileSync(LIB_PATH, "utf8");
-const hasCRLF = original.includes("\r\n");
-const normOriginal = original.replace(/\r\n/g, "\n");
+// Every source file except the tests, in a fixed order.
+const sources = readdirSync(SRC_DIR, { recursive: true })
+  .map(String)
+  .filter((f) => f.endsWith(".rs") && !f.startsWith("test"))
+  .sort()
+  .map((f) => ({ path: join(SRC_DIR, f), original: readFileSync(join(SRC_DIR, f), "utf8") }));
+
+// Line breaks and indentation in a target do not have to match the formatter's.
+const pattern = (target) =>
+  new RegExp(
+    target
+      .trim()
+      .split(/\s+/)
+      .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("\\s+"),
+  );
+
+const find = (m) => sources.filter((s) => (!m.file || s.path.endsWith(m.file)) && pattern(m.target).test(s.original));
+
+if (process.argv.includes("--check")) {
+  for (const m of MUTANTS) {
+    const hits = find(m).map((s) => s.path.slice(SRC_DIR.length + 1));
+    console.log(m.id, hits.join(", ") || "NOT FOUND");
+  }
+  process.exit(0);
+}
 
 let killed = 0;
 let survived = 0;
 
-try {
-  for (const m of MUTANTS) {
-    if (!normOriginal.includes(m.target)) {
-      console.error(`[ERROR] Target not found for ${m.id}`);
+for (const m of MUTANTS) {
+  const hits = find(m);
+  if (hits.length !== 1) {
+    console.error(`[ERROR] Target found in ${hits.length} files for ${m.id}`);
+    process.exitCode = 1;
+    break;
+  }
+  const [source] = hits;
+  writeFileSync(
+    source.path,
+    source.original.replace(pattern(m.target), () => m.replace),
+    "utf8",
+  );
+
+  const t0 = Date.now();
+  try {
+    const out = execSync(`cargo test -p vane-router ${m.filter}`, {
+      cwd: CONTRACTS_DIR,
+      stdio: "pipe",
+      encoding: "utf8",
+    });
+    if (out.includes("0 passed; 0 failed")) {
+      console.error(`[ERROR] Filter matched 0 tests for ${m.id}: ${m.filter}`);
       process.exitCode = 1;
       break;
     }
-    const mutated = normOriginal.replace(m.target, m.replace);
-    writeFileSync(LIB_PATH, hasCRLF ? mutated.replace(/\n/g, "\r\n") : mutated, "utf8");
-
-    const t0 = Date.now();
-    try {
-      const out = execSync(`cargo test -p vane-router ${m.filter}`, {
-        cwd: CONTRACTS_DIR,
-        stdio: "pipe",
-        encoding: "utf8",
-      });
-      if (out.includes("0 passed; 0 failed")) {
-        console.error(`[ERROR] Filter matched 0 tests for ${m.id}: ${m.filter}`);
-        process.exitCode = 1;
-        break;
-      }
-      survived += 1;
-      console.error(`[SURVIVED] ${m.id} (${Date.now() - t0}ms): ${m.desc}`);
-    } catch (err) {
-      // Only a failing test kills a mutant. A compile error proves nothing.
-      if (!String(err.stdout).includes("test result: FAILED")) {
-        console.error(`[ERROR] ${m.id} did not reach the test: ${String(err.stderr).slice(-400)}`);
-        process.exitCode = 1;
-        break;
-      }
-      killed += 1;
-      console.log(`[KILLED]   ${m.id} (${Date.now() - t0}ms): ${m.desc}`);
-    } finally {
-      writeFileSync(LIB_PATH, original, "utf8");
+    survived += 1;
+    console.error(`[SURVIVED] ${m.id} (${Date.now() - t0}ms): ${m.desc}`);
+  } catch (err) {
+    // Only a failing test kills a mutant. A compile error proves nothing.
+    if (!String(err.stdout).includes("test result: FAILED")) {
+      console.error(`[ERROR] ${m.id} did not reach the test: ${String(err.stderr).slice(-400)}`);
+      process.exitCode = 1;
+      break;
     }
+    killed += 1;
+    console.log(`[KILLED]   ${m.id} (${Date.now() - t0}ms): ${m.desc}`);
+  } finally {
+    writeFileSync(source.path, source.original, "utf8");
   }
-} finally {
-  writeFileSync(LIB_PATH, original, "utf8");
 }
 
 console.log(`\n=== MUTATION SCORE: ${killed}/${MUTANTS.length} KILLED (${survived} SURVIVED) ===`);

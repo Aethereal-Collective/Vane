@@ -1,8 +1,8 @@
 #![no_std]
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
-    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
-    vec, Address, Env, IntoVal, String, Symbol, Val, Vec,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
+    panic_with_error, token, vec, Address, Env, IntoVal, String, Symbol, Val, Vec,
 };
 
 const REHEARSAL_BPS_BITS: u32 = 14; // 0..=10_000 fits below the salt
@@ -521,11 +521,17 @@ impl VaneDefindexAdapter {
         let mut claimed = Self::query_live_assets(&env)?;
         if amount > 0 {
             Self::deposit(env.clone(), amount)?;
-            claimed = claimed.checked_add(amount).ok_or(DefindexAdapterError::Overflow)?;
+            claimed = claimed
+                .checked_add(amount)
+                .ok_or(DefindexAdapterError::Overflow)?;
         }
         let recovered = Self::emergency_unwind(env.clone())?;
         let bps = if claimed > 0 {
-            (recovered.checked_mul(10_000).ok_or(DefindexAdapterError::Overflow)? / claimed).clamp(0, 10_000)
+            (recovered
+                .checked_mul(10_000)
+                .ok_or(DefindexAdapterError::Overflow)?
+                / claimed)
+                .clamp(0, 10_000)
         } else {
             10_000
         };

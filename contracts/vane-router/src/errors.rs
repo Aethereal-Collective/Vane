@@ -1,0 +1,52 @@
+//! Error codes. They are part of the public interface: never reuse or renumber one.
+
+use soroban_sdk::contracterror;
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum RouterError {
+    NotInitialized = 1,
+    Unauthorized = 2,
+    Paused = 3,
+    InvalidAmount = 4,
+    InvalidConfig = 5,
+    AdapterAlreadyExists = 6,
+    AdapterNotFound = 7,
+    MaxAdaptersReached = 8,
+    AdapterNotActive = 9,
+    CapExceeded = 10,
+    UtilizationTooHigh = 11,
+    InsufficientShares = 12,
+    InsufficientLiquidity = 13,
+    SameAdapter = 14,
+    Overflow = 15,
+    PriceDeviationExceeded = 16,
+    NoPendingRedeem = 17,
+    InsufficientAllowance = 18,
+    TimelockRequired = 19,
+    TimelockNotElapsed = 20,
+    NoPendingCap = 21,
+    Reentrancy = 22,
+    SlippageExceeded = 23,
+    NoPendingOwner = 24,
+    NoPendingTimelock = 25,
+    NoPendingFee = 26,
+    PqKeyNotConfigured = 27,
+    InvalidPqNonce = 28,
+    SignatureExpired = 29,
+    DepositLimitExceeded = 30,
+    GroupCapExceeded = 31,
+    DeallocateNotPermitted = 32,
+    NoPendingUpgrade = 33,
+    OracleDepeg = 34,
+    OracleStale = 35,
+    OracleDivergence = 36,
+    NoSurplusAvailable = 37,
+    QuarantineNotFound = 38,
+    NoPendingGuardian = 39,
+    CooldownActive = 40,
+    SelectorAbdicated = 41,
+    ExitNotProven = 42,
+    VaultNotDegraded = 43,
+}

@@ -54,10 +54,7 @@ impl MockSoroswapPair {
     }
 
     pub fn balance(env: Env, id: Address) -> i128 {
-        env.storage()
-            .instance()
-            .get(&PairKey::Lp(id))
-            .unwrap_or(0)
+        env.storage().instance().get(&PairKey::Lp(id)).unwrap_or(0)
     }
 
     pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
@@ -106,7 +103,9 @@ impl MockSoroswapPair {
         env.storage()
             .instance()
             .set(&PairKey::Lp(to), &(prev + liq));
-        env.storage().instance().set(&PairKey::TotalSupply, &(ts + liq));
+        env.storage()
+            .instance()
+            .set(&PairKey::TotalSupply, &(ts + liq));
         env.storage().instance().set(&PairKey::R0, &b0);
         env.storage().instance().set(&PairKey::R1, &b1);
         liq
@@ -121,7 +120,9 @@ impl MockSoroswapPair {
         env.storage()
             .instance()
             .set(&PairKey::Lp(env.current_contract_address()), &0i128);
-        env.storage().instance().set(&PairKey::TotalSupply, &(ts - liq));
+        env.storage()
+            .instance()
+            .set(&PairKey::TotalSupply, &(ts - liq));
         let t0 = Self::token_0(env.clone());
         let t1 = Self::token_1(env.clone());
         TokenClient::new(&env, &t0).transfer(&env.current_contract_address(), &to, &a0);
@@ -139,8 +140,12 @@ fn test_soroswap_adapter_deposit_withdraw_and_unwind() {
 
     let admin = Address::generate(&env);
     let router = Address::generate(&env);
-    let t0 = env.register_stellar_asset_contract_v2(admin.clone()).address();
-    let t1 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let t0 = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
+    let t1 = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
     let t0_admin = StellarAssetClient::new(&env, &t0);
     let t1_admin = StellarAssetClient::new(&env, &t1);
 
@@ -220,8 +225,12 @@ fn test_soroswap_oracle_fair_lp_and_flash_manipulation_guard() {
     let router = Address::generate(&env);
     let attacker = Address::generate(&env);
 
-    let t0 = env.register_stellar_asset_contract_v2(admin.clone()).address();
-    let t1 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let t0 = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
+    let t1 = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
     let t0_admin = StellarAssetClient::new(&env, &t0);
     let t1_admin = StellarAssetClient::new(&env, &t1);
 
@@ -292,8 +301,12 @@ fn test_soroswap_stale_oracle_and_admin_transfer() {
     let admin = Address::generate(&env);
     let new_admin = Address::generate(&env);
     let router = Address::generate(&env);
-    let t0 = env.register_stellar_asset_contract_v2(admin.clone()).address();
-    let t1 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let t0 = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
+    let t1 = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
     StellarAssetClient::new(&env, &t0).mint(&t0, &1_000_0000000);
     let pair_id = env.register(MockSoroswapPair, ());
     let pair = MockSoroswapPairClient::new(&env, &pair_id);
@@ -378,13 +391,21 @@ fn test_rehearse_exit_reports_round_trip_cost_and_rolls_back() {
     env.mock_all_auths_allowing_non_root_auth();
     let admin = Address::generate(&env);
     let router = env.register(CallerRouter, ());
-    let t0 = env.register_stellar_asset_contract_v2(admin.clone()).address();
-    let t1 = env.register_stellar_asset_contract_v2(admin.clone()).address();
+    let t0 = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
+    let t1 = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
     let pair_id = env.register(MockSoroswapPair, ());
     StellarAssetClient::new(&env, &t0).mint(&pair_id, &10_000_0000000);
     StellarAssetClient::new(&env, &t1).mint(&pair_id, &10_000_0000000);
     MockSoroswapPairClient::new(&env, &pair_id).init(
-        &t0, &t1, &10_000_0000000, &10_000_0000000, &10_000_0000000,
+        &t0,
+        &t1,
+        &10_000_0000000,
+        &10_000_0000000,
+        &10_000_0000000,
     );
     let id = env.register(
         VaneSoroswapAdapter,

@@ -4,7 +4,7 @@ User acceptance testing across 6 test categories (**Normal**, **Edge**, **Specia
 
 ## 1. Execution Summary
 
-Contracts, live testnet checks, verifier, web units, packages and the build were run again on 1 January 2027. Injected faults and the browser suites are from 30 December 2026. The pause and redemption queue run on a disposable vault dates from 29 December.
+Contracts, live testnet checks, verifier, injected faults, web units, packages and the build were run again on 1 January 2027. The browser suites are from 30 December 2026. The pause and redemption queue run on a disposable vault dates from 29 December.
 
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |
@@ -76,7 +76,7 @@ Contracts, live testnet checks, verifier, web units, packages and the build were
 
 ## 4. Mutation Testing (23/23 Killed)
 
-Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 23 targeted security/accounting mutations into `contracts/vane-router/src/lib.rs` and verifying each is caught by `cargo test`. Notably, `M04_MAX_RATE_VELOCITY` caught and led to fixing a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
+Automated fault-injection suite (`scripts/mutation_test.mjs`) injecting 23 targeted security/accounting mutations into the source files of `contracts/vane-router/src` and verifying each is caught by `cargo test`. Notably, `M04_MAX_RATE_VELOCITY` caught and led to fixing a real edge-case bug in `current_locked_profit` when `ProfitUnlockPeriod == 0`.
 
 | Mutant ID | Injected Fault | Target Guard | Result |
 | :--- | :--- | :--- | :--- |
