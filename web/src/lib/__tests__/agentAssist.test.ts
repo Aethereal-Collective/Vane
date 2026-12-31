@@ -246,6 +246,17 @@ describe("Vane Agent MCP Assistant (agentAssist.ts)", () => {
     expect(reply.text).toContain("8.7412 vUSDC");
     expect(reply.text).toContain("0.38%");
     expect(reply.toolTraces[0].summary).toBe("Direct Pool (8.7412 vUSDC)");
+    expect(reply.text).toContain("1 atomic transaction");
+
+    const orderBook = await runVaneAgentTurn("Quote 50 XLM to vUSDC Zap", {
+      activeVaultId: "xlm",
+      walletAddr: "",
+      mcpCall: vi.fn(async () => ({
+        bestRoute: { kind: "sdex", transactions: 2, estimatedShares: 5.4497, priceImpactPct: 0 },
+      })),
+    });
+    expect(orderBook.text).toContain("Stellar order book, est. 5.4497 vUSDC");
+    expect(orderBook.text).toContain("2 transactions: swap, then deposit");
   });
 
   it("streams Chat SDK SSE response with data-task, text, and data-card from handleVaneChatRequest", async () => {

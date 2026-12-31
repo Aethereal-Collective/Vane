@@ -310,6 +310,7 @@ const ROUTE_KIND_LABELS: Record<string, string> = {
   direct: "Direct Pool",
   multi_hop: "2-Hop Smart Route",
   split: "Split Smart Route",
+  sdex: "Stellar order book",
 };
 
 export function extractSmartRouteSummary(d: Record<string, unknown>): {
@@ -317,6 +318,7 @@ export function extractSmartRouteSummary(d: Record<string, unknown>): {
   estimatedShares: number;
   priceImpactPct: number;
   amountOut: number;
+  transactions: number;
 } {
   const best =
     d.bestRoute && typeof d.bestRoute === "object" && !Array.isArray(d.bestRoute)
@@ -342,6 +344,7 @@ export function extractSmartRouteSummary(d: Record<string, unknown>): {
     estimatedShares: Number.isFinite(estimatedShares) ? estimatedShares : 0,
     priceImpactPct: Number.isFinite(priceImpactPct) ? priceImpactPct : 0,
     amountOut: Number.isFinite(amountOut) ? amountOut : 0,
+    transactions: rawKind === "sdex" ? 2 : 1,
   };
 }
 
@@ -939,7 +942,7 @@ export async function runVaneAgentTurn(
       const sharesOut = s.estimatedShares.toFixed(4);
       const impact = s.priceImpactPct.toFixed(2);
       return {
-        text: `Live Smart Route quote for ${amountStr} ${assetLabel(fromVault)} into ${vaultLabel(toVault)}: ${s.routeName}, est. ${sharesOut} ${vaultLabel(toVault)} (${impact}% price impact) in 1 atomic transaction.`,
+        text: `Live Smart Route quote for ${amountStr} ${assetLabel(fromVault)} into ${vaultLabel(toVault)}: ${s.routeName}, est. ${sharesOut} ${vaultLabel(toVault)} (${impact}% price impact) in ${s.transactions === 2 ? "2 transactions: swap, then deposit" : "1 atomic transaction"}.`,
         toolTraces: traces,
         actions: [
           {

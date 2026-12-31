@@ -17,7 +17,7 @@ Yield pages show a rate, not whether you can leave. On 22 February 2026 the Yiel
 It has not been audited. The live testnet vaults run the latest contract code since 30 December 2026.
 
 ## 4. Milestones (12 weeks)
-1. **Weeks 1 to 4, ready for audit.** Add a second keeper with its own mainnet allocator key, host the indexer, freeze the code.
+1. **Weeks 1 to 4, ready for audit.** Add a price oracle for two-asset pools and a second keeper with its own mainnet allocator key, host the indexer, freeze the code.
 2. **Weeks 5 to 8, external audit.** One Soroban audit firm covers the router and all adapters. Findings are fixed and the report is published.
 3. **Weeks 9 to 12, capped mainnet launch.** vXLM only, with a deposit limit, multisig roles and one wallet partner through `deposit_with_partner`. The limit rises only after a month without an incident.
 

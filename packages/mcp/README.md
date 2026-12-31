@@ -56,7 +56,7 @@ The bridge is not on npm. Build it from this repository first: `cd packages/mcp 
 6. `get_vault_history`: Historical Soroban deposit, withdraw, rebalance, and harvest events.
 7. `preview_deposit`: Live `preview_deposit` simulation for any vault.
 8. `preview_withdraw`: Live `preview_redeem` simulation and instant idle buffer check.
-9. `quote_smart_route`: Direct vs 2-Hop vs Split cross-asset Zap-In routing quote via `VaneZapper` v2.
+9. `quote_smart_route`: Compares Direct, 2-Hop and Split routes via `VaneZapper` v2 with the Stellar order book. The order book route takes 2 transactions.
 10. `get_fx_rates`: Live global FX rates across 166 ISO-4217 currencies.
 11. `get_protocol30_status`: Live 24h timelock, CAP-87 ML-DSA-65 nonce, CAP-84 muxed volume, and Reflector oracle health.
 12. `build_deposit_xdr`: Unsigned Soroban deposit XDR (with optional CAP-84 `muxedId`).

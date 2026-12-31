@@ -1,8 +1,10 @@
 # Vane
 
-**A yield vault on Stellar that funds a pool only after it has tested the way out.**
+**Yield on your XLM, without having to choose or watch the pools yourself.**
 
-You deposit XLM once. Vane spreads it across Blend, DeFindex, Soroswap and Aquarius. Before a pool receives money, the contract rehearses the full trip on-chain: deposit, withdraw everything, count what came back, undo it all. A pool that returns less than 99% gets nothing.
+You deposit XLM once. Vane spreads it across Blend, DeFindex, Soroswap and Aquarius. Every 30 minutes a keeper compares the approved pools on yield and risk, and moves money when another one is clearly better.
+
+The contract sets the limits: each pool has a cap, and a pool gets money only after it passes an exit test. The contract deposits, withdraws everything, counts what came back and undoes it all. A pool that returns less than 99% gets nothing.
 
 - **App:** https://vane.aethereal.top (Stellar testnet, no wallet needed to look around)
 - **Main vault, vXLM:** [`CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`](https://stellar.expert/explorer/testnet/contract/CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3)
@@ -10,15 +12,15 @@ You deposit XLM once. Vane spreads it across Blend, DeFindex, Soroswap and Aquar
 
 ![The live exit test. One Soroswap pool was refused because nothing came back.](docs/images/exit-test.png)
 
-The live vEUR vault above has refused a real Soroswap pool: the test recovered 0.00%, so the contract sent it nothing. [See one refusal on Stellar Expert](https://stellar.expert/explorer/testnet/tx/e9c8df6fef8bf986bcbe692d126639ce68a2b6035f5b5e3c439bb03942cfa9d2).
+The test has already refused a real Soroswap pool in our live vEUR vault: the test recovered 0.00%, so the contract sent it nothing. [See one refusal on Stellar Expert](https://stellar.expert/explorer/testnet/tx/e9c8df6fef8bf986bcbe692d126639ce68a2b6035f5b5e3c439bb03942cfa9d2).
 
 ## The problem
 
-A yield page shows an APY. It does not show whether you can leave. In a lending pool, withdrawals are paid from whatever has not been borrowed, so a deposit can look healthy and still be stuck.
+To earn yield on XLM you have to pick a pool, judge how risky it is, and keep checking, because rates and risks change. Most people do not have time for that.
 
-On 22 February 2026 the YieldBlox pool on Blend was exploited. In one transaction, free USDC in the pool fell from 1,456,498 to 456,300. Anyone with a larger position than what remained could no longer leave in full.
+The APY does not help much with the risk part. It does not show whether you can leave: in a lending pool, withdrawals are paid from whatever has not been borrowed, so a deposit can look healthy and still be stuck. On 22 February 2026 the YieldBlox pool on Blend was exploited. In one transaction, free USDC in the pool fell from 1,456,498 to 456,300. Anyone with a larger position than what remained could no longer leave in full.
 
-Vane is for XLM holders who want yield without watching pool utilization every day, and for wallets that want to offer that yield without writing their own risk checks.
+Vane does that work for two groups: XLM holders who want yield without the daily checking, and wallets that want to offer it without writing their own risk checks.
 
 ## How it works
 
@@ -35,7 +37,7 @@ flowchart LR
 
 1. **Deposit.** You receive vXLM shares. If a pool has room under its cap, the same transaction tests its exit and funds it. Otherwise the money waits in cash.
 2. **Rehearse.** The adapter runs the full trip and then always fails, so Soroban rolls back every step. A one-time random number stops a pool from returning a made-up passing score.
-3. **Rebalance.** A keeper on our server checks every vault each 30 minutes. It cannot add a pool or go past a cap.
+3. **Rebalance.** A keeper on our server checks every vault each 30 minutes. It ranks the approved pools by yield, marks down the riskier and busier ones, and moves money when the gain is large enough. It cannot add a pool or go past a cap.
 4. **Leave.** Withdrawals are paid from cash first, then from the pools. If a pool breaks completely, `withdraw_degraded` still lets you take your share of everything else.
 
 Four separate keys run the vault. Raising a cap or a fee, or upgrading the contract, waits 24 hours. Cutting a cap takes effect at once.
@@ -43,7 +45,7 @@ Four separate keys run the vault. Raising a cap or a fee, or upgrading the contr
 ## Check it yourself in one minute
 
 1. Open the [app](https://vane.aethereal.top) and scroll to **We test the way out before your money goes in**. The table is a live rehearsal. Choose vEUR at the top of the page to see the refused pool.
-2. Open **Safety controls** and press **Run Live On-Chain Attack Lab**. It tries five attacks against the live contract, two of which are the owner doubling the fee and the curator switching off the exit test. Each result shows the contract's own error.
+2. Open **Safety controls** and press **Run Live On-Chain Attack Lab**. It simulates five attacks against the live contract, two of which are the owner doubling the fee and the curator switching off the exit test. Each result shows the contract's own error.
 
 ![Five attacks refused by the live contract](docs/images/attack-lab.png)
 
@@ -90,6 +92,18 @@ An injected fault counts as caught only when a test fails. A mutant that does no
 - **Deposits so far come from us and from our tests.**
 
 [The full list, with numbers](docs/EVIDENCE.md#limits-in-full)
+
+## What's next
+
+A 12-week plan from testnet to a capped mainnet launch. Each phase starts only when the one before it is done.
+
+| Phase | What we do | Done when |
+|---|---|---|
+| **1. Ready for audit** (weeks 1 to 4) | Add a price oracle for two-asset pools, run a second keeper with its own key, host the indexer, freeze the code | A large trade can no longer move the share price in our attack tests |
+| **2. External audit** (weeks 5 to 8) | A Soroban audit firm reviews the router and every adapter | Findings are fixed and the report is public |
+| **3. Capped mainnet launch** (weeks 9 to 12) | vXLM only, with a deposit limit, multisig roles and one wallet partner | One month without an incident. Only then does the limit rise |
+
+After that: vUSDC on mainnet with Circle USDC, and more wallets through the SDK and widget. vEUR stays experimental until it can earn without two-asset pools.
 
 ## For builders
 

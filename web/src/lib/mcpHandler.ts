@@ -326,7 +326,7 @@ export const MCP_TOOLS = [
   {
     name: "quote_smart_route",
     description:
-      "Evaluate Direct, 2-Hop, and Split cross-asset Zap-In routes on live Stellar pools via VaneZapper v2 and rank by best return and price impact.",
+      "Compare Direct, 2-Hop and Split routes through VaneZapper v2 with the Stellar order book, and return the one that gives the most vault shares. The order book route takes 2 transactions (swap, then deposit), the others take 1.",
     inputSchema: {
       type: "object",
       properties: {
@@ -551,6 +551,67 @@ async function fetchLiveFxSummary(): Promise<{
     count: Object.keys(rates).length,
     rates,
   };
+}
+
+const HORIZON_TESTNET = "https://horizon-testnet.stellar.org";
+const CLASSIC_ASSETS: Record<VaultKey, string> = {
+  usdc: "USDC:GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56",
+  xlm: "native",
+  eur: "EURC:GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO",
+};
+
+/** The route the app also offers: swap on the Stellar order book, then deposit. Null when Horizon has no path. */
+async function quoteOrderBook(
+  rpcUrl: string,
+  routerId: string,
+  fromVault: VaultKey,
+  toVault: VaultKey,
+  amount: number
+) {
+  const [code, issuer] = CLASSIC_ASSETS[fromVault].split(":");
+  const bestOut = async (sourceAmount: number): Promise<number> => {
+    const params = new URLSearchParams({
+      source_amount: sourceAmount.toFixed(7),
+      destination_assets: CLASSIC_ASSETS[toVault],
+      source_asset_type: issuer ? "credit_alphanum4" : "native",
+      ...(issuer ? { source_asset_code: code, source_asset_issuer: issuer } : {}),
+    });
+    const res = await fetch(`${HORIZON_TESTNET}/paths/strict-send?${params}`, {
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return 0;
+    const json = (await res.json()) as {
+      _embedded?: { records?: Array<{ destination_amount?: string }> };
+    };
+    return Math.max(
+      0,
+      ...(json._embedded?.records ?? []).map((x) => Number(x.destination_amount) || 0)
+    );
+  };
+  try {
+    // A hundredth of the trade shows the price before the trade moves it.
+    const probe = Math.min(amount, Math.max(0.1, amount / 100));
+    const [amountOut, probeOut] = await Promise.all([
+      bestOut(amount),
+      bestOut(probe).catch(() => 0),
+    ]);
+    if (amountOut <= 0) return null;
+    const shares = await simSorobanRead<bigint>(rpcUrl, routerId, "preview_deposit", [
+      nativeToScVal(BigInt(Math.round(amountOut * STROOPS)), { type: "i128" }),
+    ]);
+    return {
+      kind: "sdex" as const,
+      transactions: 2,
+      amountOut,
+      estimatedShares: Number(shares) / STROOPS,
+      priceImpactPct:
+        probeOut > 0
+          ? Math.max(0, Math.round((1 - amountOut / amount / (probeOut / probe)) * 10_000) / 100)
+          : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function quoteSmartRouteOnChain(
@@ -946,22 +1007,27 @@ export async function handleMcpRpcRequest(
           },
         };
       }
-      const quote = await quoteSmartRouteOnChain(
-        rpcUrl,
-        env,
-        fromVault,
-        toVault,
-        amount,
-        slippageBps
-      );
+      const [quote, orderBook] = await Promise.all([
+        quoteSmartRouteOnChain(rpcUrl, env, fromVault, toVault, amount, slippageBps),
+        quoteOrderBook(
+          rpcUrl,
+          resolveVaultParam(toVault, env).routerId,
+          fromVault,
+          toVault,
+          amount
+        ),
+      ]);
       payload = {
         zapperId: quote.zapperId,
         fromAsset: quote.fromAsset,
         toVault: quote.toVault,
         amountIn: quote.amountIn,
         slippageBps: quote.slippageBps,
-        bestRoute: quote.bestRoute,
-        candidates: quote.candidates,
+        bestRoute:
+          orderBook && orderBook.estimatedShares > quote.bestRoute.estimatedShares
+            ? orderBook
+            : { ...quote.bestRoute, transactions: 1 },
+        candidates: { ...quote.candidates, orderBook },
       };
     } else if (toolName === "get_fx_rates") {
       const fx = await fetchLiveFxSummary();
