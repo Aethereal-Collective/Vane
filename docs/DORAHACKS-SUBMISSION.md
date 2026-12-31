@@ -10,6 +10,14 @@ You deposit XLM once. Vane spreads it across Blend, DeFindex, Soroswap and Aquar
 
 It is built for two groups: XLM holders who want yield without the daily checking, and wallets that want to offer that yield without writing their own risk checks.
 
+## What is new
+
+Yield vaults already exist, on Stellar and on other chains. We have not found another one that makes the contract prove it can withdraw before it funds a pool.
+
+- **The exit test runs inside the contract.** It deposits, withdraws everything, counts what came back, and undoes it all. Nobody has to trust our server.
+- **It has already refused a real pool.** In our live vEUR vault, 0.00% came back from a Soroswap pool, so the contract sent it nothing.
+- **Compared with using DeFindex directly:** its public docs do not describe an exit test before funding, a cap per pool in the contract, or a delay on manager actions. Vane has all three, and uses DeFindex as one of its pools.
+
 ## How it works
 
 1. **Deposit.** You receive vXLM shares. If a pool has room under its cap, the same transaction tests its exit and funds it. Otherwise the money waits in cash.

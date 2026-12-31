@@ -23,6 +23,14 @@ The APY does not help much with the risk part. It does not show whether you can 
 
 Vane does that work for two groups: XLM holders who want yield without the daily checking, and wallets that want to offer it without writing their own risk checks.
 
+## What is new
+
+Yield vaults already exist, on Stellar and on other chains. We have not found another one that makes the contract prove it can withdraw before it funds a pool.
+
+- **The exit test runs inside the contract.** It deposits, withdraws everything, counts what came back, and undoes it all. Nobody has to trust our server.
+- **It has already refused a real pool.** In our live vEUR vault, 0.00% came back from a Soroswap pool, so the contract sent it nothing.
+- **Compared with using DeFindex directly:** its public docs do not describe an exit test before funding, a cap per pool in the contract, or a delay on manager actions. Vane has all three, and uses DeFindex as one of its pools.
+
 ## How it works
 
 ```mermaid
