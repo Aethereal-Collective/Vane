@@ -57,6 +57,7 @@ Main contract: [vXLM on Stellar Expert](https://stellar.expert/explorer/testnet/
 
 - Testnet only, and not audited. Deposits so far come from us and our tests.
 - The exit test describes the present moment. It does not stop later price moves or impermanent loss.
+- The exit test starts with our own deposit, which could hide a lending pool with no free cash. On Blend the contract also reads live utilization and stops at a limit. On DeFindex the utilization is entered by the curator, so a first deposit there does not have that second check.
 - Two-asset pools are priced from the pool itself, without an oracle. This must be solved before mainnet.
 - Only Blend's rate is read live. The others are curator estimates, and the app labels them that way.
 - vEUR is experimental.

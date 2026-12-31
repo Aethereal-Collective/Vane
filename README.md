@@ -86,6 +86,7 @@ An injected fault counts as caught only when a test fails. A mutant that does no
 
 - **Not audited.** Do not use it with real money.
 - **A rehearsal describes this moment.** It does not stop a price from moving later, and it does not remove impermanent loss.
+- **A first deposit into DeFindex has one check less.** The exit test starts with our own deposit, which could hide a lending pool with no free cash. On Blend the contract also reads live utilization and stops at a limit. On DeFindex the utilization is entered by the curator, so a first deposit there does not have that second check.
 - **Two-asset pools are priced from the pool itself, without an oracle.** Someone with enough capital can push that price for a moment and profit from other depositors. This must be solved before mainnet.
 - **Only Blend's rate is read live.** The other rates are curator estimates, and the app labels them that way.
 - **Very large withdrawals can need several transactions.**

@@ -46,6 +46,7 @@ DeFindex column: [public docs](https://docs.defindex.io), read December 2026.
 ## Limits in full
 
 - **Not audited.** Do not use it with real money.
+- **A first deposit into DeFindex has one check less.** The exit test starts with our own deposit, which could hide a lending pool with no free cash. On Blend the contract also reads live utilization and stops at a limit. On DeFindex the utilization is entered by the curator, so a first deposit there does not have that second check. Once the vault holds a position there, the test must withdraw that position too.
 - **A rehearsal describes this moment.** It does not stop a price from moving later, and it does not remove impermanent loss in two-asset pools.
 - **Full size or nothing.** The rehearsal withdraws the whole position at once. A pool that could pay half scores zero.
 - **Only Blend's rate is read live.** Rates for the other venues are curator estimates and the app labels them that way. It also shows the actual gain or loss of each position.
