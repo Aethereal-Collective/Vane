@@ -98,7 +98,7 @@ export function LegalPortal({
           .replace(/^https?:\/\/(x\.com|twitter\.com)\//, "")
           .replace(/^@/, "")
           .replace(/\/+$/, "");
-        return normalized === "aethereal_co" || normalized === "usevane" || normalized === "vanefinance"
+        return normalized === "vaneyield" || normalized === "aethereal_co" || normalized === "usevane" || normalized === "vanefinance"
           ? "verified"
           : "unverified";
       }

@@ -35,4 +35,4 @@ The fee is 10% of gains above the highest past share price. At a 5% yearly yield
 - App: https://vane.aethereal.top
 - Website: https://aethereal.top/
 - Discord: https://discord.gg/aethereal
-- X: https://x.com/aethereal_co
+- X: https://x.com/vaneyield

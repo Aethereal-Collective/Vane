@@ -5,8 +5,8 @@ NETWORK_PASSPHRASE = "Test SDF Network ; September 2015"
 ORG_NAME = "Vane"
 ORG_URL = "https://vane.aethereal.top"
 ORG_LOGO = "https://vane.aethereal.top/favicon.svg"
-ORG_DESCRIPTION = "Curated yield vaults on Stellar that fund a venue only after rehearsing the full withdrawal."
-ORG_TWITTER = "aethereal_co"
+ORG_DESCRIPTION = "Good yield, without the homework. Vane compares the pools, moves your money when another is clearly better, and tests the exit before funding any of them."
+ORG_TWITTER = "vaneyield"
 ORG_GITHUB = "Aethereal-Collective"
 
 [[CURRENCIES]]
