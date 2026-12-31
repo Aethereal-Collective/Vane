@@ -1,14 +1,14 @@
 # PRD: Vane (Curated Yield Vaults on Stellar)
 
 ## 1. Problem
-A yield page shows a rate. It does not show whether you can leave.
-1. In a lending pool, withdrawals are paid from whatever has not been borrowed. A deposit can look healthy and still be stuck.
-2. The facts that decide this (utilization, backstop, pool depth, issuer flags) sit in raw contract state that few people read.
-3. Rates and risks move, so spreading money by hand needs constant attention and many transactions.
+Earning a good and reasonably safe yield on XLM takes work that most people do not have time for.
+1. Someone has to pick a pool, and then keep checking it, because rates and risks move. Spreading money by hand also takes many transactions.
+2. The facts that show the risk (utilization, backstop, pool depth, issuer flags) sit in raw contract state that few people read.
+3. The rate does not show whether you can leave. In a lending pool, withdrawals are paid from whatever has not been borrowed, so a deposit can look healthy and still be stuck.
 
-**Main user:** an XLM holder who wants yield without checking pool utilization every day. **Second user:** a wallet that wants to offer that yield without writing its own risk checks.
+**Main user:** an XLM holder who wants yield without choosing pools or checking them every day. **Second user:** a wallet that wants to offer that yield without writing its own risk checks.
 
-**Promise:** Vane only puts money where it has just proved it can get it back out.
+**Promise:** Good yield, without the homework. Vane compares the pools, moves the money when another one is clearly better, and tests the exit before funding any of them.
 
 ## 2. Product
 - **One deposit, several venues.** The user deposits one asset and receives vault shares. The contract spreads vXLM deposits across Blend, DeFindex, Soroswap and Aquarius within a cap for each one.
@@ -45,4 +45,6 @@ Taken from what Morpho asks of apps that list its vaults, and from how YO explai
 ## 6. Not ready
 - No external audit. Mainnet waits for it.
 - The keeper runs on one server, one cycle every 30 minutes, with no second copy if that server stops. Deposits and withdrawals do not depend on it. Mainnet needs its own allocator key.
+- Two-asset pools are priced from the pool itself, without an oracle. Mainnet needs two independent price sources.
+- A first deposit into DeFindex has one check less than Blend. On Blend the contract also reads live utilization. On DeFindex the curator enters it, so the exit test could miss a lending pool with no free cash. The 35% cap limits the loss.
 - Only Blend reports a live rate. The other rates are curator estimates and the app labels them that way.

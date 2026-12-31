@@ -1,10 +1,10 @@
-# UAT: Vane Battle-Tested E2E Verification Matrix
+# UAT: Vane Verification Matrix
 
-Full battle-tested User Acceptance Testing across all 6 test categories (**Normal**, **Edge**, **Special**, **Unwanted**, **Hack**, **Exploit**) covering Smart Contracts (`contracts/`), Live Stellar Testnet RPC (`scripts/uat_live_testnet.mjs`), and Frontend Risk/Router (`web/src/lib/__tests__/`).
+User acceptance testing across 6 test categories (**Normal**, **Edge**, **Special**, **Unwanted**, **Hack**, **Exploit**) covering Smart Contracts (`contracts/`), Live Stellar Testnet RPC (`scripts/uat_live_testnet.mjs`), and Frontend Risk/Router (`web/src/lib/__tests__/`).
 
 ## 1. Execution Summary
 
-Results from 30 December 2026. The pause and redemption queue run on a disposable vault dates from 29 December.
+Contracts, live testnet checks, verifier, web units, packages and the build were run again on 1 January 2027. Injected faults and the browser suites are from 30 December 2026. The pause and redemption queue run on a disposable vault dates from 29 December.
 
 | Layer | Command | Scope | Result |
 | :--- | :--- | :--- | :--- |

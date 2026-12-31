@@ -518,7 +518,7 @@ const riskGraph = await paid.json();`;
                 </CardHeader>
                 <CardContent className="space-y-5 p-5 text-sm leading-relaxed text-[var(--fg-body)]">
                   <p>
-                    Vane is a curated multi-vault yield router deployed on Stellar Soroban (Protocol 30) with isolated single-asset vaults (`vUSDC`, `vXLM`, `vEUR`). Instead of splitting capital manually across lending markets, vaults and AMMs, depositors hold one vault share token whose value follows the venues behind it.
+                    Vane earns yield on one deposit, so you do not have to choose or watch the pools yourself. A keeper compares the approved pools every 30 minutes and moves money when another one is clearly better. The contract caps each pool and tests the exit before funding it. There is one vault per asset (vXLM, vUSDC and vEUR), each with its own share token on Stellar Soroban.
                   </p>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">

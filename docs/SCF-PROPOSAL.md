@@ -1,10 +1,12 @@
 # Vane: Stellar Community Fund Proposal
 
 ## 1. Summary
-Vane is a curated yield vault on Stellar that funds a venue only after the contract has rehearsed the full withdrawal. The main vault takes XLM and spreads it across Blend, DeFindex, Soroswap and Aquarius within an on-chain cap for each one. It runs on testnet today.
+Vane gives people yield on their XLM without having to choose or watch the pools themselves. They deposit once. The vault spreads the money across Blend, DeFindex, Soroswap and Aquarius, and a keeper moves it when another pool is clearly better. The contract holds the limits: each pool has a cap, and none is funded before it passes a rehearsal of the full withdrawal. It runs on testnet today.
 
 ## 2. Problem
-Yield pages show a rate, not whether you can leave. On 22 February 2026 the YieldBlox pool on Blend was exploited, and in one transaction its free USDC fell from 1,456,498 to 456,300. Anyone still in the pool had to wait for what was left.
+To earn yield on XLM you have to pick a pool, judge how risky it is, and keep checking, because rates and risks change. Most people do not have time for that, and wallets that want to offer yield have to write their own risk checks.
+
+The rate alone does not show the risk. On 22 February 2026 the YieldBlox pool on Blend was exploited, and in one transaction its free USDC fell from 1,456,498 to 456,300. Anyone still in the pool had to wait for what was left.
 
 ## 3. What exists today
 - A vault contract with an exit rehearsal, a cap per venue, a 24-hour wait on every limit increase, and four separate roles.

@@ -110,6 +110,16 @@ After launch, in this order:
 2. **vUSDC on mainnet with Circle USDC.** CCTP lets people bring USDC from other chains.
 3. **More venues.** Curve, XOXNO and Templar are the first candidates. Each one has to pass the same exit test and gets its own cap.
 
+## How to run
+
+You need Node 22.12 or newer (22 or 24 LTS). From the repository root:
+
+```bash
+cd web && npm install && npm run dev
+```
+
+Open http://localhost:5173. No `.env` file is needed: the app uses the live testnet vaults. To deposit, use a wallet set to testnet, such as Varial. Without an AI key, V answers from live vault data with fixed wording. All optional settings are in [web/.env.example](web/.env.example).
+
 ## For builders
 
 | Path | Contents |

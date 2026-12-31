@@ -29,6 +29,12 @@ The first section is live. Everything under History is kept for reference only.
 - A venue with `max_util_bps` above 9,000 is refused by `add_adapter` with `#5`.
 - **UX and business audit (2026-12-29):** the public testnet RPC answers "preflight queue full" under load, so every read goes through `withRpcRetry`. Run the keeper after heavy testing, or the cash buffer and caps drift. On phones the menu button was pushed off screen: check the header at 360 px after any change. SCF, PRD and deck now describe the real product.
 
+## Product Message and App (2027-01-01)
+- **Message:** "Good yield, without the homework." The exit test is the proof behind it, not the headline.
+- **V's swap quotes** include the Stellar order book. On 1 January, 50 XLM was quoted at about 9.82 vUSDC that way, against 0.37 through the zapper pools.
+- **Known gap:** a first deposit into DeFindex has no live utilization check. See the limits in EVIDENCE.
+- **Wording:** the attack lab simulates its attacks and does not send them. Say that we have not found another protocol that rehearses the exit on chain, never that Vane is the first.
+
 # History
 
 ## Exit Rehearsal Deployment (2026-12-29, replaced on 2026-12-30)

@@ -73,6 +73,7 @@ Live: `vane-adapter-blend`, `vane-adapter-defindex`, `vane-adapter-soroswap`, `v
 - vXLM queues: supply = DeFindex, Blend, Soroswap, Soroswap bUSDC. Withdraw = the same order, then Aquarius. A withdrawal that empties Aquarius together with other venues exceeds the transaction budget, so callers split it.
 - Clients must add headroom to simulated `writeBytes`: the network counts entries that a rolled-back rehearsal touched, simulation does not. The CLI, keeper, SDK, MCP server and web app add 2,048 bytes. Any other client that calls `deposit` must do the same.
 - The vault picks its venue when the transaction runs. A deposit that lands first can change the pick, and Stellar rejects any entry the later transaction did not declare. The web app and MCP server therefore declare the entries of every venue, read by simulating `exit_leg` for each one. In a test with four simultaneous depositors, 5 of 12 deposits landed without this and 12 of 12 with it. The CLI, keeper and SDK do not do this yet, so on failure they must simulate and sign again.
+- A first deposit into DeFindex has one check less than Blend. On Blend the contract also reads live utilization. On DeFindex the curator enters it, so the exit test could miss a lending pool with no free cash. The 35% cap limits the loss.
 
 ### C. `vane-zapper` (Swap and Deposit)
 Swaps through Soroswap pairs and deposits the result into a vault in one transaction. It holds no funds between calls.
@@ -101,6 +102,7 @@ Swaps through Soroswap pairs and deposits the result into a vault in one transac
 - One withdrawal of nearly the whole vXLM vault does not fit either: 79% of it did, 100% did not. Leave in two steps or use `request_redeem`.
 - Reads are repeated up to 5 times when the RPC says it is full. A refusal by the contract is never repeated.
 - `totalAssetsUsd`, `idleAssetsUsd`, `realAssetsUsd` and `usdPerUnit` are `null` when the price oracle does not answer. USDC is counted at one dollar.
+- `quote_smart_route` compares the zapper routes with the Stellar order book and returns the best. A zapper route is one transaction. The order book route takes two: the swap, then the deposit.
 - `poolTvlUsd` is `null` on testnet. `mainnetReferenceTvlUsd` holds the mainnet figure of the same protocol.
 - `/api/v1/vault/history` returns only prices the chain reported, plus the current one. The public RPC keeps about a week of events.
 - MCP transaction builders always set a minimum. The default is the preview less 0.5%. `slippageBps` must be a whole number from 1 to 2000.
