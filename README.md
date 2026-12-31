@@ -2,7 +2,7 @@
 
 **Yield on your XLM, without having to choose or watch the pools yourself.**
 
-You deposit XLM once. Vane spreads it across Blend, DeFindex, Soroswap and Aquarius. Every 30 minutes a keeper compares the approved pools on yield and risk, and moves money when another one is clearly better.
+You deposit XLM once. Vane spreads it across Blend v2.1, DeFindex, Soroswap and Aquarius. Every 30 minutes a keeper compares the approved pools on yield and risk, and moves money when another one is clearly better.
 
 The contract sets the limits: each pool has a cap, and a pool gets money only after it passes an exit test. The contract deposits, withdraws everything, counts what came back and undoes it all. A pool that returns less than 99% gets nothing.
 
@@ -10,6 +10,7 @@ The contract sets the limits: each pool has a cap, and a pool gets money only af
 - **Demo video (2:31):** https://youtu.be/T2kxWzxe5kQ
 - **Main vault, vXLM:** [`CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`](https://stellar.expert/explorer/testnet/contract/CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3)
 - **Status:** testnet, not audited, no confirmed outside depositors yet
+- **Stack:** Stellar Protocol 30 (`soroban-sdk` 30), Blend v2.1, CAP-87 post-quantum pause, CAP-84 partner sub-accounts, MCP and x402 API
 
 ![The live exit test. One Soroswap pool was refused because nothing came back.](docs/images/exit-test.png)
 
@@ -39,7 +40,7 @@ flowchart LR
   V --> R{Rehearse the exit}
   R -->|99% or more comes back| F[Fund the pool, up to its cap]
   R -->|Less than 99%| C[Refuse it, money stays in cash]
-  F --> P[Blend, DeFindex, Soroswap, Aquarius]
+  F --> P[Blend v2.1, DeFindex, Soroswap, Aquarius]
   C --> W[Withdraw any time]
   P --> W
 ```
@@ -71,8 +72,8 @@ Four separate keys run the vault. Raising a cap or a fee, or upgrading the contr
 
 | Vault | Where the money goes | Status |
 |---|---|---|
-| **vXLM** | Blend, DeFindex, Soroswap x2, Aquarius | Main product |
-| [vUSDC](https://stellar.expert/explorer/testnet/contract/CAXIWTB5HO66ECSXEYCJX4VM7ELJEWTIULR23I7MMDDR3FCWQMEOFFY2) | Two Blend pools, lending only | Running. Uses the testnet USDC that Blend issues |
+| **vXLM** | Blend v2.1, DeFindex, Soroswap x2, Aquarius | Main product |
+| [vUSDC](https://stellar.expert/explorer/testnet/contract/CAXIWTB5HO66ECSXEYCJX4VM7ELJEWTIULR23I7MMDDR3FCWQMEOFFY2) | Blend v2.1 and Blend TestnetV2 pools, lending only | Running. Uses the testnet USDC that Blend issues |
 | [vEUR](https://stellar.expert/explorer/testnet/contract/CC4ESP5TO3GQG2TGBZ7NKYKU7UBXC3ZYZIRE3ZQJVPRSJBNFBQURC2PT) | Soroswap pools | Experimental. You can get back less than you put in |
 
 ## Tests

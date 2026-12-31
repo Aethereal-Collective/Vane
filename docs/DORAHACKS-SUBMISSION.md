@@ -6,7 +6,7 @@ The APY also does not show whether you can leave. On 22 February 2026 the YieldB
 
 ## What Vane does
 
-You deposit XLM once. Vane spreads it across Blend, DeFindex, Soroswap and Aquarius, and looks after it for you.
+You deposit XLM once. Vane spreads it across Blend v2.1, DeFindex, Soroswap and Aquarius, and looks after it for you.
 
 It is built for two groups: XLM holders who want yield without the daily checking, and wallets that want to offer that yield without writing their own risk checks.
 
@@ -28,7 +28,7 @@ Yield vaults already exist, on Stellar and on other chains. We have not found an
 ## Key features
 
 - **vXLM vault:** one deposit, four protocols
-- **vUSDC vault:** lends on two Blend pools, and you can enter with XLM
+- **vUSDC vault:** lends on Blend v2.1 and Blend TestnetV2 pools, and you can enter with XLM
 - **V, our agent:** say what you want and it fills in the form. Only your wallet can sign
 - **Attack lab:** simulate five attacks against the live contract and read the error it returns
 - **Vault shares in your wallet:** add vXLM as a token
@@ -55,7 +55,7 @@ Main contract: [vXLM on Stellar Expert](https://stellar.expert/explorer/testnet/
 
 ## Tech stack
 
-- **Contracts:** Rust and Soroban SDK 30, with live calls into Blend, DeFindex, Soroswap and Aquarius
+- **Contracts:** Rust and Soroban SDK 30, with live calls into Blend v2.1, DeFindex, Soroswap and Aquarius
 - **Protocol 30:** partner sub-accounts (CAP-84) and a post-quantum emergency pause (CAP-87, demonstration key)
 - **App:** React 19, Vite, TypeScript, Stellar Wallets Kit
 - **Services:** a TypeScript keeper and an MCP endpoint for AI agents
