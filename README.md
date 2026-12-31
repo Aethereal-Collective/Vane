@@ -7,6 +7,7 @@ You deposit XLM once. Vane spreads it across Blend, DeFindex, Soroswap and Aquar
 The contract sets the limits: each pool has a cap, and a pool gets money only after it passes an exit test. The contract deposits, withdraws everything, counts what came back and undoes it all. A pool that returns less than 99% gets nothing.
 
 - **App:** https://vane.aethereal.top (Stellar testnet, no wallet needed to look around)
+- **Demo video (2:31):** https://youtu.be/T2kxWzxe5kQ
 - **Main vault, vXLM:** [`CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3`](https://stellar.expert/explorer/testnet/contract/CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3)
 - **Status:** testnet, not audited, no confirmed outside depositors yet
 
