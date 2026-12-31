@@ -1888,10 +1888,10 @@ export default function App() {
                     <div className="space-y-6 lg:col-span-5">
                       <div>
                         <h1 className="text-4xl font-semibold leading-[1.04] tracking-[-0.04em] text-[var(--fg)] sm:text-[46px]">
-                          Earn yield only where you can get back out.
+                          Good yield, without the homework.
                         </h1>
                         <p className="mt-3 text-sm leading-relaxed text-[var(--fg-body)] sm:text-base">
-                          Vane funds a yield venue only after rehearsing the full withdrawal on-chain. A venue that fails the test gets nothing.
+                          Deposit once. Vane compares the pools, moves your money when another is clearly better, and tests the exit before funding any of them.
                         </p>
                       </div>
 
