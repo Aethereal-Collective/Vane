@@ -99,11 +99,15 @@ A 12-week plan from testnet to a capped mainnet launch. Each phase starts only w
 
 | Phase | What we do | Done when |
 |---|---|---|
-| **1. Ready for audit** (weeks 1 to 4) | Add a price oracle for two-asset pools, run a second keeper with its own key, host the indexer, freeze the code | A large trade can no longer move the share price in our attack tests |
+| **1. Ready for audit** (weeks 1 to 4) | Price two-asset pools with two independent oracles (Reflector and RedStone), run a second keeper with its own key, host the indexer on RPC `queryEvents`, check the code against Stellar's DeFi security standards, then freeze it | A large trade can no longer move the share price in our attack tests |
 | **2. External audit** (weeks 5 to 8) | A Soroban audit firm reviews the router and every adapter | Findings are fixed and the report is public |
 | **3. Capped mainnet launch** (weeks 9 to 12) | vXLM only, with a deposit limit, multisig roles and one wallet partner | One month without an incident. Only then does the limit rise |
 
-After that: vUSDC on mainnet with Circle USDC, and more wallets through the SDK and widget. vEUR stays experimental until it can earn without two-asset pools.
+After launch, in this order:
+
+1. **Deposit without a wallet extension.** Passkey accounts through Smart Account Kit, with fees sponsored by the OpenZeppelin Relayer, once the kit has a public audit.
+2. **vUSDC on mainnet with Circle USDC.** CCTP lets people bring USDC from other chains.
+3. **More venues.** Curve, XOXNO and Templar are the first candidates. Each one has to pass the same exit test and gets its own cap.
 
 ## For builders
 

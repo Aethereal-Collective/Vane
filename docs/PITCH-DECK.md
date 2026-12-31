@@ -51,6 +51,7 @@
 - 164 contract tests, 23 of 23 injected faults caught, 33 live testnet checks. Not audited.
 
 ## Slide 10: Roadmap (Post-Hackathon / SCF)
-- **Milestone 1 (SCF):** Third-party smart contract audit, Mainnet Circle USDC/EURC SAC deployment, Blend v2.1 Mainnet (`CBAKAZUE...WAO`) & DeFindex Mainnet Factory (`CDKFHFJI...NFKI`), multisig role setup.
-- **Milestone 2:** vXLM on mainnet with a deposit limit, a second keeper and a hosted indexer.
-- **Milestone 3:** Partner SDK integrations across Stellar wallets and AI treasury agents.
+- **Weeks 1 to 4, ready for audit:** two independent price oracles for two-asset pools, a second keeper, a hosted indexer, code freeze.
+- **Weeks 5 to 8, external audit:** the router and every adapter, with a public report.
+- **Weeks 9 to 12, capped mainnet launch:** vXLM only, with a deposit limit, multisig roles and one wallet partner.
+- **After launch:** passkey deposits with sponsored fees, vUSDC with Circle USDC and CCTP, then more venues (Curve, XOXNO, Templar) behind the same exit test.
