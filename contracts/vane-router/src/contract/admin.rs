@@ -9,7 +9,7 @@ use crate::events::{
 };
 use crate::keys::DataKey;
 use crate::types::{AdapterConfig, Roles};
-use soroban_sdk::{contractimpl, token, Address, Env, Symbol, Vec};
+use soroban_sdk::{contractimpl, panic_with_error, token, Address, Env, Symbol, Vec};
 
 #[contractimpl]
 impl VaneRouter {
@@ -21,7 +21,7 @@ impl VaneRouter {
         idle_buffer_bps: u32,
     ) {
         if performance_fee_bps > MAX_PERFORMANCE_FEE_BPS || idle_buffer_bps > 5_000 {
-            panic!("invalid vault fee or buffer config");
+            panic_with_error!(&env, RouterError::InvalidConfig);
         }
         env.storage().instance().set(&DataKey::Asset, &asset);
         env.storage().instance().set(&DataKey::Roles, &roles);

@@ -174,7 +174,7 @@ fn test_soroswap_adapter_deposit_withdraw_and_unwind() {
 
     t1_admin.mint(&router, &500_0000000);
     let real_after = adapter.deposit(&500_0000000);
-    assert!(real_after >= 490_0000000 && real_after <= 500_0000000);
+    assert!((490_0000000..=500_0000000).contains(&real_after));
 
     // The pair token is the depositors' position, so the admin cannot sweep it as a reward
     assert_eq!(
@@ -183,7 +183,7 @@ fn test_soroswap_adapter_deposit_withdraw_and_unwind() {
     );
 
     let got = adapter.withdraw(&200_0000000);
-    assert!(got >= 198_0000000 && got <= 200_0000000);
+    assert!((198_0000000..=200_0000000).contains(&got));
 
     let unwound = adapter.emergency_unwind();
     assert!(unwound >= 285_0000000);

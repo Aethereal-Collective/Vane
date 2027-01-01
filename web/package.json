@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "uat:live": "node ../scripts/uat_live_testnet.mjs"
+    "uat:live": "node ../scripts/uat_live_testnet.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@ai-sdk/react": "^4.0.217",
@@ -51,9 +53,22 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.2",
+    "typescript-eslint": "^8.79.0",
     "vite": "^6.0.5",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "axios": "^1.23.0",
+    "es-toolkit": "^1.54.0",
+    "@stellar/freighter-api": {
+      "semver": "^7.8.6"
+    },
+    "@reown/appkit": {
+      "semver": "^7.8.6"
+    }
   }
 }

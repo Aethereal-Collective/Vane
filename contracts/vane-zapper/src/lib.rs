@@ -913,11 +913,7 @@ mod test {
         pub fn deposit(env: Env, user: Address, amount: i128) -> i128 {
             user.require_auth();
             let asset = Self::get_vault_state(env.clone()).asset;
-            TokenClient::new(&env, &asset).transfer(
-                &user,
-                &env.current_contract_address(),
-                &amount,
-            );
+            TokenClient::new(&env, &asset).transfer(&user, env.current_contract_address(), &amount);
             let prev: i128 = env.storage().instance().get(&user).unwrap_or(0);
             env.storage().instance().set(&user, &(prev + amount));
             amount

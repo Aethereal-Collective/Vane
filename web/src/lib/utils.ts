@@ -28,3 +28,13 @@ export function parsePlainNumber(raw: string): number | null {
   const s = raw.trim();
   return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null;
 }
+
+export function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "string" && err.trim()) return err;
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim()) return msg;
+  }
+  return fallback;
+}

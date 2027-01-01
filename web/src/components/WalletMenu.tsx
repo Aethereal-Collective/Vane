@@ -20,7 +20,6 @@ interface WalletMenuProps {
   userShares: number;
   userLoading?: boolean;
   sharePrice: number;
-  copiedId: string;
   onCopy: (text: string) => void;
   onConnect: () => void;
   onDisconnect: () => void;
@@ -35,7 +34,6 @@ export function WalletMenu({
   userShares,
   userLoading = false,
   sharePrice,
-  copiedId,
   onCopy,
   onConnect,
   onDisconnect,

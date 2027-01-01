@@ -84,9 +84,10 @@ Four separate keys run the vault. Raising a cap or a fee, or upgrading the contr
 | Injected faults | `cd web && node ../scripts/mutation_test.mjs` | 23/23 caught |
 | Live testnet checks | `node scripts/uat_live_testnet.mjs` | 33/33 |
 | Zero-key verifier | `node scripts/verify_testnet_readonly.mjs` | 33/33 |
-| Browser, real Varial extension | `scripts/e2e_real_wallet.mjs` | 16/16 against the live app |
-| Browser, scripted test signer | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | 149/149 against the live app, 7/7 on a disposable vault |
-| Web units | `cd web && npm test` | 86/86 |
+| Browser, real Varial extension | `scripts/e2e_real_wallet.mjs` | 16/16 |
+| Browser, scripted test signer | other `scripts/e2e_*.mjs`, `scripts/test_agent_exhaustive.mjs` | 149/149, and 7/7 on a disposable vault |
+| Web units | `cd web && npm test` | 88/88 |
+| Lint | `cargo clippy --workspace --all-targets -- -D warnings`, `cd web && npm run lint` | No warnings |
 
 The browser suites need Playwright once: `cd web && npm install --no-save playwright && npx playwright install chromium`. The Varial suite also needs `VARIAL_DIR` set to an unpacked copy of the extension.
 
@@ -149,7 +150,16 @@ The router is split the way Blend splits its pool contract:
 | `logic/` | Shared accounting and safety checks. The exit test is in `routing.rs` |
 | `types.rs`, `keys.rs`, `errors.rs`, `events.rs` | What the contract stores and publishes |
 
-The live routers were built from the tag [`deployed-2026-12-30`](https://github.com/Aethereal-Collective/Vane/tree/deployed-2026-12-30), when the router was still one file. The split moved all 214 functions without changing one. It does change the order of the compiled code, so today's build has a different hash. Adapters and zapper on `main` still build to the live bytecode.
+The web code follows the same idea:
+
+| Path in `web/src/` | Contents |
+|---|---|
+| `app/`, `components/` | Page sections, and everything a signed-in user can send (`app/vaultTransactions.ts`) |
+| `lib/stellar/` | Contract reads, swap quotes, signing and sending |
+| `lib/api/`, `lib/mcp/` | Public API and MCP tools, one function per tool |
+| `lib/agent/` | V's answers without an AI key, one function per kind of question |
+
+The live routers were built from the tag [`deployed-2026-12-30`](https://github.com/Aethereal-Collective/Vane/tree/deployed-2026-12-30), when the router was still one file. The split moved all 214 functions without changing one. Small cleanups followed: loops are written the way the Rust linter asks, and invalid constructor settings return error 5 instead of stopping without a code. Today's build therefore has a different hash. Adapters and zapper on `main` still build to the live bytecode.
 
 Protocol 30 features in use: a post-quantum emergency pause (CAP-87, demonstration key) and partner sub-accounts (CAP-84).
 

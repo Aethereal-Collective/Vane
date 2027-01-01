@@ -11,6 +11,7 @@ import {
 } from "./src/lib/apiHandlers";
 import { handleAgentAssistRequest } from "./src/lib/agentApiHandler";
 import { handleVaneChatRequest } from "./src/lib/vaneChatBot";
+import { GET as getMcp, POST as postMcp } from "./api/mcp";
 
 function vaneApiPlugin(env: Record<string, string>): Plugin {
   return {
@@ -91,6 +92,26 @@ function vaneApiPlugin(env: Record<string, string>): Plugin {
             }
           }
           res.end();
+          return;
+        }
+
+        if (url === "/api/mcp" && (req.method === "GET" || req.method === "POST")) {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const webRes =
+            req.method === "GET"
+              ? await getMcp()
+              : await postMcp(
+                  new Request("http://localhost/api/mcp", {
+                    method: "POST",
+                    body: Buffer.concat(chunks).toString("utf8"),
+                  })
+                );
+          res.statusCode = webRes.status;
+          webRes.headers.forEach((v, k) => res.setHeader(k, v));
+          res.end(await webRes.text());
           return;
         }
 

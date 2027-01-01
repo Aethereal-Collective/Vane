@@ -113,7 +113,7 @@ impl VaneRouter {
             let asset = Self::asset(env)?;
             let bal_before = Self::raw_token_balance(env)?;
             let token_client = token::Client::new(env, &asset);
-            token_client.transfer(&user, &env.current_contract_address(), &amount);
+            token_client.transfer(&user, env.current_contract_address(), &amount);
             let bal_after = Self::raw_token_balance(env)?;
             let received = bal_after
                 .checked_sub(bal_before)

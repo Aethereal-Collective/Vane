@@ -28,7 +28,7 @@ impl VaneRouter {
         let roles = Self::roles(&env)?;
         roles.owner.require_auth();
         Self::assert_not_abdicated(&env, Symbol::new(&env, "set_meta"))?;
-        if name.len() == 0 || symbol.len() == 0 {
+        if name.is_empty() || symbol.is_empty() {
             return Err(RouterError::InvalidConfig);
         }
         env.storage().instance().set(&DataKey::VaultName, &name);

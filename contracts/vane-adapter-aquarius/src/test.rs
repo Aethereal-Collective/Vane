@@ -36,7 +36,7 @@ impl MockAquaPool {
     pub fn donate_fee(env: Env, from: Address, amount: i128) {
         from.require_auth();
         let asset: Address = env.storage().instance().get(&MockAquaKey::Asset).unwrap();
-        token::Client::new(&env, &asset).transfer(&from, &env.current_contract_address(), &amount);
+        token::Client::new(&env, &asset).transfer(&from, env.current_contract_address(), &amount);
         let r: u128 = env
             .storage()
             .instance()
@@ -58,7 +58,7 @@ impl MockAquaPool {
         let asset: Address = env.storage().instance().get(&MockAquaKey::Asset).unwrap();
         token::Client::new(&env, &asset).transfer(
             &user,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &(amt as i128),
         );
         let r: u128 = env

@@ -260,8 +260,6 @@ async function main() {
   const pkLowXlm = kpLowXlm.publicKey();
   const kpUnfunded = StellarSdk.Keypair.random();
   const pkUnfunded = kpUnfunded.publicKey();
-  const kpAttacker = StellarSdk.Keypair.random();
-  const pkAttacker = kpAttacker.publicKey();
 
   console.log(`Primary Wallet kp1: ${pk1}`);
   console.log(`Alt Wallet kp2: ${pk2}`);
@@ -836,13 +834,7 @@ async function main() {
     // CATEGORY 6: STRESS, WALLET REJECTION, UNFUNDED ACCOUNT, DISCONNECT, MAINNET, RESPONSIVE
     // ==================================================================
     // Rapid vault & tab spam
-    for (const [pill, title] of [
-      ["vUSDC", "Vane USDC Vault"],
-      ["vEUR", "Vane EUR Vault"],
-      ["vXLM", "Vane XLM Vault"],
-      ["vUSDC", "Vane USDC Vault"],
-      ["vXLM", "Vane XLM Vault"],
-    ]) {
+    for (const pill of ["vUSDC", "vEUR", "vXLM", "vUSDC", "vXLM"]) {
       await page.click(`button:has-text("${pill}")`);
       await page.waitForTimeout(80);
     }

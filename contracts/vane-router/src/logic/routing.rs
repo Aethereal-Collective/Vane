@@ -6,7 +6,7 @@ use crate::errors::RouterError;
 use crate::events::ExitRefused;
 use crate::interfaces::YieldAdapterClient;
 use crate::keys::DataKey;
-use crate::types::{AdapterConfig, AdapterStatus};
+use crate::types::{AdapterConfig, AdapterStatus, CachedVenue};
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     vec,
@@ -190,7 +190,7 @@ impl VaneRouter {
     pub(crate) fn auto_route_idle(
         env: &Env,
         total_assets: i128,
-        cached: &[(u32, i128, u32, u32); 12],
+        cached: &[CachedVenue; 12],
         cached_len: usize,
         max_hops: u32,
         only: Option<(Address, i128)>,
@@ -369,10 +369,10 @@ impl VaneRouter {
                     break;
                 }
                 let mut sum_weights: i128 = 0;
-                for pos in 0..active_len {
-                    if candidates[pos].2 > 0 {
+                for &(_, _, rem_adapter_cap, weight) in candidates.iter().take(active_len) {
+                    if rem_adapter_cap > 0 {
                         sum_weights = sum_weights
-                            .checked_add(candidates[pos].3)
+                            .checked_add(weight)
                             .ok_or(RouterError::Overflow)?;
                     }
                 }

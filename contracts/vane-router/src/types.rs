@@ -2,6 +2,12 @@
 
 use soroban_sdk::{contracttype, Address, BytesN, String, Symbol};
 
+/// One venue as the harvest read it: index in the adapter list, assets, APY and utilization in bps.
+pub(crate) type CachedVenue = (u32, i128, u32, u32);
+
+/// Realized yield, curator fee shares, treasury fee shares, total assets, and the venues read on the way.
+pub(crate) type HarvestOutcome = (i128, i128, i128, i128, [CachedVenue; 12], usize);
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AllowanceValue {

@@ -531,6 +531,7 @@ fn test_e2e_10_adapter_full_orbit_lifecycle() {
     let router_id = env.register(VaneRouter, (&asset, &roles, 1_000u32, 1_000u32));
     let router = VaneRouterClient::new(&env, &router_id);
 
+    #[allow(clippy::type_complexity)]
     let specs: [(&str, &str, u32, u32, u32, u32, u32, u32); 10] = [
         (
             "Blend FixedV2 Pool",
@@ -1312,7 +1313,7 @@ impl SlippageMockAdapter {
             .get(&Symbol::new(&env, "router"))
             .unwrap();
         let client = TokenClient::new(&env, &asset);
-        client.transfer(&router, &env.current_contract_address(), &amount);
+        client.transfer(&router, env.current_contract_address(), &amount);
         // Simulate 10% thin-pool swap loss on deposit
         let credited = (amount * 90) / 100;
         let prev: i128 = env
@@ -1397,7 +1398,7 @@ impl ReentrantMockAdapter {
             .get(&Symbol::new(&env, "attacker"))
             .unwrap();
         let client = TokenClient::new(&env, &asset);
-        client.transfer(&router, &env.current_contract_address(), &amount);
+        client.transfer(&router, env.current_contract_address(), &amount);
 
         let router_client = VaneRouterClient::new(&env, &router);
         let res = router_client.try_deposit(&attacker, &10_0000000);
@@ -1793,7 +1794,7 @@ impl RevertingAdapter {
             .get(&Symbol::new(&env, "router"))
             .unwrap();
         let client = TokenClient::new(&env, &asset);
-        client.transfer(&router, &env.current_contract_address(), &amount);
+        client.transfer(&router, env.current_contract_address(), &amount);
         let prev: i128 = env
             .storage()
             .instance()
@@ -2708,7 +2709,7 @@ fn test_max_withdraw_reflects_instant_liquid_assets() {
     h.router.deposit(&user, &400_0000000);
 
     let max_w = h.router.max_withdraw(&user);
-    assert!(max_w >= 399_9900000 && max_w <= 400_0000000);
+    assert!((399_9900000..=400_0000000).contains(&max_w));
 
     h.router.force_mark_impaired(&h.blend_id);
     assert!(h.router.max_withdraw(&user) < max_w);

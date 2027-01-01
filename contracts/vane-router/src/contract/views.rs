@@ -126,8 +126,6 @@ impl VaneRouter {
         })
     }
 
-    /// Curator configures the maximum allowed share-price deviation (bps) before auto-pausing.
-
     pub fn get_adapters(env: Env) -> Vec<AdapterConfig> {
         Self::adapters(&env)
     }

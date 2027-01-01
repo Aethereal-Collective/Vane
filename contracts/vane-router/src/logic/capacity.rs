@@ -5,7 +5,7 @@ use crate::contract::VaneRouter;
 use crate::errors::RouterError;
 use crate::interfaces::YieldAdapterClient;
 use crate::keys::DataKey;
-use crate::types::{AdapterConfig, AdapterStatus};
+use crate::types::{AdapterConfig, AdapterStatus, CachedVenue};
 use soroban_sdk::{Address, Env, Vec};
 
 impl VaneRouter {
@@ -51,7 +51,7 @@ impl VaneRouter {
         adapter: &Address,
         total_assets: i128,
         list: &Vec<AdapterConfig>,
-        cached: &[(u32, i128, u32, u32); 12],
+        cached: &[CachedVenue; 12],
         cached_len: usize,
     ) -> Result<i128, RouterError> {
         let Some(group) = Self::adapter_group_opt(env, adapter) else {
@@ -66,8 +66,7 @@ impl VaneRouter {
             .ok_or(RouterError::Overflow)?
             / BPS_DENOM;
         let mut group_used: i128 = 0;
-        for pos in 0..cached_len {
-            let (idx, real_assets, _, _) = cached[pos];
+        for &(idx, real_assets, _, _) in cached.iter().take(cached_len) {
             let cfg = list.get(idx).unwrap();
             if let Some(g) = Self::adapter_group_opt(env, &cfg.adapter) {
                 if g == group {

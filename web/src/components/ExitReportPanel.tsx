@@ -40,9 +40,10 @@ export function ExitReportPanel({
   );
 
   useEffect(() => {
+    const runs = latest;
     void run();
     return () => {
-      latest.current++;
+      runs.current++;
     };
   }, [run]);
 

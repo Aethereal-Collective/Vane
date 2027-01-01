@@ -1,4 +1,9 @@
 #![no_std]
+// This source builds to the exact bytes that are live, and these two suggestions would change them.
+#![allow(
+    clippy::manual_range_contains,
+    clippy::needless_borrows_for_generic_args
+)]
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contractclient, contracterror, contractevent, contractimpl, contracttype,

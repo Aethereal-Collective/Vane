@@ -68,7 +68,7 @@ impl MockBlendPool {
         for i in 0..requests.len() {
             let req = requests.get(i).unwrap();
             if req.request_type == REQUEST_TYPE_SUPPLY {
-                client.transfer(&from, &env.current_contract_address(), &req.amount);
+                client.transfer(&from, env.current_contract_address(), &req.amount);
                 let minted_b = (req.amount * B_RATE_SCALE) / b_rate;
                 b_bal += minted_b;
             } else if req.request_type == REQUEST_TYPE_WITHDRAW {

@@ -14,5 +14,8 @@
   "devDependencies": {
     "typescript": "^5.7.2",
     "vitest": "^3.0.4"
+  },
+  "overrides": {
+    "axios": "^1.23.0"
   }
 }

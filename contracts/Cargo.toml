@@ -13,6 +13,12 @@ members = [
 [workspace.dependencies]
 soroban-sdk = "30.0.0"
 
+[workspace.lints.clippy]
+# Contract entrypoints take every value as an argument, and grouping them would change the public interface.
+too_many_arguments = "allow"
+# Amounts are written as whole tokens and then seven decimals: 100_0000000.
+inconsistent_digit_grouping = "allow"
+
 [profile.release]
 opt-level = "z"
 overflow-checks = true

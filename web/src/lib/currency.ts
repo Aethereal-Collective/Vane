@@ -175,10 +175,6 @@ export function getDisplayCurrency(): string {
   return state.currency;
 }
 
-export function getFxRates(): Record<string, number> {
-  return state.rates;
-}
-
 export function setDisplayCurrency(code: string): void {
   const normalized = String(code || "USD").trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(normalized) || normalized === state.currency) return;

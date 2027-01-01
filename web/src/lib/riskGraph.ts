@@ -230,3 +230,9 @@ export function getRiskProfile(
   const key = protocolTag.toLowerCase();
   return RISK_GRAPH_PROFILES[key] ?? RISK_GRAPH_PROFILES.blend;
 }
+
+export function gradeBadgeVariant(grade: LetterGrade): "positive" | "warning" | "danger" {
+  if (grade.startsWith("A")) return "positive";
+  if (grade.startsWith("B")) return "warning";
+  return "danger";
+}

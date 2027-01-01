@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isReflectorUsdcHealthy, isTtlHealthy, minMoveStroops } from "./keeper";
+import { checkStorageLifetime, isReflectorUsdcHealthy, isTtlHealthy } from "./health";
+import { minMoveStroops } from "./keeper";
 import {
   effectiveCapStroops,
   planBufferRefill,
@@ -143,5 +144,28 @@ describe("Vane Keeper Water-Filling Planner", () => {
     expect(minMoveStroops("0.05")).toBe(500_000n);
     expect(minMoveStroops("1.5")).toBe(15_000_000n);
     for (const raw of [undefined, "", "0", "-3", "abc"]) expect(minMoveStroops(raw)).toBe(250_000_000n);
+  });
+});
+
+describe("router storage lifetime alert", () => {
+  const router = "CBPEKNTCNKROGIAZWHAXI5VBPBTGHBQSGFUEFVZ4BJDGU6U2SZ5UBON3";
+  const titles = async (liveUntilLedgerSeq?: number) => {
+    const sent: string[] = [];
+    await checkStorageLifetime(
+      {
+        getLatestLedger: async () => ({ sequence: 1_000 }),
+        getLedgerEntries: async () => ({ entries: [{ liveUntilLedgerSeq }] }),
+      } as unknown as Parameters<typeof checkStorageLifetime>[0],
+      router,
+      async (a) => void sent.push(`${a.severity} ${a.title}`)
+    );
+    return sent;
+  };
+
+  it("stays quiet with months left, warns when it runs low, and says when it cannot tell", async () => {
+    expect(await titles(2_500_000)).toEqual([]);
+    expect(await titles(100_000)).toEqual(["WARN Router Contract Storage TTL Low"]);
+    expect(await titles(20_000)).toEqual(["CRITICAL Router Contract Storage TTL Low"]);
+    expect(await titles(undefined)).toEqual(["WARN Router storage lifetime could not be read"]);
   });
 });

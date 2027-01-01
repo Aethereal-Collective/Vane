@@ -316,6 +316,7 @@ describe("Vane Agent MCP Assistant (agentAssist.ts)", () => {
         return { base: "USD", toCurrency: "IDR", rate: 16250, convertedAmount: 16250 };
       }
       if (toolName === "get_vault_history") {
+        expect(args.range).toBe("7D");
         return { points: [{ day: "2026-12-27", price: 1.14 }] };
       }
       return { blendedApyBps: 635, totalAssets: 14600 };

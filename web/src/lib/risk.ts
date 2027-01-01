@@ -431,10 +431,6 @@ export function formatUsd(raw7: number): string {
   return formatInDisplayCurrency(raw7 / 10_000_000);
 }
 
-export function formatAsset(raw7: number, _symbol?: string): string {
-  return formatUsd(raw7);
-}
-
 export function formatVaultAmount(
   raw7: number,
   opts?: {

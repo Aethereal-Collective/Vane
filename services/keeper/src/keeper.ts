@@ -1,24 +1,12 @@
-import {
-  Account,
-  Address,
-  Contract,
-  Keypair,
-  StrKey,
-  TransactionBuilder,
-  nativeToScVal,
-  scValToNative,
-  xdr,
-  rpc as SorobanRpc,
-} from "@stellar/stellar-sdk";
-import { withRpcRetry } from "./rpcRetry";
+import { Address, Keypair, nativeToScVal, xdr, rpc as SorobanRpc } from "@stellar/stellar-sdk";
 import { dispatchAlert, type AlertConfig, type AlertPayload } from "./alerts";
+import { readSnapshot, simulateRead, submitSignedCall } from "./chain";
+import { checkStorageLifetime, checkUsdcPeg } from "./health";
 import {
   planBufferRefill,
   planWaterFillRebalances,
   riskAdjustedScore,
   type RebalanceMove,
-  type VaultStateSnapshot,
-  type VenueSnapshot,
 } from "./waterfill";
 
 export interface KeeperEnv extends AlertConfig {
@@ -33,14 +21,6 @@ export interface KeeperEnv extends AlertConfig {
 }
 
 const DEFAULT_REFLECTOR_ORACLE_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
-
-export function isReflectorUsdcHealthy(priceUsd: number, ageSecs: number): boolean {
-  return priceUsd >= 0.985 && priceUsd <= 1.015 && ageSecs <= 1800;
-}
-
-export function isTtlHealthy(remainingLedgers: number): boolean {
-  return remainingLedgers >= 120_960;
-}
 
 /** Smallest move worth its fee, in vault units. Fractions are allowed so a small vault is kept in order too. */
 export function minMoveStroops(raw = "25"): bigint {
@@ -60,188 +40,6 @@ export interface KeeperCycleResult {
   plannedMoves: RebalanceMove[];
   alertsSent: number;
   errors: string[];
-}
-
-const DUMMY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
-
-function simulateRead<T>(
-  server: SorobanRpc.Server,
-  passphrase: string,
-  contractId: string,
-  method: string,
-  args: xdr.ScVal[] = []
-): Promise<T> {
-  return withRpcRetry(() => simulateOnce<T>(server, passphrase, contractId, method, args));
-}
-
-async function simulateOnce<T>(
-  server: SorobanRpc.Server,
-  passphrase: string,
-  contractId: string,
-  method: string,
-  args: xdr.ScVal[]
-): Promise<T> {
-  const contract = new Contract(contractId);
-  const dummy = new Account(DUMMY_SOURCE, "0");
-  const tx = new TransactionBuilder(dummy, { fee: "100", networkPassphrase: passphrase })
-    .addOperation(contract.call(method, ...args))
-    .setTimeout(30)
-    .build();
-  const rpcUrl = (server as unknown as { serverURL?: { toString(): string } }).serverURL?.toString() || "https://soroban-testnet.stellar.org";
-  const res = await fetch(rpcUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "simulateTransaction",
-      params: { transaction: tx.toXDR() },
-    }),
-  });
-  if (!res.ok) throw new Error(`Soroban RPC HTTP ${res.status} for ${method}`);
-  const json = (await res.json()) as {
-    error?: { message?: string };
-    result?: { error?: string; results?: Array<{ xdr?: string }> };
-  };
-  if (json.error) throw new Error(json.error.message || `RPC error for ${method}`);
-  if (json.result?.error) throw new Error(json.result.error);
-  const retXdr = json.result?.results?.[0]?.xdr;
-  if (!retXdr) {
-    throw new Error(`No simulation result for ${method}`);
-  }
-  return scValToNative(xdr.ScVal.fromXDR(retXdr, "base64")) as T;
-}
-
-async function submitSignedCall(
-  server: SorobanRpc.Server,
-  passphrase: string,
-  signer: Keypair,
-  contractId: string,
-  method: string,
-  args: xdr.ScVal[] = []
-): Promise<{ hash: string; value: unknown }> {
-  const account = await withRpcRetry(() => server.getAccount(signer.publicKey()));
-  const contract = new Contract(contractId);
-  const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: passphrase })
-    .addOperation(contract.call(method, ...args))
-    .setTimeout(60)
-    .build();
-  const sim = await withRpcRetry(() => server.simulateTransaction(tx));
-  if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
-  // A rolled-back exit rehearsal leaves entries that simulation does not count as writes but the network does.
-  const res = sim.transactionData.build().resources;
-  sim.transactionData.setResources(
-    Math.ceil(res.instructions * 1.05),
-    res.diskReadBytes,
-    res.writeBytes + 2_048
-  );
-  sim.minResourceFee = String(BigInt(sim.minResourceFee) * 2n);
-  // A fee that is zero in simulation can be above zero on chain, and then the call writes both fee balances.
-  const roles = await simulateRead<{ fee_receiver: string; protocol_treasury: string }>(
-    server,
-    passphrase,
-    contractId,
-    "get_roles"
-  );
-  const feeKeys = [roles.fee_receiver, roles.protocol_treasury].map((who) =>
-    xdr.LedgerKey.contractData(
-      new xdr.LedgerKeyContractData({
-        contract: new Address(contractId).toScAddress(),
-        key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("ShareBalance"), new Address(who).toScVal()]),
-        durability: xdr.ContractDataDurability.persistent,
-      })
-    )
-  );
-  const writes = new Map([...res.footprint.readWrite, ...feeKeys].map((k) => [k.toXDR("base64"), k]));
-  sim.transactionData.setFootprint(
-    res.footprint.readOnly.filter((k) => !writes.has(k.toXDR("base64"))),
-    [...writes.values()]
-  );
-  const prepared = SorobanRpc.assembleTransaction(tx, sim).build();
-  prepared.sign(signer);
-  const sent = await server.sendTransaction(prepared);
-  if (sent.status === "ERROR") {
-    throw new Error(`Transaction rejected: ${JSON.stringify(sent.errorResult)}`);
-  }
-  if (sent.status === "TRY_AGAIN_LATER") {
-    throw new Error(`The network is busy and did not take ${method}.`);
-  }
-  // The transaction is valid for 60 seconds, so by the end of this loop it has landed or expired.
-  for (let i = 0; i < 50; i++) {
-    await new Promise((r) => setTimeout(r, 1500));
-    const st = await server.getTransaction(sent.hash).catch(() => null);
-    if (!st) continue;
-    if (st.status === "SUCCESS") {
-      return { hash: sent.hash, value: st.returnValue ? scValToNative(st.returnValue) : null };
-    }
-    if (st.status === "FAILED") throw new Error(`Transaction failed: ${sent.hash}`);
-  }
-  throw new Error(`No result for ${method}: ${sent.hash}`);
-}
-
-function parseStatus(raw: unknown): VenueSnapshot["status"] {
-  const s = Array.isArray(raw) ? String(raw[0]) : String(raw);
-  if (s === "WindDown" || s === "1") return "WindDown";
-  if (s === "Impaired" || s === "2") return "Impaired";
-  if (s === "Removed" || s === "3") return "Removed";
-  return "Active";
-}
-
-async function readSnapshot(
-  server: SorobanRpc.Server,
-  passphrase: string,
-  routerId: string
-): Promise<{ vault: VaultStateSnapshot; venues: VenueSnapshot[]; unreadable: string[] }> {
-  const rawState = await simulateRead<Record<string, unknown>>(
-    server,
-    passphrase,
-    routerId,
-    "get_vault_state"
-  );
-  const vault: VaultStateSnapshot = {
-    paused: Boolean(rawState.paused),
-    totalAssets: BigInt(String(rawState.total_assets ?? 0)),
-    idleAssets: BigInt(String(rawState.idle_assets ?? 0)),
-    sharePrice: BigInt(String(rawState.share_price ?? 10_000_000)),
-    highWaterMark: BigInt(String(rawState.high_water_mark ?? 10_000_000)),
-    idleBufferBps: Number(rawState.idle_buffer_bps ?? 1000),
-  };
-
-  const rawAdapters = await simulateRead<Array<Record<string, unknown>>>(
-    server,
-    passphrase,
-    routerId,
-    "get_adapters"
-  );
-
-  const unreadable: string[] = [];
-  const read = await Promise.all(
-    rawAdapters.map(async (cfg): Promise<VenueSnapshot | null> => {
-      const adapter = String(cfg.adapter);
-      let m: Record<string, unknown>;
-      try {
-        m = await simulateRead<Record<string, unknown>>(server, passphrase, adapter, "metrics");
-      } catch {
-        // One silent venue must not stop the others; without figures it is left out of every plan.
-        if (parseStatus(cfg.status) !== "Removed") unreadable.push(adapter);
-        return null;
-      }
-      return {
-        adapter,
-        name: String(m.name ?? adapter.slice(0, 8)),
-        status: parseStatus(cfg.status),
-        riskTier: Number(cfg.risk_tier ?? 2),
-        apyBps: Number(m.apy_bps ?? 0),
-        utilizationBps: Number(m.utilization_bps ?? 0),
-        maxUtilBps: Number(cfg.max_util_bps ?? 9000),
-        maxAllocationBps: Number(cfg.max_allocation_bps ?? 0),
-        maxAbsoluteCap: BigInt(String(cfg.max_absolute_cap ?? 0)),
-        realAssets: BigInt(String(m.real_assets ?? 0)),
-      };
-    })
-  );
-
-  return { vault, venues: read.filter((v): v is VenueSnapshot => v !== null), unreadable };
 }
 
 /** A cycle that dies silently looks the same as a quiet market, so a crash always alerts first. */
@@ -305,70 +103,8 @@ async function runCycle(env: KeeperEnv): Promise<KeeperCycleResult> {
   }
 
   const oracleId = env.REFLECTOR_ORACLE_ID || DEFAULT_REFLECTOR_ORACLE_ID;
-  let pegHealthy = false; // Until the oracle answers. No price is not a good price.
-  try {
-    const usdcAsset = xdr.ScVal.scvVec([
-      xdr.ScVal.scvSymbol("Other"),
-      xdr.ScVal.scvSymbol("USDC"),
-    ]);
-    const [dec, spot] = await Promise.all([
-      simulateRead<number>(server, passphrase, oracleId, "decimals"),
-      simulateRead<{ price: bigint | number; timestamp: bigint | number } | null>(
-        server,
-        passphrase,
-        oracleId,
-        "lastprice",
-        [usdcAsset]
-      ),
-    ]);
-    if (spot && spot.price != null) {
-      const priceUsd = Number(spot.price) / 10 ** Number(dec || 14);
-      const ageSecs = Math.max(0, Math.floor(Date.now() / 1000) - Number(spot.timestamp || 0));
-      pegHealthy = isReflectorUsdcHealthy(priceUsd, ageSecs);
-      if (!pegHealthy) {
-        await alert({
-          severity: "CRITICAL",
-          title: "USDC Peg Guard Triggered",
-          details: `Reflector USDC=$${priceUsd.toFixed(4)} (age ${ageSecs}s). Rebalance halted.`,
-        });
-      }
-    } else {
-      throw new Error("the oracle has no USDC price");
-    }
-  } catch (err) {
-    await alert({
-      severity: "WARN",
-      title: "USDC price could not be read",
-      details: `Nothing is moved this cycle. ${err instanceof Error ? err.message : String(err)}`,
-    });
-  }
-
-  try {
-    const latestInfo = await server.getLatestLedger();
-    const instanceKey = xdr.LedgerKey.contractData(
-      new xdr.LedgerKeyContractData({
-        contract: xdr.ScAddress.scAddressTypeContract(
-          StrKey.decodeContract(routerId) as unknown as xdr.ContractId
-        ),
-        key: xdr.ScVal.scvLedgerKeyContractInstance(),
-        durability: xdr.ContractDataDurability.persistent,
-      })
-    );
-    const entriesRes = await server.getLedgerEntries(instanceKey);
-    const entry = entriesRes.entries?.[0];
-    if (entry?.liveUntilLedgerSeq != null) {
-      const rem = Number(entry.liveUntilLedgerSeq) - latestInfo.sequence;
-      if (!isTtlHealthy(rem)) {
-        await alert({
-          severity: rem < 34_560 ? "CRITICAL" : "WARN",
-          title: "Router Contract Storage TTL Low",
-          details: `Remaining TTL is ${rem} ledgers (~${(rem / 17_280).toFixed(1)} days). Extend instance TTL.`,
-        });
-      }
-    }
-  } catch {
-    // Non-fatal if TTL check skipped
-  }
+  const pegHealthy = await checkUsdcPeg(server, passphrase, oracleId, alert);
+  await checkStorageLifetime(server, routerId, alert);
 
   const minMove = minMoveStroops(env.MIN_REBALANCE_USD);
   const plannedMoves = planWaterFillRebalances(vault, venues, {

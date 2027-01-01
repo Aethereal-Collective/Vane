@@ -11,7 +11,6 @@ const { chromium } = require(
 const sdk = require("../web/node_modules/@stellar/stellar-sdk");
 
 const BASE_URL = process.env.VANE_BASE_URL || "https://vane.aethereal.top";
-const HORIZON_URL = "https://horizon-testnet.stellar.org";
 const CHROME_PATH = "C:/Program Files/Google/Chrome/Application/chrome.exe";
 
 const results = [];

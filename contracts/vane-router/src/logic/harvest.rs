@@ -6,17 +6,15 @@ use crate::errors::RouterError;
 use crate::events::Harvested;
 use crate::interfaces::YieldAdapterClient;
 use crate::keys::DataKey;
-use crate::types::AdapterStatus;
+use crate::types::{AdapterStatus, CachedVenue, HarvestOutcome};
 use soroban_sdk::Env;
 
 impl VaneRouter {
-    pub(crate) fn internal_harvest(
-        env: &Env,
-    ) -> Result<(i128, i128, i128, i128, [(u32, i128, u32, u32); 12], usize), RouterError> {
+    pub(crate) fn internal_harvest(env: &Env) -> Result<HarvestOutcome, RouterError> {
         let list = Self::adapters(env);
         let mut reported_yield: i128 = 0;
         let mut adapter_total: i128 = 0;
-        let mut cached: [(u32, i128, u32, u32); 12] = [(0, 0, 0, 0); 12];
+        let mut cached: [CachedVenue; 12] = [(0, 0, 0, 0); 12];
         let mut cached_len: usize = 0;
 
         for i in 0..list.len() {

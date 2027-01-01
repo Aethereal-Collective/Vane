@@ -35,7 +35,7 @@ impl MockDeFindexVault {
     pub fn donate_yield(env: Env, from: Address, amount: i128) {
         from.require_auth();
         let asset: Address = env.storage().instance().get(&MockVaultKey::Asset).unwrap();
-        token::Client::new(&env, &asset).transfer(&from, &env.current_contract_address(), &amount);
+        token::Client::new(&env, &asset).transfer(&from, env.current_contract_address(), &amount);
         let ta: i128 = env
             .storage()
             .instance()
@@ -46,6 +46,7 @@ impl MockDeFindexVault {
             .set(&MockVaultKey::TotalAssets, &(ta + amount));
     }
 
+    #[allow(clippy::type_complexity)]
     pub fn deposit(
         env: Env,
         amounts_desired: Vec<i128>,
@@ -56,7 +57,7 @@ impl MockDeFindexVault {
         from.require_auth();
         let amt = amounts_desired.get(0).unwrap();
         let asset: Address = env.storage().instance().get(&MockVaultKey::Asset).unwrap();
-        token::Client::new(&env, &asset).transfer(&from, &env.current_contract_address(), &amt);
+        token::Client::new(&env, &asset).transfer(&from, env.current_contract_address(), &amt);
 
         let ta: i128 = env
             .storage()

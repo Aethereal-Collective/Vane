@@ -34,6 +34,8 @@ The first section is live. Everything under History is kept for reference only.
 - **Message:** "Good yield, without the homework." The exit test is the proof behind it, not the headline.
 - **V's swap quotes** include the Stellar order book. On 1 January, 50 XLM was quoted at about 9.82 vUSDC that way, against 0.37 through the zapper pools.
 - **Router source:** split into modules on 1 January (ADR-017). The live routers still run the build of tag `deployed-2026-12-30`, WASM hash `25000c42b03ad9e25a56dc0822c449355f080b22c8af2cf69a604e91c4fbd178`. Any new router needs a full test run and a new deployment entry here.
+- **Web source:** split into modules on 1 January (ADR-018). Files that `web/api` reaches need `.js` in every relative import.
+- **Keeper storage alert:** it never worked before 1 January, because its error was ignored. It now also warns when the lifetime cannot be read.
 - **Known gap:** a first deposit into DeFindex has no live utilization check. See the limits in EVIDENCE.
 - **Wording:** the attack lab simulates its attacks and does not send them. Say that we have not found another protocol that rehearses the exit on chain, never that Vane is the first.
 

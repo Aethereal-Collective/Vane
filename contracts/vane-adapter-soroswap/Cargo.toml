@@ -7,6 +7,9 @@ license = "MIT"
 [lib]
 crate-type = ["lib", "cdylib"]
 
+[lints]
+workspace = true
+
 [dependencies]
 soroban-sdk = { workspace = true }
 

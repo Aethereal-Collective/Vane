@@ -110,7 +110,7 @@ export function RefreshButton({
       // At least half a turn more, so the stop always reads as coasting.
       const target = Math.ceil((rotate.get() + 180) / 360) * 360;
       const controls = animate(rotate, target, SETTLE);
-      controls.then(() => setPhase("updated"));
+      void controls.then(() => setPhase("updated"));
       return () => controls.stop();
     }
     if (phase === "updated") {

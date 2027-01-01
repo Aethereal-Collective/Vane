@@ -18,12 +18,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
-          components: rustfmt
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: contracts
       - name: Check formatting
         run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run cargo test (router + adapters)
         run: cargo test
       - uses: stellar/stellar-cli@v30.0.1
@@ -44,6 +46,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm test
       - run: npm run build
 
@@ -57,19 +60,24 @@ jobs:
           node-version: "22"
       - name: Test & typecheck @vane/sdk
         working-directory: packages/sdk
-        run: npm install && npm test && npm run typecheck
+        run: npm ci && npm test && npm run typecheck
       - name: Test & typecheck @vane/cli
         working-directory: packages/cli
-        run: npm install && npm test && npm run typecheck
+        run: npm ci && npm test && npm run typecheck
       - name: Build & test @vane/mcp
         working-directory: packages/mcp
         run: npm install && npm run build && npm test
       - name: Test & typecheck @vane/keeper
         working-directory: services/keeper
-        run: npm install && npm test && npm run typecheck
+        run: npm ci && npm test && npm run typecheck
       - name: Test & typecheck @vane/indexer
         working-directory: services/indexer
-        run: npm install && npm test && npm run typecheck
+        run: npm ci && npm test && npm run typecheck
+
+      - name: Lint packages, services and scripts
+        run: |
+          npm ci --ignore-scripts --prefix web
+          node web/node_modules/eslint/bin/eslint.js -c web/eslint.config.js packages/*/src services/*/src scripts
 
   keeper-image:
     name: Keeper Container
